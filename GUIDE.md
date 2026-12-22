@@ -1,0 +1,58 @@
+# Setup and privacy guide
+
+[Install the public alpha](README.md#install) · [Troubleshooting](#troubleshooting) · [Files and network access](#files-and-network-access) · [Upgrade](#upgrading-a-public-installation)
+
+## Troubleshooting
+
+| Symptom | What to check |
+| --- | --- |
+| I cannot find the plugin in Browse. | Download the [0.2.0 macOS ZIP](https://github.com/Haoyu777777/research-library-workflow/releases/download/0.2.0/research-library-workflow-0.2.0-macos-alpha.zip). The source ZIP is for developers. |
+| The plugin does not appear after I copy it. | Check that `.obsidian/plugins/research-library-workflow/main.js` exists beside `manifest.json` and `styles.css`. Remove an extra level of nesting if needed. If you changed the vault configuration folder, use its `plugins` directory. Reload Obsidian. |
+| Setup offers only Close and Check again. | Read the reason above the buttons. Enable PDF++, move the default Welcome note outside an empty test vault if needed, then select **Check again**. Keep existing collections intact. |
+| How do I write on an earlier highlight? | Open **Home → Comments**, choose the paper and select **Add comment**. In a comment, **More → Keep highlight only** removes the comment while retaining the mark. |
+| A highlight or link is missing. | Check that the same PDF version is available locally. Open **Home → More → Library Health → Check PDFs**. Compare any saved copies before restoring them. |
+| I removed an item from review. | Search for the original note on Home. Removing an item from the review sheet keeps the note. After a confirmed annotation deletion, try **Undo annotation deletion** in the command palette. |
+| My references are incomplete. | Use **More → Organize → Edit paper details** on the paper. Verify the version before re-exporting your citation list. |
+| Can I use the library without a compiler or model? | Yes. Save LaTeX source and BibTeX without a compiler, and type your own statements without AI. |
+
+## Files and network access
+
+- **Local work.** The plugin keeps PDFs, Markdown notes and generated files in the vault. Standard highlights and linked comments can modify PDFs through PDF++. Research Library enables PDF++ deletion confirmations. Keep the original version and a backup. Search and related research run locally. The plugin has no analytics or telemetry.
+- **Public lookup.** Choosing **Reading source** allows you to request lookups and downloads from arXiv, Crossref, DOI resolvers and publisher or source URLs. Identifier lookup sends the identifier. **Find missing details** may send a title and author names. Review matches before saving.
+- **Private writing.** Choose **My own draft** before importing unpublished work. This blocks the plugin’s online paper lookup and local AI transcription for that draft. Sync services, other plugins and the rest of your computer have their own settings.
+- **Removing the plugin.** Papers and Markdown remain. Dashboards and interactive controls need the plugin. Save a full backup before removing the plugin folder. Its `data.json` and recovery files contain user data.
+
+## Backups and sync
+
+In **Settings → Research Library Workflow → Open setup**, enable **Local backups** to allow the backup command and daily backups. They are off by default. The plugin writes ZIP archives and hash manifests under `~/Documents/Research Library Backups`. Treat them as private. Check whether another service syncs your Documents folder.
+
+Research Library does not provide synchronization. Keep files available offline on both Macs, use the same plugin release and finish syncing before switching. Avoid editing a shared PDF on both devices at once. To share a reading position, focus the PDF and run **Save reading place for both Macs**.
+
+## Optional PDF compilation
+
+Choose **Home → More → Export LaTeX** to save the source, selected BibTeX entries and images. Open **Edit LaTeX** on a saved export to revise or recompile it.
+
+1. Open **Home → More → PDF setup** on each Mac.
+2. If necessary, install [Tectonic](https://formulae.brew.sh/formula/tectonic) separately. With Homebrew, run `brew install tectonic`. The plugin checks the usual Homebrew locations, `~/.local/bin` and `~/.cargo/bin`.
+3. Choose **Check again**. If requested, choose **Prepare packages** while online. Tectonic downloads packages using a built-in example in a temporary folder. This setup step uses no research files.
+4. Once the offline check passes, use **Preview PDF** or **Compile PDF**. Compiling your export uses a temporary folder, macOS isolation and Tectonic’s cached-only and untrusted options. Packages added by hand may need separate preparation.
+
+Edit **Help → Math commands** for export definitions. Obsidian renders standard math directly. Custom commands in the editor may need a separate preamble extension such as Extended MathJax.
+
+## Optional transcription
+
+Manual transcription works offline. The plugin does not use ChatGPT accounts or paid APIs. To try local transcription, install [Ollama with cloud features disabled](https://docs.ollama.com/faq) and a local vision model separately. The plugin does not download models.
+
+Open **Home → More → AI transcription settings → Find local models**. Discovery and verification contact `127.0.0.1:11434`. **Generate locally** sends a selected image and extracted text to that service for public reading sources only. Check every transcription against the original. Accuracy with a live model still needs independent testing.
+
+## Upgrading a public installation
+
+**Development build 0.2.1 only.** The downloadable 0.2.0 alpha is for new vaults. This procedure applies to an existing public Research Library installation, including the setup format used by 0.1.1 and 0.2.0.
+
+1. Finish syncing, close the vault on every device and keep a copy of your previous plugin files. Replace only `main.js`, `manifest.json` and `styles.css`. Preserve the plugin folder and all user data in it.
+2. Open the vault on one Mac. **Later** leaves the plugin inactive. Run **Set up research library** to return. **Back up and upgrade** creates and verifies a one-time local ZIP before recording the version. Allow space for a temporary copy and the archive. The daily backup preference stays unchanged.
+3. Earlier builds did not record the exact plugin version. If setup reports mismatched Home and settings, an unknown format or a newer recorded version, pause and check your files. After an interruption, reopen setup. Keep all devices on the same version before resuming work.
+
+For rollback, open **Settings → Research Library Workflow → Upgrade backups → Show in Finder** on the Mac that performed the upgrade. Extract the ZIP to a separate folder outside sync. Reinstall the previous three plugin files in that copy before opening it. Later edits remain in the working vault. See [full rollback instructions](docs/Backups%20and%20synchronization.md#roll-back-a-plugin-update).
+
+[Back to the walkthrough](README.md#try-a-paper-in-five-minutes)

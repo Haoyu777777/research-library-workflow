@@ -1,78 +1,90 @@
 # Research Library Workflow
 
-A free, MIT-licensed research workflow for Obsidian by [Haoyu](https://github.com/Haoyu777777). Keep PDF passages, Markdown thoughts, reusable mathematical results, questions and project review sheets connected.
+Read a PDF in Obsidian, write mathematics beside a highlight, and trace a proof back to the exact passage you used.
 
-**[Download the 0.2.0 macOS alpha](https://github.com/Haoyu777777/research-library-workflow/releases/download/0.2.0/research-library-workflow-0.2.0-macos-alpha.zip) for a new, dedicated vault.** The main branch includes unreleased 0.2.1 upgrade protection. It is not yet published in the Community directory. Windows, Linux, mobile and migration of existing research collections are not supported by this alpha.
+**[Download the macOS alpha](https://github.com/Haoyu777777/research-library-workflow/releases/download/0.2.0/research-library-workflow-0.2.0-macos-alpha.zip)** · [Install](#install) · [15-second demo](https://raw.githubusercontent.com/Haoyu777777/research-library-workflow/main/media/walkthrough.gif) · [Troubleshooting](GUIDE.md#troubleshooting) · [Roadmap](#roadmap)
 
-## Install the alpha
+![A highlighted lemma about tree distances beside its linked Markdown note, a rendered parity formula and an open question](https://raw.githubusercontent.com/Haoyu777777/research-library-workflow/main/media/reading.png)
 
-1. Use macOS and Obsidian 1.12.7 or later. Create a **new empty vault**. If Obsidian adds a Welcome note, move it elsewhere first. Do not use your only copy of an existing research collection.
-2. Install and enable **PDF++** from Obsidian Settings → Community plugins. The tested version is **0.40.31**. Research Library detects its required annotation interface. It never installs or updates dependencies itself.
-3. Extract the alpha ZIP. Copy the `research-library-workflow` folder containing `main.js`, `manifest.json` and `styles.css` into your vault's `.obsidian/plugins/` folder. If you use a custom configuration directory, use that directory's `plugins/` folder.
-4. Reload Obsidian and enable **Research Library Workflow** under Community plugins. If the welcome does not appear, use Command–P → **Set up research library**.
-5. Read the welcome, check **Set up this empty vault**, and choose **Create my research library**. Home, Help, the Research project and templates are created automatically. No example papers are inserted. Drafts, Citation lists and Exports folders appear when needed. You may create Notes or Proofs folders for your own organization; existing folders are kept.
+*Can a tree-coloring argument survive the addition of cycles? The screenshots and demo use a fictional paper, author and research notes in an isolated Obsidian vault.*
 
-If PDF++ is missing, enable it manually, then use **Check again**. Setup stops if an unrelated vault already has notes. Local backups are optional and off by default.
+## Install
 
-## Upgrading a public installation (0.2.1 development build)
+The published **0.2.0 alpha** requires macOS, Obsidian 1.12.7 or later, [PDF++](https://github.com/RyotaUshio/obsidian-pdf-plus) and a **new, empty vault**. Use copies of your papers while testing. Highlights and comments can change the PDF itself.
 
-1. Finish syncing, close the vault everywhere and keep a copy of the previous plugin. Replace only `main.js`, `manifest.json` and `styles.css` in the plugin folder. Keep `data.json`, recovery files and the rest of the folder.
-2. Open the vault on one Mac. **Later** leaves the plugin inactive. Run **Set up research library** to return. Choose **Back up and upgrade** to verify a one-time ZIP before recording the version. Allow space for a temporary copy and an archive. Daily backups keep their previous setting.
-3. The plugin recognizes public setup format 1, including 0.1.1 and 0.2.0. Those releases did not record their exact version. Unknown formats, mismatched Home and settings, and newer recorded versions pause startup. If interrupted, reopen setup and let it check the saved state. Keep all devices on the same release before resuming sync.
+1. Create a vault and move any default Welcome note outside it. In **Settings → Community plugins**, install and enable **PDF++**. The tested version is 0.40.31.
+2. Extract the [macOS plugin ZIP](https://github.com/Haoyu777777/research-library-workflow/releases/download/0.2.0/research-library-workflow-0.2.0-macos-alpha.zip). Copy the entire `research-library-workflow` folder into the vault’s `.obsidian/plugins/` folder. In Finder, press **⌘⇧.** to show hidden folders.
+3. Restart Obsidian and enable **Research Library Workflow** under Community plugins. If the welcome screen stays closed, press **⌘P** and run **Set up research library**.
+4. Check **Set up this empty vault** and choose **Create my research library**. Start on **Home → Papers**.
 
-The upgrade ZIP contains private vault data and settings. Keep it local. To **roll back**, see [backup and recovery steps](docs/Backups%20and%20synchronization.md#roll-back-a-plugin-update). Restoring into a separate folder preserves edits in the working vault.
+The plugin is distributed manually. Windows, Linux and mobile are unsupported. The [0.2.1 development build](GUIDE.md#upgrading-a-public-installation) adds upgrade protection for existing public installations. That feature is absent from the 0.2.0 download.
 
-## First reading session
+## Try a paper in five minutes
 
-1. On Home, choose **Add paper**, select a PDF, choose **Reading source** for public material or **My own draft** for private writing, and confirm the metadata before saving.
-2. Read the PDF, select a passage and choose **Add comment** (or Cmd–Shift–M).
-3. Write your thoughts and questions in the linked Markdown note. **Open original passage** returns to the source. Standard PDF annotation writes depend on PDF++'s native editing support/settings; Research Library enables deletion confirmations when the integration starts.
-4. Save a useful definition or theorem as a result. Choose a direct use or an adaptation; keep your proposed changes and proof work separate from the source statement.
-5. Resolve or reopen questions, connect related work, and select key items for a project's review sheet.
-6. Export citations for a chosen subset of public sources. Home → Help explains these workflows and deletion/Undo.
+### 1. Keep a question beside its source
 
-## Advanced workflows
+Choose **Add paper → Local PDF** and select a copy of a paper. Use **Reading source** for public material or **My own draft** for private writing. Check the title, authors and version, then save.
 
-- **Home** has five sections for papers, comments, results, notebooks and review. Search by title, author, words or mathematical notation.
-- **Results** compares the original statement and your adaptation. Use **Proof dependencies** for assumptions and **Proof map** for forward and reverse links.
-- **Notebook** creates a Markdown research note. Right-click in the editor to insert a research link. **Related research** ranks local matches, with a separate opt-in filter for private material.
-- **Review** brings together pinned work, open questions and suggestions. **Library Health** checks missing files, duplicate entries and recoverable annotations.
-- **Reading progress** remembers a position on this Mac. The bookmark-plus button saves a position to the paper note for a separately synced vault.
+Choose **Read PDF**. Select a sentence, right-click and choose **Add comment**. Write under **My thoughts**. Try typing `$c(v) = d(r,v) \bmod 2$` and switch to Reading view. **Open original passage** takes you back to the highlighted sentence.
 
-## Optional PDF compilation
+Just marking a passage? Choose **Highlight**. Later, open **Comments**, select the paper and choose **Add comment** beside the mark.
 
-**Home → More → Export LaTeX** works without installing a compiler. Save the source, selected BibTeX entries and images together. Open **Edit LaTeX** on a saved export to revise or recompile it.
+### 2. Compare the original with your adaptation
 
-1. Open **Home → More → PDF setup** on each Mac.
-2. If needed, install [Tectonic](https://formulae.brew.sh/formula/tectonic) with `brew install tectonic` in Terminal. The plugin checks the usual Homebrew locations, `~/.local/bin` and `~/.cargo/bin`. It never installs executables.
-3. Choose **Check again**. If requested, choose **Prepare packages** with internet access. This runs Tectonic on a built-in example in a temporary folder to download dependencies. No paper, vault data or user-authored LaTeX is used for setup.
-4. Once the offline test passes, use **Preview PDF** or **Compile PDF**. Real exports use a temporary directory, macOS sandboxing and Tectonic’s untrusted and cached-only options. Additional packages in a hand-edited preamble may require a separate installation.
+The paper proves that every tree admits a two-coloring. A square also admits one, but a triangle does not. What happens if we allow cycles of even length?
 
-Edit **Help → Math commands** for export definitions. Obsidian renders standard LaTeX directly. A separate preamble extension such as Extended MathJax is optional for custom commands in the editor.
+From a comment on the result, choose **More → Save result… → Write statement**. Choose **Adapt it**, then **Save and write**. Record the original statement and describe the assumptions and proof steps you would change.
 
-## Optional transcription
+Open **Home → Results → Results library**, expand the result and choose **Compare → Compare with my adaptation**.
 
-Manual transcription works offline. The plugin does not access ChatGPT accounts or paid APIs. For local AI, use a trusted [Ollama installation with cloud disabled](https://docs.ollama.com/faq) and a local vision model. Choose **Home → More → AI transcription settings → Find local models**. Model discovery and verification contact `127.0.0.1:11434`. **Generate locally** sends the selected image and extracted text to that service for public reading sources only. The plugin does not download models. Check generated drafts against the source.
+![The original tree theorem and a draft for graphs without odd cycles, compared by statement, assumptions and proof](https://raw.githubusercontent.com/Haoyu777777/research-library-workflow/main/media/compare.png)
 
-## Privacy, files and network access
+<details>
+<summary>Watch the 15-second walkthrough from Home to Compare</summary>
 
-- Core notes, PDF annotations, search, results and review are local to the vault. There is no analytics or telemetry in this plugin.
-- Explicit paper lookup/download can contact arXiv, Crossref, DOI resolvers and publisher/source URLs through the import/metadata functions. Review metadata before saving. Identifier lookup sends an identifier. **Find missing details** may send the title and authors. Online actions require **Reading source**. Draft import stays local. A separate vault sync service can still copy your files.
-- PDF annotations modify the PDF. Keep backups and use deletion confirmation/Undo. Managed state is stored in this plugin's `data.json`; it is user data, never a release asset.
-- Optional macOS backups write full-vault ZIPs and hash manifests outside the vault in `~/Documents/Research Library Backups`. They can run daily while opted in. These archives may contain private research and settings; keep them private.
-- The plugin does not provide synchronization or web hosting. Use your chosen sync service separately and finish syncing before switching devices. Simultaneous edits to shared PDFs are not supported.
-- Disabling or uninstalling the plugin keeps your papers and Markdown notes. Dynamic dashboards and plugin-specific controls require the plugin. No uninstall routine deletes research, backup archives or other plugins.
+![Six steps showing Results, the results library, the expanded corollary, Compare and the side-by-side adaptation](https://raw.githubusercontent.com/Haoyu777777/research-library-workflow/main/media/walkthrough.gif)
 
-## Credits and related work
+</details>
 
-Research Library integrates [PDF++ by Ryota Ushio](https://github.com/RyotaUshio/obsidian-pdf-plus), distributed separately under MIT. It uses PDF++'s annotation I/O interface and Obsidian's PDF viewer/editor; it does not claim to implement those engines. Upstream interface changes may require compatibility updates. Imported records export citations directly without BibLib. Dependency provenance and credits are maintained in THIRD_PARTY_NOTICES.md.
+### 3. Find the step that needs a new argument
 
-Related projects include [PaperFlow](https://github.com/quan-meng/paperflow), [Paper Manager](https://github.com/yuhang-dong/obsidian-paper-manager) and [LaTeX-like Theorem & Equation Referencer](https://github.com/RyotaUshio/obsidian-latex-theorem-equation-referencer). Our focus is a source-version-aware mathematical result, question and project-review workflow. Individual import/annotation features are established ideas; no exclusive novelty is claimed. No source from these related projects is included merely by listing them.
+A tree has a unique path between two vertices. Adding a cycle breaks that assumption. In **Home → Notebook → New note**, start a proof attempt. Choose **Dependencies**, select a saved result, record why it applies and choose **Save links**.
 
-## Build and test
+Open **Dependencies → Proof map**. The map below shows the lemma used directly in the tree proof, the corollary that needs adaptation and the question still to check. You assign these labels. The plugin does not verify proofs.
 
-From the extracted source folder, use Node.js 20 or newer. Run `npm test` and `npm run build`. The installable files appear in `dist/`. With Python 3.9 or newer, run `python3 scripts/package.py` to create separate installation and source archives under `packages/`. The packager uses an explicit file list and rebuilds the plugin from that source snapshot.
+![A proof map connects the cycle question to a corollary, its supporting lemma and an annotation needing an assumption check](https://raw.githubusercontent.com/Haoyu777777/research-library-workflow/main/media/proof-map.png)
 
-## Support
+## Find your way around
 
-This is a macOS alpha. Report the Obsidian and PDF++ versions and steps to reproduce a problem with a fictional example. Keep vaults, PDFs, screenshots of private notes, account details, plugin settings and backups out of public issues.
+| When you want to… | Start here |
+| --- | --- |
+| Find a paper, author, formula or note | Search on **Home**. Use **Filters** to narrow the results. |
+| Return to a passage or resume reading | **Papers** for reading progress or **Comments** for a paper’s highlights and notes |
+| Keep a theorem or definition for later | **Results** for statements, topics, comparisons and proof links |
+| Connect an idea to its sources | **Notebook** and right-click **Insert research link** in the editor |
+| Revisit unfinished work | **Review** for pins, questions and suggestions |
+| Prepare a manuscript | **Home → More → Export LaTeX** or export a selected set of citations |
+| Check missing files and recovery options | **Home → More → Library Health** |
+
+**Home → Help** has the full in-vault guide. The [setup and privacy guide](GUIDE.md) covers backups, sync, optional local transcription and PDF compilation.
+
+## Privacy
+
+Reading, writing, search and review work offline. No account or AI service is required. Online citation lookup and downloads are explicit actions for reading sources. **My own draft** keeps those actions off. A sync service you configure separately can still copy the vault. [See what stays local and what can leave your Mac](GUIDE.md#files-and-network-access).
+
+## Roadmap
+
+| Stage | Focus |
+| --- | --- |
+| [Available in 0.2.0](https://github.com/Haoyu777777/research-library-workflow/releases/tag/0.2.0) | macOS alpha for new vaults, including results, notebooks, proof maps and LaTeX export |
+| [On main](CHANGELOG.md) | Verified backups before upgrades, version checks and safer PDF writes |
+| Next validation | Independent installation on a second Mac, upgrade and rollback checks, local model testing |
+| Planned | Windows compatibility and preparation for Obsidian Community Plugins review |
+
+## Feedback and contributions
+
+[Report a problem](https://github.com/Haoyu777777/research-library-workflow/issues/new) with a fictional example, the steps you took and your software versions. Keep private papers, vaults, settings and recovery files out of public issues. See [Contributing](CONTRIBUTING.md) for local builds and tests.
+
+Created by [Haoyu](https://github.com/Haoyu777777) · [MIT license](LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.md)
+
+Research Library uses Obsidian’s PDF viewer and [PDF++ by Ryota Ushio](https://github.com/RyotaUshio/obsidian-pdf-plus) for annotation editing. PDF++ is installed separately. Related projects include [PaperFlow](https://github.com/quan-meng/paperflow), [Paper Manager](https://github.com/yuhang-dong/obsidian-paper-manager) and [LaTeX-like Theorem & Equation Referencer](https://github.com/RyotaUshio/obsidian-latex-theorem-equation-referencer).
