@@ -3,9 +3,9 @@ const assert=require('node:assert/strict');
 const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),vm=require('node:vm');
 const {createRequire}=require('node:module');
 const Vision=require('../src/local-vision');
-function load(name,mocks){
+function load(name,mocks,globals={}){
  const file=require.resolve('../src/'+name),native=createRequire(file),module={exports:{}};
- vm.runInNewContext(fs.readFileSync(file,'utf8'),{module,Buffer,AbortController,require:k=>mocks[k]||native(k),process:{platform:'darwin'}});
+ vm.runInNewContext(fs.readFileSync(file,'utf8'),{module,Buffer,AbortController,...globals,require:k=>mocks[k]||native(k),process:{platform:'darwin'}});
  return module.exports;
 }
 
@@ -77,4 +77,49 @@ test('Opting out also blocks direct and scheduled backup creation',async()=>{
  m.createBackup=()=>assert.fail('Unexpected backup');
  await m.dailyBackup();
  await assert.rejects(m.backup(),/Enable local backups/);
+});
+
+function backupFixture(t){
+ const home=fs.mkdtempSync(path.join(os.tmpdir(),'library-backup-test-'));
+ t.after(()=>fs.rmSync(home,{recursive:true,force:true}));
+ const root=path.join(home,'Library'),output=path.join(home,'Documents','Research Library Backups');
+ fs.mkdirSync(path.join(root,'.obsidian'),{recursive:true});
+ const Maintenance=load('library-maintenance',{
+  obsidian:{},os:{homedir:()=>home,tmpdir:()=>home}
+ },{localStorage:{setItem(){}}});
+ const app={vault:{adapter:{getBasePath:()=>root}},workspace:{getLeavesOfType:()=>[]}};
+ const service=new Maintenance({app,annotationWorkflow:{},pdfAnnotations:{deletions:{idle:async()=>{}}}});
+ return {root,output,service};
+}
+test('Backup refuses aliases of the vault and symbolic links in a snapshot',async t=>{
+ const {root,output,service}=backupFixture(t);
+ fs.mkdirSync(path.dirname(output),{recursive:true});
+ fs.symlinkSync(root,output,'dir');
+ await assert.rejects(service.createBackup(true),/outside each other/);
+ fs.symlinkSync(path.join(root,'.obsidian'),path.join(root,'alias'),'dir');
+ await assert.rejects(service.inventory(root),/symbolic link/);
+});
+test('Large file inventory streams bytes, skips workspace state and detects edits',async t=>{
+ const {root,service}=backupFixture(t);
+ const file=path.join(root,'paper.pdf'),bytes=Buffer.alloc(2000000,42);
+ fs.writeFileSync(file,bytes);
+ fs.writeFileSync(path.join(root,'.obsidian','workspace.json'),'{}');
+ const before=await service.inventory(root);
+ assert.deepEqual(Object.keys(before),['paper.pdf']);
+ assert.equal(before['paper.pdf'],require('node:crypto').createHash('sha256').update(bytes).digest('hex'));
+ fs.appendFileSync(file,'change');
+ assert.notEqual((await service.inventory(root))['paper.pdf'],before['paper.pdf']);
+});
+test('macOS creates a verified, restorable ZIP and publishes no partial files',{skip:process.platform!=='darwin'},async t=>{
+ const {root,output,service}=backupFixture(t);
+ fs.writeFileSync(path.join(root,'Notes δ.md'),'Example text');
+ fs.writeFileSync(path.join(root,'.obsidian','workspace.json'),'{}');
+ const {zip,manifest}=await service.createBackup(true);
+ const record=JSON.parse(fs.readFileSync(manifest,'utf8'));
+ assert.deepEqual(Object.keys(record.files),['Notes δ.md']);
+ assert.equal(record.archiveSha256,require('node:crypto').createHash('sha256').update(fs.readFileSync(zip)).digest('hex'));
+ assert.equal(fs.readdirSync(output).length,2);
+ const restore=path.join(path.dirname(root),'Recovered');
+ require('node:child_process').execFileSync('/usr/bin/ditto',['-x','-k',zip,restore]);
+ assert.equal(fs.readFileSync(path.join(restore,'Library','Notes δ.md'),'utf8'),'Example text');
 });

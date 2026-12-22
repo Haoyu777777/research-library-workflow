@@ -2,7 +2,7 @@
 
 A free, MIT-licensed research workflow for Obsidian by [Haoyu](https://github.com/Haoyu777777). Keep PDF passages, Markdown thoughts, reusable mathematical results, questions and project review sheets connected.
 
-**0.2.0 is a local macOS alpha candidate for a new dedicated vault.** It is not yet published in the Community directory. Windows, Linux, mobile and migration of existing research collections are not supported by this alpha.
+**[Download the 0.2.0 macOS alpha](https://github.com/Haoyu777777/research-library-workflow/releases/download/0.2.0/research-library-workflow-0.2.0-macos-alpha.zip) for a new, dedicated vault.** The main branch may include unreleased changes. It is not yet published in the Community directory. Windows, Linux, mobile and migration of existing research collections are not supported by this alpha.
 
 ## Install the alpha
 

@@ -259,9 +259,6 @@ module.exports=class SearchReview {
  async setQuestion(file,status){await this.ready;await this.saveSettings(file,{status});}
  async renderQuestionState(el,file){await this.ready;await this.indexFile(file);const row=this.entry(file.path);el.empty();el.removeClass('research-shell');el.addClass('research-question-widget');el.hidden=!row?.hasQuestions;if(!row?.hasQuestions)return;const state=el.createDiv({cls:'research-question-state'});state.createSpan({text:row.resolved?'Resolved':'Open',cls:'research-question-label',attr:{role:'status','aria-label':'Question status','aria-live':'polite'}});this.plugin.button(state,row.resolved?'Reopen question':'Resolve question',()=>this.setQuestion(file,row.resolved?'open':'resolved')).setAttribute('title','Applies to the entire Questions to check section.');}
  openSettings(file){return new ReviewModal(this,file).open();}
- addActions(el,file){
-  if(!file)return;const entry=this.entry(file.path),m=this.plugin.fields(file);this.plugin.button(el,(entry?.pinned ?? m.review_pinned)?'Unpin from review':'Pin for review',()=>this.togglePin(file));this.plugin.button(el,'Review settings',()=>new ReviewModal(this,file).open());this.plugin.button(el,'Search and review',()=>this.open());
- }
  async render(el,component,panel=null){
   await this.ready;
   if(panel&&this.panel!==panel)return;

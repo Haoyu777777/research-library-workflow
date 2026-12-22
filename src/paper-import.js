@@ -300,8 +300,6 @@ module.exports=class PaperImport {
    this.saving=false;
   }
  }
- compactNote(raw){return PaperLayout.compact(raw);}
- extractBibtex(raw){return PaperLayout.bibtex(raw);}
  bibtexForRecord(m){return bibtex(Bibliography.fromRecord(m),m.citekey||m.id);}
  paperRoot(kind){return kind==='draft'?'Drafts/PDFs':'Papers';}
  isPaperFolder(folder,kind){
@@ -345,7 +343,17 @@ module.exports=class PaperImport {
   this.app.workspace.onLayoutReady(()=>{this.ready=(async()=>{await this.plugin.projectReady;await this.ensureTemplate();const pending=await this.pending();if(pending.length)this.notice(pending.length+' PDFs need metadata confirmation.');})();this.ready.catch(error=>this.plugin.run(()=>{throw error;}));});
  }
  eligible(file){return file?.extension?.toLowerCase()==='pdf'&&!/^(Sources|Assets|Exports|Templates|_Naming staging|\.trash)\//.test(file.path);}
- async pending(){const registered=new Set();for(const f of this.plugin.references()){const raw=await this.app.vault.read(f),m=parseYaml(raw.match(/^---\r?\n([\s\S]*?)\r?\n---/)?.[1] || '') || {};if(m.source_pdf)registered.add(m.source_pdf);}const files=this.app.vault.getFiles().filter(f=>this.eligible(f)&&!registered.has(f.path)).sort((a,b)=>a.path.localeCompare(b.path)),ignored=this.plugin.pdfAnnotations.data.paperInboxIgnored || {},pending=[];for(const f of files)if(!ignored[f.path]||ignored[f.path]!==await sha(await this.app.vault.readBinary(f)))pending.push(f);return pending;}
+ async pending(){
+  const records=await this.referenceFields(this.plugin.references());
+  const registered=new Set(Array.from(records.values(),m=>m.source_pdf));
+  const files=this.app.vault.getFiles().filter(f=>this.eligible(f)&&!registered.has(f.path))
+   .sort((a,b)=>a.path.localeCompare(b.path));
+  const ignored=this.plugin.pdfAnnotations.data.paperInboxIgnored||{},pending=[];
+  for(const f of files){
+   if(!ignored[f.path]||ignored[f.path]!==await sha(await this.app.vault.readBinary(f)))pending.push(f);
+  }
+  return pending;
+ }
  async ignoreDuplicate(file,hash){if(!file)return;(this.plugin.pdfAnnotations.data.paperInboxIgnored ||= {})[file.path]=hash;await this.plugin.pdfAnnotations.deletions.save();}
  notice(text){const content=document.createDocumentFragment();content.append(text+' ');const button=document.createElement('button');button.textContent='Review metadata';button.addEventListener('click',()=>this.plugin.run(()=>this.openInbox()));content.append(button);new Notice(content,9000);}
  async notify(file){await this.ready;if(this.saving||this.plugin.naming?.applying){const timer=setTimeout(()=>{this.timers.delete(file.path);this.plugin.run(()=>this.notify(file));},1500);this.timers.set(file.path,timer);return;}if(this.notified.has(file.path)||!(await this.pending()).includes(file))return;this.notified.add(file.path);this.notice('New PDF: '+file.name+'.');}
@@ -479,7 +487,6 @@ module.exports=class PaperImport {
   if(!title||!names.length)throw new Error('Could not read this arXiv record. Attach the PDF and enter its metadata manually.');
   return {title,author:names.map(name=>{const p=name.split(/\s+/);return p.length>1?{given:p.slice(0,-1).join(' '),family:p.at(-1)}:{literal:name};}),year:meta('citation_date').slice(0,4),arxivId:id,url:'https://arxiv.org/abs/'+id,pdfUrl:'https://arxiv.org/pdf/'+id,edition:'arXiv v'+id.match(/v(\d+)$/)[1],metadataSource:'https://arxiv.org/abs/'+id,identifier:id,yearKind:'preprint'};
  }
- async unique(folder,base,extension){let path=folder+'/'+base+extension,n=2;while(this.app.vault.getAbstractFileByPath(path))path=folder+'/'+safe(base+' ('+n+++')',240)+extension;return path;}
  async preview(meta,{bytes,existingPath,separate=false,reference}={}){
   if(reference)return this.previewUpdate(reference,meta);
   const refs=this.plugin.references(),hash=bytes?await sha(bytes):null,fields=f=>this.plugin.fields(f);const prior=hash?refs.find(f=>{const m=fields(f),d=this.plugin.pdfAnnotations.data;return m.source_sha256===hash||d.pdfStates?.[m.source_pdf]?.currentHash===hash||d.pdfRevisions?.[m.source_pdf]?.currentHash===hash;}):null;
@@ -497,16 +504,44 @@ module.exports=class PaperImport {
   if(input.expectedSha256&&await sha(buffer)!==input.expectedSha256)throw new Error('The source PDF changed after the inventory. Refresh its metadata before importing.');
   return this.save({...input,bytes:buffer});
  }
+ async referenceFields(files){
+  // Bound concurrent vault reads even for a large library on a synced disk.
+  const fields=new Map();
+  for(let i=0;i<files.length;i+=16){
+   await Promise.all(files.slice(i,i+16).map(async file=>{
+    const path=file.path,text=await this.app.vault.read(file);
+    if(file.path!==path)throw Error('A paper moved. Review the import again.');
+    const header=text.match(/^---\r?\n([\s\S]*?)\r?\n---/);
+    fields.set(path,parseYaml(header?.[1]||'')||{});
+   }));
+  }
+  return fields;
+ }
+ async samePdf(file,path,hash){
+  const vault=this.app.vault;
+  const current=()=>file.path===path&&vault.getAbstractFileByPath(path)===file;
+  return current()&&await sha(await vault.readBinary(file))===hash&&current();
+ }
+ async rollbackPdf(file,path,hash,referencePath,original){
+  const vault=this.app.vault;
+  if(!await this.samePdf(file,path,hash)||vault.getAbstractFileByPath(referencePath))return false;
+  if(original){
+   if(vault.getAbstractFileByPath(original))return false;
+   await this.app.fileManager.renameFile(file,original);
+  }else await vault.delete(file);
+  return true;
+ }
  async savePaper({meta,bytes,projects=[],separate=false,allowIncompleteMetadata=false,existingPath,expectedHash}){
   meta={...meta,title:clean(meta.title),edition:clean(meta.edition),year:clean(meta.year)};
   if(meta.importReview){if(!meta.importReview.confirmed)throw Error('Metadata confirmation is incomplete.');if(meta.importReview.identifier&&!meta.importReview.sourceMatchConfirmed)throw Error('Confirm that the identifier record matches the PDF/version.');if(meta.year&&(!meta.yearKind||meta.yearKind==='unknown'))throw Error('Choose the basis for the year.');for(const key of Review.keys)if(meta.importReview.fields?.[key]?.value!==Review.evidence(meta,'')[key].value)throw Error('Metadata changed after confirmation.');if(meta.importReview.fileHash&&bytes&&await sha(bytes)!==meta.importReview.fileHash)throw Error('PDF changed after confirmation.');}
   if(meta.year&&!/^\d{4}$/.test(meta.year))throw new Error('Use a four-digit publication year, or leave it blank when unknown.');
   if(projects.some(id=>!this.plugin.projects.all().some(p=>p.id===id)))throw new Error('Choose an existing project.');
-  const existing=this.plugin.references(),savedFields=new Map(await Promise.all(this.plugin.references().map(async f=>[f.path,parseYaml((await this.app.vault.read(f)).match(/^---\r?\n([\s\S]*?)\r?\n---/)?.[1] || '') || {}]))),fields=f=>savedFields.get(f.path) || {};
+  const existing=this.plugin.references(),savedFields=await this.referenceFields(existing);
+  const fields=f=>savedFields.get(f.path)||{};
   const existingFile=existingPath?this.app.vault.getAbstractFileByPath(existingPath):null;if(existingPath&&(!this.eligible(existingFile)||await sha(await this.app.vault.readBinary(existingFile))!==expectedHash))throw new Error('The incoming PDF changed or moved. Reopen Review new PDFs to check its latest metadata.');
   // Pinned identifier lookup can recognize an already annotated local copy
   // before downloading its original PDF again.
-  if(!bytes&&meta.arxivId){const prior=existing.find(f=>this.plugin.fields(f).arxiv_id===meta.arxivId || this.plugin.fields(f).URL==='https://arxiv.org/abs/'+meta.arxivId);if(prior&&!separate){await this.plugin.projects.assign(prior,[...new Set([...this.plugin.projects.ids(this.plugin.fields(prior)),...projects])]);return {reference:prior,duplicate:true};}}
+  if(!bytes&&meta.arxivId){const prior=existing.find(f=>fields(f).arxiv_id===meta.arxivId || fields(f).URL==='https://arxiv.org/abs/'+meta.arxivId);if(prior&&!separate){await this.plugin.projects.assign(prior,[...new Set([...this.plugin.projects.ids(fields(prior)),...projects])]);return {reference:prior,duplicate:true};}}
   if(!bytes){if(!meta.pdfUrl)throw new Error('Choose the downloaded PDF for this paper, or enter its public PDF link.');bytes=(await this.get(meta.pdfUrl)).arrayBuffer;}
   const preview=await this.inspect(bytes,meta.title+'.pdf');
   if(meta.arxivId&&preview.identifier){let detected;try{detected=identifier(preview.identifier);}catch{}if(detected?.type==='arxiv'&&/v\d+$/.test(detected.id)&&detected.id.toLowerCase()!==meta.arxivId.toLowerCase())throw new Error('The PDF identifies itself as '+detected.id+', but the metadata is for '+meta.arxivId+'. Use the matching PDF and version.');}
@@ -523,12 +558,28 @@ module.exports=class PaperImport {
   const body=await this.paperBody(meta,key);
   const current=this.importPaths(meta,existingPath);
   if(current.pdf!==pdfPath||current.reference!==referencePath)throw Error('The destination changed while saving. Review the filename preview again.');
+  if(existingFile&&!await this.samePdf(existingFile,existingPath,hash))
+   throw Error('The incoming PDF changed or moved. Review it again.');
   let created,moved=false,reference;
   try{
-   if(existingFile){created=existingFile;if(pdfPath!==existingPath){await this.app.fileManager.renameFile(existingFile,pdfPath);moved=true;}}else created=await this.app.vault.createBinary(pdfPath,bytes);
+   if(existingFile){
+    created=existingFile;
+    if(pdfPath!==existingPath){
+     await this.app.fileManager.renameFile(existingFile,pdfPath);
+     moved=true;
+    }
+   }else created=await this.app.vault.createBinary(pdfPath,bytes);
+   if((moved||!existingFile)&&!await this.samePdf(created,pdfPath,hash))
+    throw Error('The saved PDF changed. Review it before linking a paper note.');
    const date=meta.year?{'date-parts':[[Number(meta.year)]]}:undefined,fields={type:meta.recordKind==='draft'?'research-draft':meta.journal?'article-journal':'article',record_kind:meta.recordKind || 'reading',id:key,citekey:key,title:meta.title,author:meta.author || [],projects,project:projects[0] || null,reading_status:'unread',source_pdf:pdfPath,source_sha256:hash,attachment:['[['+pdfPath+']]'],pdf_version:meta.edition,page_count:preview.pageCount,metadata_status:meta.importReview?.confirmed?'checked':'needs-review',...(meta.importReview?{import_review:meta.importReview,metadata_unknown_fields:Review.keys.filter(k=>!meta.importReview.fields?.[k]?.value),year_kind:meta.yearKind||'unknown'}:{}),metadata_source:meta.metadataSource || 'manual',imported_at:new Date().toISOString()};Object.assign(fields,Bibliography.fields(meta));if(collection)fields.collection=collection;if(meta.originalRelativePath)fields.original_relative_path=meta.originalRelativePath;if(meta.recordKind==='draft')fields.local_processing_only=true;if(date)fields.issued=date;if(meta.url)fields.URL=meta.url;if(meta.doi)fields.DOI=meta.doi;if(meta.arxivId)fields.arxiv_id=meta.arxivId;if(meta.journal)fields['container-title']=meta.journal;
    reference=await this.app.vault.create(referencePath,fm(fields)+body);return {reference,pdf:created,duplicate:false};
-  }catch(error){if(existingFile&&moved)await this.app.fileManager.renameFile(existingFile,existingPath);else if(!existingFile&&created&&this.app.vault.getAbstractFileByPath(created.path)===created)await this.app.vault.delete(created);throw error;}
+  }catch(error){
+   if(created&&(moved||!existingFile)){
+    const rolledBack=await this.rollbackPdf(created,pdfPath,hash,referencePath,existingPath).catch(()=>false);
+    if(!rolledBack)throw Error(error.message+' Cleanup paused. Check the PDF and paper note before retrying.',{cause:error});
+   }
+   throw error;
+  }
  }
 };
 module.exports.identifier=identifier;module.exports.authors=authors;module.exports.bibtex=bibtex;module.exports.storageName=storageName;

@@ -1,6 +1,6 @@
 const {Modal,Setting,Notice,PluginSettingTab,parseYaml,apiVersion}=require('obsidian');
 const Core=require('./main');
-const {MARKER,availability}=require('./setup-policy');
+const {MARKER,availability,pdfCompatible}=require('./setup-policy');
 const guides=require('./guide-assets');
 const fm=raw=>parseYaml(raw.match(/^---\r?\n([\s\S]*?)\r?\n---/)?.[1]||'')||{};
 class SetupModal extends Modal {
@@ -18,9 +18,20 @@ class SetupModal extends Modal {
 class Settings extends PluginSettingTab {display(){this.containerEl.empty();this.containerEl.createEl('h2',{text:'Research Library'});new Setting(this.containerEl).setName('Research vault setup').setDesc('Check compatibility, open Home and choose whether to enable local backups.').addButton(c=>c.setButtonText('Open setup').onClick(()=>this.plugin.showSetup()));}}
 module.exports=class ResearchLibraryDistribution extends Core {
  async open(path){const leaf=await super.open(path);if(path==='Home.md'||path.startsWith('Help/'))await leaf.setViewState({type:'markdown',state:{file:path,mode:'preview'}});return leaf;}
- async onload(){this.addSettingTab(new Settings(this.app,this));this.addCommand({id:'open-setup',name:'Set up research library',callback:()=>this.showSetup()});this.setupIcon=this.addRibbonIcon('library','Research library setup',()=>this.activeCore?this.open('Home.md'):this.showSetup());this.register(()=>{this.disposed=true;this.setupModal?.close();});this.app.workspace.onLayoutReady(()=>{this.startupTask=(async()=>{const status=await this.setupStatus();if(status.ready&&status.ok)await this.activate();else if(!this.disposed)this.showSetup();})().catch(error=>new Notice('Research Library: '+error.message,8000));});}
+ async onload(){this.addSettingTab(new Settings(this.app,this));this.addCommand({id:'open-setup',name:'Set up research library',callback:()=>this.showSetup()});this.setupIcon=this.addRibbonIcon('library','Research library setup',()=>this.activeCore?this.open('Home.md'):this.showSetup());this.register(()=>{this.disposed=true;this.setupModal?.close();});this.app.workspace.onLayoutReady(()=>{this.startupTask=(async()=>{const status=await this.setupStatus();if(this.disposed)return;if(status.ready&&status.ok)await this.activate();else this.showSetup();})().catch(error=>new Notice('Research Library: '+error.message,8000));});}
  showSetup(){this.setupModal?.close();this.setupModal=new SetupModal(this);this.setupModal.open();}
- async setupStatus(){const data=this.pdfAnnotations?.data||await this.loadData()||{},home=this.app.vault.getAbstractFileByPath('Home.md'),ready=!!(data.distributionSetup?.version===1&&home&&fm(await this.app.vault.read(home)).research_library_distribution===MARKER),plus=this.app.plugins.plugins['pdf-plus'];let io;try{io=plus?.lib?.highlight?.writeFile?.getPdfIo();}catch{}const status=availability({platform:process.platform,files:this.app.vault.getFiles().map(f=>f.path),ready,pdfAvailable:!!plus,pdfCompatible:!!(io&&typeof io.process==='function'&&typeof io.getAnnotationContents==='function')});return {...status,ready,pdfVersion:plus?.manifest.version||null,backupsEnabled:!!data.distributionSetup?.backupsEnabled};}
+ async setupStatus(){
+  const data=this.pdfAnnotations?.data||await this.loadData()||{};
+  const {vault}=this.app,home=vault.getAbstractFileByPath('Home.md');
+  const ready=!!(data.distributionSetup?.version===1&&home&&
+   fm(await vault.read(home)).research_library_distribution===MARKER);
+  const plus=this.app.plugins.plugins['pdf-plus'];
+  const status=availability({
+   platform:process.platform,ready,files:ready?[]:vault.getFiles().map(f=>f.path),
+   pdfAvailable:!!plus,pdfCompatible:pdfCompatible(plus)
+  });
+  return {...status,ready,pdfVersion:plus?.manifest?.version||null,backupsEnabled:!!data.distributionSetup?.backupsEnabled};
+ }
  async setBackups(enabled){const data=this.pdfAnnotations?.data||await this.loadData()||{};data.distributionSetup={...data.distributionSetup,backupsEnabled:enabled};if(this.pdfAnnotations)await this.pdfAnnotations.deletions.save();else await this.saveData(data);}
  async initializeCollection(backupsEnabled=false){if(this.initializing)throw Error('Setup is already running.');this.initializing=true;const created=[];let saved=false;try{const status=await this.setupStatus();if(status.ready){if(!status.ok)throw Error(status.reason);await this.activate();return;}if(!status.ok)throw Error(status.reason);const files={...guides,'Home.md':'---\ntype: research-home\nresearch_library_distribution: '+MARKER+'\n---\n\n# Research library\n\nIn **Papers**, choose **Add paper**. Choose a PDF, confirm its details, then open it and select a passage to **Add comment**. Save a useful theorem as a result or leave a question for later.\n\n[[Help/Start here|Start here]]\n\n```research-library\nhome\n```\n','Search and review.md':'---\ntype: research-search\n---\n\n# Search and review\n\n```research-library\nsearch-review\n```\n'};
  // Preflight every destination before writing. Never overwrite existing files.
@@ -66,5 +77,5 @@ module.exports=class ResearchLibraryDistribution extends Core {
       throw Error((error.message||'Setup failed.')+' Review the files kept in this vault before retrying, including '+sample+'.',{cause:error});
     }
   }
- async activate(){if(this.activeCore)return;if(this.activating)return this.activating;this.activating=(async()=>{const status=await this.setupStatus();if(!status.ready||!status.ok)throw Error(status.reason||'Complete research library setup first.');this.setupIcon?.remove();await super.onload();await this.projectReady;await this.annotationWorkflow.organizationReady;await this.searchReview.ready;this.activeCore=true;})();try{return await this.activating;}finally{this.activating=null;}}
+ async activate(){if(this.activeCore)return;if(this.activating)return this.activating;this.activating=(async()=>{const status=await this.setupStatus();if(this.disposed)return;if(!status.ready||!status.ok)throw Error(status.reason||'Complete research library setup first.');this.setupIcon?.remove();await super.onload();await this.projectReady;await this.annotationWorkflow.organizationReady;await this.searchReview.ready;this.activeCore=true;})();try{return await this.activating;}finally{this.activating=null;}}
 };

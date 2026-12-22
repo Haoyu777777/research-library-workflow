@@ -74,3 +74,52 @@ test('Concurrent PDF popup edits survive a pending sync',async()=>{
   assert.equal(h.mark.text,'An external change');
   assert.equal(h.o.data.pendingCommentSync[h.file.path],1);
 });
+
+test('Moving a file while queued never leaks a queue or runs the previous write',async()=>{
+  const {o,file}=harness();
+  const original=file.path;
+  let wrote=false;
+  const job=o.enqueue(file,async()=>{wrote=true;});
+  file.path='Elsewhere.pdf';
+  await assert.rejects(job,/moved|changed/);
+  assert(!o.queues.has(original));
+  assert.equal(wrote,false);
+});
+test('Unloading Research Library cancels queued PDF operations',async()=>{
+  const {o,file}=harness();
+  const job=o.enqueue(file,async()=>true);
+  o.stopped=true;
+  await assert.rejects(job,/reopen|reload/i);
+  assert.equal(o.queues.size,0);
+});
+test('A reload or a rename during the final binary read cancels the write and clears the old version',async()=>{
+  for(const change of ['disable','rename','reload','success']){
+    const {o}=harness(),file={path:'paper.pdf'},bytes=new Uint8Array([1,2,3]);
+    const currentHash=Buffer.from(await crypto.subtle.digest('SHA-256',bytes)).toString('hex');
+    const io={process(){},read:async(_,callback)=>callback({save:async()=>bytes})};
+    const plus={settings:{warnEveryAnnotationDelete:true},lib:{highlight:{writeFile:{getPdfIo:()=>io}}}};
+    o.app.plugins={plugins:{'pdf-plus':plus}};
+    let writes=0;
+    o.app.vault={
+      getAbstractFileByPath:()=>file,
+      readBinary:async()=>{
+        if(change==='rename')file.path='moved.pdf';
+        if(change==='disable')o.stopped=true;
+        if(change==='reload')o.app.plugins.plugins['pdf-plus']={};
+        return bytes;
+      },
+      modifyBinary:async()=>{writes++;},
+    };
+    o.data.pdfContentVersions={};
+    o.deletions={
+      inspect:async()=>({currentHash,contentHash:'example'}),versionForState:()=>1,
+      cleanDeletedPopups(){},accept:async()=>{}
+    };
+    const job=o.install().process(file,async()=>true,{preserveHighlights:true});
+    if(change==='success')await job;
+    else await assert.rejects(job,/changed|moved/);
+    assert.equal(writes,Number(change==='success'));
+    assert.equal(o.queues.size,0);
+    assert.equal(o.activeVersions.size,0);
+  }
+});

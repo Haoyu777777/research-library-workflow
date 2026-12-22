@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Keep edited, moved or replaced PDFs when a paper import fails. Recheck the selected file before linking it.
+- Stop pending writes when the PDF moves or the editor reloads. Check PDF++ annotation support before setup.
+- Limit simultaneous metadata reads during import and inbox scans.
+- Stream backup checksums and reject overlapping vault and backup locations.
+
 ## 0.2.0 — advanced workflows for macOS
 
 - Add unified Home, math search, the result library, comparison, research links, a notebook, proof dependencies and maps.

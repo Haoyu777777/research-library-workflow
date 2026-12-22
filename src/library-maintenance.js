@@ -2,7 +2,15 @@ const Health=require('./library-health');
 const {Notice,Modal,Setting}=require('obsidian');
 const fs=require('fs').promises,path=require('path'),os=require('os'),crypto=require('crypto'),{execFile}=require('child_process');
 const command=(file,args)=>new Promise((resolve,reject)=>execFile(file,args,{timeout:120000,maxBuffer:1024*1024},(error,stdout)=>error?reject(error):resolve(stdout)));
-const hash=bytes=>crypto.createHash('sha256').update(bytes).digest('hex');
+async function hashFile(file){
+ const hash=crypto.createHash('sha256');
+ for await(const chunk of require('fs').createReadStream(file))hash.update(chunk);
+ return hash.digest('hex');
+}
+function contains(parent,child){
+ const rel=path.relative(parent,child);
+ return rel===''||(!path.isAbsolute(rel)&&rel!=='..'&&!rel.startsWith('..'+path.sep));
+}
 const sameFiles=(a,b)=>Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>a[k]===b[k]);
 
 module.exports=class LibraryMaintenance {
@@ -23,7 +31,7 @@ module.exports=class LibraryMaintenance {
    const rel=prefix?prefix+'/'+item.name:item.name,absolute=path.join(dir,item.name);
    if(!exact&&this.skipBackupPath(rel))continue;
    if(item.isSymbolicLink())throw new Error('Backup paused: the library contains a symbolic link ('+rel+').');
-   if(item.isDirectory())await visit(absolute,rel);else if(item.isFile())result[rel]=hash(await fs.readFile(absolute));
+   if(item.isDirectory())await visit(absolute,rel);else if(item.isFile())result[rel]=await hashFile(absolute);
   }};await visit(root);return result;
  }
  async backup({quiet=false}={}){
@@ -35,8 +43,11 @@ module.exports=class LibraryMaintenance {
   const base=this.app.vault.adapter.getBasePath?.() || this.app.vault.adapter.basePath;
   if(!base)throw new Error('A local vault is required for this backup.');
   const destination=path.join(os.homedir(),'Documents','Research Library Backups');
-  if(destination===base||destination.startsWith(path.resolve(base)+path.sep))throw Error('Choose a vault outside the backup destination.');
+  const overlap='Choose a backup location and vault outside each other.';
+  if(contains(base,destination)||contains(destination,base))throw Error(overlap);
   await fs.mkdir(destination,{recursive:true});
+  const root=await fs.realpath(base),output=await fs.realpath(destination);
+  if(contains(root,output)||contains(output,root)||contains(root,await fs.realpath(os.tmpdir())))throw Error(overlap);
   await this.plugin.projectReady;
   await this.plugin.annotationWorkflow.organizationReady;
   for(const leaf of this.app.workspace.getLeavesOfType('markdown'))if(typeof leaf.view.save==='function')await leaf.view.save();
@@ -53,10 +64,10 @@ module.exports=class LibraryMaintenance {
    }
    if(!stable)throw new Error('The library changed during backup. Try again after your edits finish saving.');
    await command('/usr/bin/ditto',['-c','-k','--keepParent',snapshot,partial]);
-   const archiveSha256=hash(await fs.readFile(partial));
+   const archiveSha256=await hashFile(partial);
    await fs.rm(snapshot,{recursive:true});
    await command('/usr/bin/ditto',['-x','-k',partial,temporary]);
-   if(!sameFiles(inventory,await this.inventory(snapshot,true))||hash(await fs.readFile(partial))!==archiveSha256)
+   if(!sameFiles(inventory,await this.inventory(snapshot,true))||await hashFile(partial)!==archiveSha256)
     throw Error('Backup verification failed. The restored files differ from the snapshot.');
    const manifest={created:new Date().toISOString(),vault:name,files:inventory,archiveSha256,excludedVolatileFiles:this.excludedFiles()};
    const text=JSON.stringify(manifest,null,2)+'\n';

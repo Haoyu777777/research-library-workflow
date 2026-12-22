@@ -10,7 +10,7 @@ const localRequire = createRequire(importerPath);
 const pluginModule = { exports: {} };
 vm.runInNewContext(fs.readFileSync(importerPath, 'utf8'), {
   module: pluginModule, Buffer, crypto,
-  require: name => name === 'obsidian' ? { Modal: class {} } : localRequire(name),
+  require: name => name === 'obsidian' ? { Modal: class {}, parseYaml: JSON.parse } : localRequire(name),
 });
 const PaperImport = pluginModule.exports;
 
@@ -105,4 +105,84 @@ test('Online importer actions require an explicit reading source even when a PDF
     assert.equal(modal.recordKind,recordKind);
     assert.deepEqual(calls,[]);
   }
+});
+
+function importFixture(inbox=false) {
+  const files=new Map(), bytes=Buffer.from('synthetic PDF');
+  const existingPath=inbox?'Inbox.pdf':undefined;
+  const pdf='Papers/Example.pdf', reference='References/Example.md';
+  const put=(path,data)=>{const file={path,extension:'pdf',data}; files.set(path,file);return file;};
+  if(inbox)put(existingPath,bytes);
+  const vault={
+    getAbstractFileByPath:path=>files.get(path),
+    createFolder:async path=>files.set(path,{path}),
+    readBinary:async file=>file.data,
+    createBinary:async(path,data)=>put(path,data),
+    create:async()=>{throw Error('note failed');},
+    delete:async file=>files.delete(file.path)
+  };
+  const renameFile=async(file,path)=>{files.delete(file.path);file.path=path;files.set(path,file);};
+  const service=new PaperImport({app:{vault,fileManager:{renameFile}},references:()=>[]});
+  service.inspect=async()=>({pageCount:1});
+  service.importPaths=()=>({pdf,reference,paperFolder:'Papers',referenceFolder:'References'});
+  service.paperBody=async()=>'';
+  const meta={title:'Example',edition:'Local copy',author:[{literal:'Author'}]};
+  const expectedHash=require('node:crypto').createHash('sha256').update(bytes).digest('hex');
+  return {files,vault,service,renameFile,put,existingPath,pdf,reference,save:()=>service.save({meta,bytes,existingPath,expectedHash})};
+}
+test('Failed note creation rolls back only the unchanged PDF from this import',async()=>{
+  for(const inbox of [true,false]){
+    const h=importFixture(inbox);
+    await assert.rejects(h.save(),/note failed/);
+    assert(!h.files.has(h.pdf));
+    if(inbox)assert.equal(String(h.files.get(h.existingPath).data),'synthetic PDF');
+  }
+});
+test('Failed imports preserve edited, moved, replaced and already referenced PDFs',async()=>{
+  for(const change of ['edit','move','replace','note','oldPath']){
+    const h=importFixture(change==='oldPath');
+    h.vault.create=async()=>{
+      if(change==='edit')h.files.get(h.pdf).data=Buffer.from('annotated');
+      if(change==='move')await h.renameFile(h.files.get(h.pdf),'Elsewhere.pdf');
+      if(change==='replace')h.put(h.pdf,Buffer.from('replacement'));
+      if(change==='note')h.files.set(h.reference,{path:h.reference});
+      if(change==='oldPath')h.put(h.existingPath,Buffer.from('different'));
+      throw Error('note failed');
+    };
+    await assert.rejects(h.save(),/note failed/);
+    assert(h.files.has(change==='move'?'Elsewhere.pdf':h.pdf),change);
+    if(change==='oldPath')assert.equal(String(h.files.get(h.existingPath).data),'different');
+  }
+});
+test('Inbox changes while metadata is prepared prevent renaming or linking the wrong file',async()=>{
+  const h=importFixture(true);
+  h.service.paperBody=async()=>{h.files.get(h.existingPath).data=Buffer.from('new');return '';};
+  h.vault.create=async()=>assert.fail('stale paper note');
+  await assert.rejects(h.save(),/changed/);
+  assert.equal(String(h.files.get(h.existingPath).data),'new');
+});
+test('Large imports bound simultaneous reference reads and preserve all metadata',async()=>{
+  const refs=Array.from({length:1000},(_,i)=>({path:i+'.md'}));
+  let active=0,peak=0;
+  const service=new PaperImport({app:{vault:{read:async file=>{
+    peak=Math.max(peak,++active);
+    await Promise.resolve();
+    active--;
+    return '---\n'+JSON.stringify({id:file.path})+'\n---';
+  }}}});
+  const saved=await service.referenceFields(refs);
+  assert(peak<=16);
+  assert.equal(saved.size,1000);
+  for(const file of refs)assert.equal(saved.get(file.path).id,file.path);
+});
+test('Inbox scan skips registered and unchanged ignored papers but shows changed copies',async()=>{
+  const hash=require('node:crypto').createHash('sha256').update('same').digest('hex');
+  const ignored={'old.pdf':hash,'changed.pdf':hash};
+  const vault={
+    getFiles:()=>['saved','old','changed','new'].map(name=>({path:name+'.pdf',extension:'pdf'})),
+    read:async()=>'---\n{"source_pdf":"saved.pdf"}\n---',
+    readBinary:async file=>Buffer.from(file.path==='old.pdf'?'same':'changed')
+  };
+  const service=new PaperImport({app:{vault},references:()=>[{path:'example.md'}],pdfAnnotations:{data:{paperInboxIgnored:ignored}}});
+  assert.deepEqual(Array.from(await service.pending(),f=>f.path),['changed.pdf','new.pdf']);
 });

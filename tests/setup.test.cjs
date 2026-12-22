@@ -67,3 +67,23 @@ test('Rollback preserves open editor changes that have not reached disk',async()
   assert(files.has('Home.md'));
   assert(!files.has('Help/A.md'));
 });
+
+test('Setup checks the actual PDF writing and geometry interfaces, including a throwing provider',()=>{
+ const {pdfCompatible}=require('../src/setup-policy');
+ const noop=()=>{},io={read:noop,process:noop,addAnnotation:noop,getContentsFromAnnotation:noop,
+  setContentsToAnnotation:noop,setAuthorToAnnotation:noop};
+ const geometry={rectsToQuadPoints:noop,mergeRectangles:noop};
+ const plus={settings:{},saveSettings:noop,lib:{highlight:{writeFile:{getPdfIo:()=>io},geometry},
+  copyLink:{getPageAndTextRangeFromSelection:noop}}};
+ assert.equal(pdfCompatible(plus),true);
+ for(const obj of [io,geometry,plus.lib.copyLink]){
+  for(const key of Object.keys(obj)){
+   obj[key]=undefined;
+   assert.equal(pdfCompatible(plus),false,key);
+   obj[key]=noop;
+  }
+ }
+ plus.lib.highlight.writeFile.getPdfIo=()=>{throw Error('not ready');};
+ assert.equal(pdfCompatible(plus),false);
+ assert.equal(pdfCompatible(undefined),false);
+});

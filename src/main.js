@@ -465,10 +465,6 @@ module.exports=class ResearchLibrary extends Plugin {
       }
     }
   }
-  renderStats(el,items){
-    const stats=el.createDiv({cls:'research-stats'});
-    for(const [number,label]of items){const stat=stats.createDiv({cls:'research-stat'});stat.createSpan({text:String(number),cls:'research-stat-number'});stat.createSpan({text:label,cls:'research-stat-label'});}
-  }
   renderPaperCards(el,refs,options={}){
     el.empty();
     const query=options.query??this.librarySearch??'',kind=options.kind??this.libraryKind??'*',folder=options.folder??this.libraryFolder??'*';

@@ -101,6 +101,7 @@ module.exports=class PdfAnnotations {
     result.remaining=onlyPath?Number(!!this.data.pendingCommentSync[onlyPath]):Object.keys(this.data.pendingCommentSync).length;return result;
   }
   install(){
+    if(this.stopped)throw Error('Research Library closed. Reopen the vault to retry.');
     if(this.io)return this.io;
     const plus=this.app.plugins.plugins['pdf-plus'];
     if(!plus)throw new Error('Enable PDF++ to save standard PDF annotations.');
@@ -109,13 +110,21 @@ module.exports=class PdfAnnotations {
     // every deletion, including marks that do not yet have a linked note.
     if(!plus.settings.warnEveryAnnotationDelete){plus.settings.warnEveryAnnotationDelete=true;this.plugin.run(()=>plus.saveSettings());}
     this.wrapped=(file,callback,{nativeDeletion,preserveHighlights=false}={})=>{
+      const path=file.path;
+      const checkWriter=()=>{
+        if(this.stopped||this.app.plugins.plugins['pdf-plus']!==plus||this.io.process!==this.wrapped)
+          throw Error('The PDF editor changed. Reopen the vault before saving.');
+        if(file.path!==path||this.app.vault.getAbstractFileByPath(path)!==file)
+          throw Error('The PDF moved or changed. Reopen it before saving.');
+      };
       return this.enqueue(file,async()=>{
+        checkWriter();
         const before=await this.deletions.inspect(file),version=this.deletions.versionForState(file,before);
         if(nativeDeletion&&before.currentHash!==nativeDeletion.revision){
           throw new Error('The PDF changed before deletion. Reopen the PDF and select the highlight again.');
         }
         const confirmedMarker=nativeDeletion?.confirmed&&before.annotations.find(mark=>mark.page===nativeDeletion.page&&mark.id===nativeDeletion.id);
-        this.activeVersions.set(file.path,version);
+        this.activeVersions.set(path,version);
         try{
           const {result,bytes}=await this.io.read(file,async doc=>{
             const result=await callback(doc,before);
@@ -127,6 +136,7 @@ module.exports=class PdfAnnotations {
           if(this.app.vault.getAbstractFileByPath(file.path)!==file||await hash(await this.app.vault.readBinary(file))!==before.currentHash){
             throw new Error('The PDF changed while saving. The newer copy was kept. Try the action again.');
           }
+          checkWriter();
           await this.app.vault.modifyBinary(file,bytes);
           const after=await this.deletions.inspect(file);
           // This PDF++ I/O entrypoint writes annotations. pdf-lib may add harmless
@@ -136,7 +146,7 @@ module.exports=class PdfAnnotations {
           await this.deletions.accept(file,after,ours?version:this.deletions.versionForState(file,after),ours&&confirmedMarker?{before,marker:confirmedMarker}:null);
           if(!ours)throw new Error('The PDF was replaced during the save. Your saved notes were kept. Reopen the PDF and try again.');
           return result;
-        }finally{this.activeVersions.delete(file.path);}
+        }finally{this.activeVersions.delete(path);}
       });
     };
     this.io.process=this.wrapped;
@@ -175,9 +185,16 @@ module.exports=class PdfAnnotations {
     return revisions[0];
   }
   enqueue(file,task){
-    const previous=this.queues.get(file.path) || Promise.resolve();
-    const next=previous.catch(()=>{}).then(task);this.queues.set(file.path,next);
-    next.finally(()=>{if(this.queues.get(file.path)===next)this.queues.delete(file.path);}).catch(()=>{});return next;
+    const path=file.path,previous=this.queues.get(path)||Promise.resolve();
+    const next=previous.catch(()=>{}).then(()=>{
+      if(this.stopped)throw Error('Research Library closed. Reopen the vault to retry.');
+      if(file.path!==path)throw Error('The PDF moved. Reopen it before continuing.');
+      return task();
+    });
+    this.queues.set(path,next);
+    const cleanup=()=>{if(this.queues.get(path)===next)this.queues.delete(path);};
+    next.then(cleanup,cleanup);
+    return next;
   }
   normalizeNewHighlights(doc,before){
     const known=new Set(before.annotations.map(a=>a.id));

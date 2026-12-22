@@ -58,8 +58,6 @@ body.research-library-ui.theme-dark {
 .research-library-ui .research-page-context label { font-size: 12px; color: var(--text-muted); }
 .research-library-ui .research-page-context select { flex: 1 1 120px; max-width: 220px; min-width: 0; min-height: 30px; box-shadow: none; border-radius: var(--research-radius); font-size: 13px; }
 .research-library-ui .research-page-context .research-button { border-color: transparent; background: transparent; color: var(--text-muted); padding: 4px 0; font-size: 12px; }
-.research-library-ui .research-stat-number { display: block; margin-bottom: 3px; font-size: 19px; font-weight: 600; line-height: 1.2; }
-.research-library-ui .research-stat-label { display: block; font-size: 12px; color: var(--text-muted); font-weight: 400; }
 .research-library-ui .research-library-filters { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(140px,100%),1fr)); gap: 10px 12px; padding: 14px 0; margin-bottom: 8px; border-bottom: 1px solid var(--research-line); }
 .research-library-ui .research-library-filters > div:first-child { grid-column: 1 / -1; }
 .research-library-ui .research-library-filters > div { min-width: 0; }
@@ -74,8 +72,6 @@ body.research-library-ui.theme-dark {
 .research-library-ui .research-source-row .research-meta { margin-bottom: 5px; }
 .research-library-ui .research-project-row { padding: 15px 0; }
 .research-library-ui .research-meta { color: var(--text-muted); font-size: 12px; line-height: 1.6; margin: 0 0 10px; }
-.research-library-ui .research-stats { display: flex; flex-wrap: wrap; gap: 12px 28px; margin: 16px 0 24px; }
-.research-library-ui .research-stat { padding: 0; border: 0; border-radius: 0; background: transparent; font-size: 14px; font-weight: 600; }
 .research-library-ui .research-card { margin: 0; padding: 22px 0; border: 0; border-bottom: 1px solid var(--research-line); border-radius: 0; background: transparent; }
 .research-library-ui .research-card h3 { margin: 0 0 8px; font-size: 17px; line-height: 1.45; font-weight: 600; }
 .research-library-ui .research-card > button { margin: 0 6px 6px 0; }
