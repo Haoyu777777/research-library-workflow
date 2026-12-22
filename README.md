@@ -2,7 +2,7 @@
 
 A free, MIT-licensed research workflow for Obsidian by [Haoyu](https://github.com/Haoyu777777). Keep PDF passages, Markdown thoughts, reusable mathematical results, questions and project review sheets connected.
 
-**[Download the 0.2.0 macOS alpha](https://github.com/Haoyu777777/research-library-workflow/releases/download/0.2.0/research-library-workflow-0.2.0-macos-alpha.zip) for a new, dedicated vault.** The main branch may include unreleased changes. It is not yet published in the Community directory. Windows, Linux, mobile and migration of existing research collections are not supported by this alpha.
+**[Download the 0.2.0 macOS alpha](https://github.com/Haoyu777777/research-library-workflow/releases/download/0.2.0/research-library-workflow-0.2.0-macos-alpha.zip) for a new, dedicated vault.** The main branch includes unreleased 0.2.1 upgrade protection. It is not yet published in the Community directory. Windows, Linux, mobile and migration of existing research collections are not supported by this alpha.
 
 ## Install the alpha
 
@@ -12,7 +12,15 @@ A free, MIT-licensed research workflow for Obsidian by [Haoyu](https://github.co
 4. Reload Obsidian and enable **Research Library Workflow** under Community plugins. If the welcome does not appear, use Command–P → **Set up research library**.
 5. Read the welcome, check **Set up this empty vault**, and choose **Create my research library**. Home, Help, the Research project and templates are created automatically. No example papers are inserted. Drafts, Citation lists and Exports folders appear when needed. You may create Notes or Proofs folders for your own organization; existing folders are kept.
 
-If PDF++ is missing, enable it manually, then use **Check again**. If the vault already has notes, setup stops without migrating them. Local backups are optional and off by default.
+If PDF++ is missing, enable it manually, then use **Check again**. Setup stops if an unrelated vault already has notes. Local backups are optional and off by default.
+
+## Upgrading a public installation (0.2.1 development build)
+
+1. Finish syncing, close the vault everywhere and keep a copy of the previous plugin. Replace only `main.js`, `manifest.json` and `styles.css` in the plugin folder. Keep `data.json`, recovery files and the rest of the folder.
+2. Open the vault on one Mac. **Later** leaves the plugin inactive. Run **Set up research library** to return. Choose **Back up and upgrade** to verify a one-time ZIP before recording the version. Allow space for a temporary copy and an archive. Daily backups keep their previous setting.
+3. The plugin recognizes public setup format 1, including 0.1.1 and 0.2.0. Those releases did not record their exact version. Unknown formats, mismatched Home and settings, and newer recorded versions pause startup. If interrupted, reopen setup and let it check the saved state. Keep all devices on the same release before resuming sync.
+
+The upgrade ZIP contains private vault data and settings. Keep it local. To **roll back**, see [backup and recovery steps](docs/Backups%20and%20synchronization.md#roll-back-a-plugin-update). Restoring into a separate folder preserves edits in the working vault.
 
 ## First reading session
 

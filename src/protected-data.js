@@ -39,9 +39,9 @@ module.exports=class ProtectedData{
     if(!(await read(this.file))?.equals(bytes))throw Error(changed);
     await replace(this.copy,encoded,previous);
   }
-  async load(){
+  async inspect(){
     let bytes=await read(this.file);
-    if(!bytes&&!(await read(this.copy))){this.expected=null;return null;}
+    if(!bytes&&!(await read(this.copy)))return {value:null,revision:null};
     let value;
     try{value=parse(bytes);}catch{
       await new Promise(resolve=>setTimeout(resolve,500));
@@ -53,19 +53,28 @@ module.exports=class ProtectedData{
       value=parse(full);
       // Only finish a truncated write. Never replace diverging research state.
       if(bytes.length>=full.length||!full.subarray(0,bytes.length).equals(bytes))throw Error(changed);
-      await replace(this.file,full,bytes);
-      bytes=full;
+      return {value,bytes:full,revision:hash(bytes),recovering:true,prior:bytes,backup};
+    }
+    return {value,bytes,revision:hash(bytes)};
+  }
+  async load(validate){
+    const {value,bytes,recovering,prior,backup}=await this.inspect();
+    validate?.(value);
+    if(!bytes){this.expected=null;return null;}
+    if(recovering){
+      if(!(await read(this.copy))?.equals(backup))throw Error(changed);
+      await replace(this.file,bytes,prior);
       this.notify('Research Library recovered an interrupted save.');
     }
     this.expected=hash(bytes);
     await this.mirror(bytes);
     return value;
   }
-  async save(value){
+  async save(value,expected=this.expected){
     const bytes=Buffer.from(JSON.stringify(value,null,2));
     parse(bytes);
     const before=await read(this.file);
-    if((before?hash(before):null)!==this.expected)throw Error(changed);
+    if((before?hash(before):null)!==expected)throw Error(changed);
     if(!before?.equals(bytes)){
       await replace(this.file,bytes,before);
       this.expected=hash(bytes);

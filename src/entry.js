@@ -2,38 +2,110 @@ const {Modal,Setting,Notice,PluginSettingTab,parseYaml,apiVersion}=require('obsi
 const Core=require('./main');
 const {MARKER,availability,pdfCompatible}=require('./setup-policy');
 const guides=require('./guide-assets');
+const Upgrade=require('./upgrade');
+const Maintenance=require('./library-maintenance');
 const fm=raw=>parseYaml(raw.match(/^---\r?\n([\s\S]*?)\r?\n---/)?.[1]||'')||{};
 class SetupModal extends Modal {
  constructor(plugin){super(plugin.app);this.plugin=plugin;this.accepted=false;this.backups=false;}
  async onOpen(){this.modalEl.addClass('research-dialog');this.titleEl.setText('Welcome to Research Library');await this.draw();}
- async draw(){const el=this.contentEl;el.empty();el.createEl('p',{text:'Keep your papers, source-linked thoughts, reusable mathematics and open questions in one place.'});const status=await this.plugin.setupStatus();el.createEl('p',{text:'macOS alpha · Obsidian '+(apiVersion||'desktop')+' · PDF++ '+(status.pdfVersion||'not enabled'),cls:'research-meta'});el.createEl('p',{text:status.ready?'This research vault is configured. Use Home to start reading.':status.reason||'Start with a new empty vault. Setup creates a compact Home page, a Research project, templates and Help. It does not import any personal papers or examples.'});el.createEl('p',{text:'Manual transcription works offline. Local AI and the PDF compiler are optional. Choose My own draft for private work. Reading sources offer online citation lookups. PDF setup can download LaTeX packages on request.'});
+ async draw(){
+  const el=this.contentEl;
+  el.empty();
+  let status;
+  try{status=await this.plugin.setupStatus();}
+  catch{
+   el.createEl('p',{text:'Could not read Home or the library settings. Finish syncing and check your backup before retrying.'});
+   new Setting(el).addButton(c=>c.setButtonText('Close').onClick(()=>this.close()))
+    .addButton(c=>c.setButtonText('Check again').onClick(()=>this.draw()));
+   return;
+  }
+  this.titleEl.setText(status.upgrade?'Upgrade Research Library':'Welcome to Research Library');
+  el.createEl('p',{text:'macOS alpha · Obsidian '+(apiVersion||'desktop')+' · PDF++ '+(status.pdfVersion||'not enabled'),cls:'research-meta'});
+  if(status.upgrade&&status.ok){
+   const {target,from}=status.upgrade;
+   el.createEl('p',{text:(from==='legacy'?'Earlier installation':from)+' → '+target});
+   el.createEl('p',{text:'Close this vault on other devices and finish syncing. Keep it open here until the upgrade finishes.'});
+   el.createEl('p',{text:'First we’ll verify a private ZIP of the vault and settings in this Mac’s Application Support folder. Daily backups stay as configured.'});
+   const message=el.createEl('p',{cls:'research-meta'});
+   let later;
+   new Setting(el).addButton(c=>{later=c;c.setButtonText('Later').onClick(()=>this.close());})
+    .addButton(c=>c.setButtonText('Back up and upgrade').setCta().onClick(async()=>{
+     later.setDisabled(true);c.setDisabled(true);
+     message.setText('Creating and checking the backup…');
+     try{
+      await this.plugin.upgradeLibrary(status);
+      this.close();
+      new Notice('Library upgraded. Find the backup in Research Library settings.',8000);
+     }catch(error){
+      later.setButtonText('Close').setDisabled(false);
+      message.setText(error.message+' Reopen setup to check the library before retrying.');
+     }
+    }));
+   return;
+  }
+  el.createEl('p',{text:status.reason||(status.ready?'This research vault is configured. Use Home to start reading.':'Start with a new empty vault. Setup creates Home, a project, templates and Help.')});
+  if(status.ok)el.createEl('p',{text:'Manual transcription works offline. Local AI and the PDF compiler are optional. Choose My own draft for private work. Reading sources offer online citation lookups. PDF setup can download LaTeX packages on request.'});
  if(status.blockedFiles?.length){const list=el.createEl('ul',{cls:'research-setup-blockers'});for(const name of status.blockedFiles)list.createEl('li',{text:name});if(status.blockedFileCount>status.blockedFiles.length)el.createEl('p',{text:'And '+(status.blockedFileCount-status.blockedFiles.length)+' more files.',cls:'research-meta'});if(status.blockedFiles.includes('Welcome.md'))el.createEl('p',{text:'Obsidian’s default Welcome.md note also counts as an existing file. Move it outside this vault before trying again.'});}
  if(status.ok&&!status.ready){new Setting(el).setName('Set up this empty vault').setDesc('Create research folders and enable PDF++ deletion confirmations. No existing collection will be migrated.').addToggle(c=>c.setValue(this.accepted).onChange(v=>{this.accepted=v;this.startButton?.setDisabled(!v);}));}
- if(status.ok)new Setting(el).setName('Local backups').setDesc('Optional: write ZIP backups of this vault to Documents/Research Library Backups, outside the vault.').addToggle(c=>c.setValue(status.ready?status.backupsEnabled:this.backups).onChange(async v=>{this.backups=v;if(status.ready)await this.plugin.setBackups(v);}));
+ if(status.ok&&(!status.ready||this.plugin.activeCore))new Setting(el).setName('Local backups').setDesc('Optional: write ZIP backups of this vault to Documents/Research Library Backups, outside the vault.').addToggle(c=>c.setValue(status.ready?status.backupsEnabled:this.backups).onChange(async v=>{this.backups=v;if(status.ready)await this.plugin.setBackups(v);}));
  new Setting(el).addButton(c=>c.setButtonText('Close').onClick(()=>this.close())).addButton(c=>c.setButtonText('Check again').onClick(()=>this.draw()));
  if(status.ok&&!status.ready)new Setting(el).addButton(c=>{this.startButton=c;c.setButtonText('Create my research library').setCta().setDisabled(!this.accepted).onClick(async()=>{c.setDisabled(true);try{await this.plugin.initializeCollection(this.backups);this.close();await this.plugin.open('Home.md');}catch(error){new Notice(error.message,8000);c.setDisabled(!this.accepted);}});});
  if(status.ready&&status.ok)new Setting(el).addButton(c=>c.setButtonText('Open library').setCta().onClick(async()=>{await this.plugin.activate();this.close();await this.plugin.open('Home.md');}));
  }
 }
-class Settings extends PluginSettingTab {display(){this.containerEl.empty();this.containerEl.createEl('h2',{text:'Research Library'});new Setting(this.containerEl).setName('Research vault setup').setDesc('Check compatibility, open Home and choose whether to enable local backups.').addButton(c=>c.setButtonText('Open setup').onClick(()=>this.plugin.showSetup()));}}
+class Settings extends PluginSettingTab {
+ display(){
+  const el=this.containerEl;
+  el.empty();
+  el.createEl('h2',{text:'Research Library'});
+  new Setting(el).setName('Research vault setup').setDesc('Check compatibility, open Home and choose whether to enable local backups.')
+   .addButton(c=>c.setButtonText('Open setup').onClick(()=>this.plugin.showSetup()));
+  if(process.platform==='darwin')new Setting(el).setName('Upgrade backups')
+   .setDesc('To roll back, restore a ZIP into a separate folder. Install the previous plugin in that copy before opening it.')
+   .addButton(c=>c.setButtonText('Show in Finder').onClick(async()=>{
+    const folder=new Maintenance(this.plugin).upgradeFolder();
+    const error=await require('electron').shell.openPath(folder);
+    if(error)new Notice('No accessible upgrade backup folder on this Mac.');
+   }));
+ }
+}
 module.exports=class ResearchLibraryDistribution extends Core {
  async open(path){const leaf=await super.open(path);if(path==='Home.md'||path.startsWith('Help/'))await leaf.setViewState({type:'markdown',state:{file:path,mode:'preview'}});return leaf;}
- async onload(){this.addSettingTab(new Settings(this.app,this));this.addCommand({id:'open-setup',name:'Set up research library',callback:()=>this.showSetup()});this.setupIcon=this.addRibbonIcon('library','Research library setup',()=>this.activeCore?this.open('Home.md'):this.showSetup());this.register(()=>{this.disposed=true;this.setupModal?.close();});this.app.workspace.onLayoutReady(()=>{this.startupTask=(async()=>{const status=await this.setupStatus();if(this.disposed)return;if(status.ready&&status.ok)await this.activate();else this.showSetup();})().catch(error=>new Notice('Research Library: '+error.message,8000));});}
+ async onload(){this.addSettingTab(new Settings(this.app,this));this.addCommand({id:'open-setup',name:'Set up research library',callback:()=>this.showSetup()});this.setupIcon=this.addRibbonIcon('library','Research library setup',()=>this.activeCore?this.open('Home.md'):this.showSetup());this.register(()=>{this.disposed=true;this.setupModal?.close();});this.app.workspace.onLayoutReady(()=>{this.startupTask=(async()=>{
+   let status;
+   try{status=await this.setupStatus();}catch{if(!this.disposed)this.showSetup();return;}
+   if(this.disposed)return;
+   if(status.ready&&status.ok)await this.activate();
+   else this.showSetup();
+  })().catch(error=>new Notice('Research Library: '+error.message,8000));});}
  showSetup(){this.setupModal?.close();this.setupModal=new SetupModal(this);this.setupModal.open();}
  async setupStatus(){
-  const data=this.pdfAnnotations?.data||await this.loadData()||{};
   const {vault}=this.app,home=vault.getAbstractFileByPath('Home.md');
-  const ready=!!(data.distributionSetup?.version===1&&home&&
-   fm(await vault.read(home)).research_library_distribution===MARKER);
+  const marked=!!(home&&fm(await vault.read(home)).research_library_distribution===MARKER);
+  const {value:data,revision,recovering}=await this.storage().inspect();
+  const action=Upgrade.plan(data,marked,this.manifest.version);
+  if(action.kind==='blocked')return {ok:false,ready:false,reason:action.reason};
+  const ready=action.kind==='current',upgrade=action.kind==='upgrade'?action:null;
+  if(upgrade&&recovering)return {ok:false,ready:false,reason:'Repair the interrupted save with the previous plugin or restore a verified backup before upgrading.'};
   const plus=this.app.plugins.plugins['pdf-plus'];
   const status=availability({
-   platform:process.platform,ready,files:ready?[]:vault.getFiles().map(f=>f.path),
+   platform:process.platform,ready:ready||!!upgrade,files:ready||upgrade?[]:vault.getFiles().map(f=>f.path),
    pdfAvailable:!!plus,pdfCompatible:pdfCompatible(plus)
   });
-  return {...status,ready,pdfVersion:plus?.manifest?.version||null,backupsEnabled:!!data.distributionSetup?.backupsEnabled};
+  return {...status,ready,upgrade,revision,pdfVersion:plus?.manifest?.version||null,backupsEnabled:!!data?.distributionSetup?.backupsEnabled};
  }
- async setBackups(enabled){const data=this.pdfAnnotations?.data||await this.loadData()||{};data.distributionSetup={...data.distributionSetup,backupsEnabled:enabled};if(this.pdfAnnotations)await this.pdfAnnotations.deletions.save();else await this.saveData(data);}
- async initializeCollection(backupsEnabled=false){if(this.initializing)throw Error('Setup is already running.');this.initializing=true;const created=[];let saved=false;try{const status=await this.setupStatus();if(status.ready){if(!status.ok)throw Error(status.reason);await this.activate();return;}if(!status.ok)throw Error(status.reason);const files={...guides,'Home.md':'---\ntype: research-home\nresearch_library_distribution: '+MARKER+'\n---\n\n# Research library\n\nIn **Papers**, choose **Add paper**. Choose a PDF, confirm its details, then open it and select a passage to **Add comment**. Save a useful theorem as a result or leave a question for later.\n\n[[Help/Start here|Start here]]\n\n```research-library\nhome\n```\n','Search and review.md':'---\ntype: research-search\n---\n\n# Search and review\n\n```research-library\nsearch-review\n```\n'};
+ async upgradeLibrary(status){
+  const maintenance=new Maintenance(this);
+  await Upgrade.upgrade(this,status,target=>maintenance.createBackup(true,target));
+  if(!this.disposed)await this.activate();
+ }
+ async setBackups(enabled){
+  const data=this.pdfAnnotations?.data;
+  if(!data||!this.activeCore)throw Error('Open the library before changing backups.');
+  data.distributionSetup={...data.distributionSetup,backupsEnabled:enabled};
+  await this.pdfAnnotations.deletions.save();
+ }
+ async initializeCollection(backupsEnabled=false){if(this.initializing)throw Error('Setup is already running.');this.initializing=true;const created=[];let saved=false;try{const status=await this.setupStatus();if(status.upgrade)throw Error('Use Back up and upgrade for this library.');if(status.ready){if(!status.ok)throw Error(status.reason);await this.activate();return;}if(!status.ok)throw Error(status.reason);const files={...guides,'Home.md':'---\ntype: research-home\nresearch_library_distribution: '+MARKER+'\n---\n\n# Research library\n\nIn **Papers**, choose **Add paper**. Choose a PDF, confirm its details, then open it and select a passage to **Add comment**. Save a useful theorem as a result or leave a question for later.\n\n[[Help/Start here|Start here]]\n\n```research-library\nhome\n```\n','Search and review.md':'---\ntype: research-search\n---\n\n# Search and review\n\n```research-library\nsearch-review\n```\n'};
  // Preflight every destination before writing. Never overwrite existing files.
  for(const path of Object.keys(files))if(await this.app.vault.adapter.exists(path))throw Error('Setup stopped: '+path+' already exists. Use an empty vault.');
   const vault=this.app.vault;
@@ -47,8 +119,8 @@ module.exports=class ResearchLibraryDistribution extends Core {
     created.push({path,file,text});
   }
   for(const folder of ['Papers','References','Annotations','Results','Assets','Projects'])if(!vault.getAbstractFileByPath(folder))await vault.createFolder(folder);
-  const data=await this.loadData()||{};
-  await this.saveData({...data,distributionSetup:{version:1,backupsEnabled:!!backupsEnabled}});
+  if(await this.loadData())throw Error('Library settings appeared during setup. Finish syncing and reopen the vault.');
+  await this.saveData({distributionSetup:{version:1,pluginVersion:this.manifest.version,backupsEnabled:!!backupsEnabled}});
   saved=true;
   await this.activate();new Notice('Research library ready. Start with Add paper.');
   }catch(error){
@@ -77,5 +149,5 @@ module.exports=class ResearchLibraryDistribution extends Core {
       throw Error((error.message||'Setup failed.')+' Review the files kept in this vault before retrying, including '+sample+'.',{cause:error});
     }
   }
- async activate(){if(this.activeCore)return;if(this.activating)return this.activating;this.activating=(async()=>{const status=await this.setupStatus();if(this.disposed)return;if(!status.ready||!status.ok)throw Error(status.reason||'Complete research library setup first.');this.setupIcon?.remove();await super.onload();await this.projectReady;await this.annotationWorkflow.organizationReady;await this.searchReview.ready;this.activeCore=true;})();try{return await this.activating;}finally{this.activating=null;}}
+ async activate(){if(this.activeCore)return;if(this.activating)return this.activating;this.activating=(async()=>{const status=await this.setupStatus();if(this.disposed)return;if(!status.ready||!status.ok)throw Error(status.reason||'Complete research library setup first.');this.setupIcon?.remove();this.requireCurrentSetup=true;await super.onload();await this.projectReady;await this.annotationWorkflow.organizationReady;await this.searchReview.ready;this.activeCore=true;})();try{return await this.activating;}finally{this.activating=null;}}
 };

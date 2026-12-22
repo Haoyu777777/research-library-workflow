@@ -22,7 +22,7 @@ function distribution(){
   };
   const plugin=new mod.exports();
   plugin.app={vault};plugin.setupStatus=async()=>({ok:true,ready:false});
-  plugin.loadData=async()=>({});plugin.saveData=async()=>{};plugin.activate=async()=>{};
+  plugin.manifest={version:"0.2.1"};plugin.loadData=async()=>null;plugin.saveData=async()=>{};plugin.activate=async()=>{};
   return {plugin,vault,files,deleted};
 }
 test('Failed setup skips edited and replaced notes and continues past read and delete failures',async()=>{
@@ -86,4 +86,21 @@ test('Setup checks the actual PDF writing and geometry interfaces, including a t
  plus.lib.highlight.writeFile.getPdfIo=()=>{throw Error('not ready');};
  assert.equal(pdfCompatible(plus),false);
  assert.equal(pdfCompatible(undefined),false);
+});
+
+test('Fresh setup records the installed version once and keeps the daily backup choice',async()=>{
+  const {plugin}=distribution();
+  let written;
+  plugin.saveData=async value=>{written=value;};
+  await plugin.initializeCollection(true);
+  assert.equal(written.distributionSetup.pluginVersion,plugin.manifest.version);
+  assert.equal(written.distributionSetup.backupsEnabled,true);
+  assert.equal(require('../src/upgrade').plan(written,true,plugin.manifest.version).kind,'current');
+});
+test('Settings appearing during fresh setup abort it without overwriting synced state',async()=>{
+  const {plugin,files}=distribution();
+  plugin.loadData=async()=>({distributionSetup:{version:1,pluginVersion:'99.0.0'}});
+  plugin.saveData=async()=>assert.fail('unexpected settings write');
+  await assert.rejects(plugin.initializeCollection(),/appeared/);
+  assert(!files.has('Home.md'));
 });

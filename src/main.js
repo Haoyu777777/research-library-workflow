@@ -64,7 +64,12 @@ module.exports=class ResearchLibrary extends Plugin {
     return this.protectedData??=new ProtectedData(require('path').join(this.app.vault.adapter.getBasePath(),this.manifest.dir),msg=>new Notice(msg,8000));
   }
   async loadData(){
-    try{return await this.storage().load();}
+    try{return await this.storage().load(data=>{
+      if(this.initializing&&!this.requireCurrentSetup&&data)
+        throw Error('Settings appeared during setup. Finish syncing and reopen the vault.');
+      if(this.requireCurrentSetup&&require('./upgrade').plan(data,true,this.manifest.version).kind!=='current')
+        throw Error('Library settings changed. Reopen setup before continuing.');
+    });}
     catch(error){new Notice('Research Library paused. Check sync and the library backup before reopening.',12000);throw error;}
   }
   saveData(data){return this.storage().save(data);}

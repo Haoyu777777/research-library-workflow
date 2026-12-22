@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## Unreleased — 0.2.1
+
+- Recognize existing public vaults and verify a separate local backup before recording the installed version. Block incompatible versions and preserve previous settings.
 
 - Keep edited, moved or replaced PDFs when a paper import fails. Recheck the selected file before linking it.
 - Stop pending writes when the PDF moves or the editor reloads. Check PDF++ annotation support before setup.

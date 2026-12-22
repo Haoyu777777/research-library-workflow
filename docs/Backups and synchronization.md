@@ -6,6 +6,13 @@ To restore, close the vault, extract a backup into a separate folder, and open t
 
 Synchronization is supplied by your chosen external service. Research Library does not upload a vault or certify synchronization completion. Keep files locally available, close and finish syncing before switching devices, and avoid simultaneous editing of a shared PDF. Do not put a vault inside a web download ZIP and expect it to synchronize automatically.
 
+## Roll back a plugin update
+
+1. In **Settings → Research Library Workflow → Upgrade backups**, choose **Show in Finder**. On the Mac that upgraded, the folder is `~/Library/Application Support/Research Library Workflow/Upgrade Backups`. Keep the ZIP and its manifest private. The filename shows the version you upgraded to.
+2. Close the vault on every device. Copy the ZIP into a new, empty folder outside sync and extract it there. Keep your working vault intact. Changes after the backup stay in the working vault.
+3. The snapshot contains the newly installed plugin files and your previous data. Before opening the extracted copy, replace only `main.js`, `manifest.json` and `styles.css` there with the previous release. In Finder, press Command–Shift–Period to see the hidden `.obsidian/plugins/research-library-workflow` folder. Keep the restored settings and recovery files.
+4. Open the extracted folder as a separate vault. Check notes, PDF links, highlights, settings and custom commands. Reconcile later edits before choosing which copy to keep. Avoid opening a live upgraded vault with older builds, which may lack downgrade protection.
+
 ## Check files and sync setup
 
 Choose **Home → More → Library Health**. A small link appears on Home when the local index finds something to review. It checks saved links, comment folders, possible duplicate papers, conflict copies, interrupted work and backup failures recorded on this Mac.

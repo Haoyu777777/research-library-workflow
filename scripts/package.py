@@ -111,6 +111,7 @@ SOURCES = (
     'src/tex-format.js',
     'src/tex-names.js',
     'src/transcription.js',
+    'src/upgrade.js',
     'tests/action-menus.test.cjs',
     'tests/advanced-compare-compare.test.cjs',
     'tests/advanced-compare-result-layout.test.cjs',
@@ -154,6 +155,7 @@ SOURCES = (
     'tests/source-marker-capture.test.cjs',
     'tests/stable-note-view.test.cjs',
     'tests/transcription-status.test.cjs',
+    'tests/upgrade.test.cjs',
     'versions.json',
 )
 

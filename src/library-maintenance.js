@@ -39,20 +39,25 @@ module.exports=class LibraryMaintenance {
   if(this.backupTask)return this.backupTask;
   this.backupTask=this.createBackup(quiet).then(result=>{this.recordBackupFailure(false);return result;},error=>{this.recordBackupFailure(true);throw error;}).finally(()=>this.backupTask=null);return this.backupTask;
  }
- async createBackup(quiet){
+ upgradeFolder(){
+  return path.join(os.homedir(),'Library','Application Support','Research Library Workflow','Upgrade Backups');
+ }
+ async createBackup(quiet,upgradeTo=null){
   const base=this.app.vault.adapter.getBasePath?.() || this.app.vault.adapter.basePath;
   if(!base)throw new Error('A local vault is required for this backup.');
-  const destination=path.join(os.homedir(),'Documents','Research Library Backups');
+  const destination=upgradeTo?this.upgradeFolder():path.join(os.homedir(),'Documents','Research Library Backups');
   const overlap='Choose a backup location and vault outside each other.';
   if(contains(base,destination)||contains(destination,base))throw Error(overlap);
-  await fs.mkdir(destination,{recursive:true});
+  await fs.mkdir(destination,{recursive:true,mode:0o700});
   const root=await fs.realpath(base),output=await fs.realpath(destination);
   if(contains(root,output)||contains(output,root)||contains(root,await fs.realpath(os.tmpdir())))throw Error(overlap);
-  await this.plugin.projectReady;
-  await this.plugin.annotationWorkflow.organizationReady;
+  if(!upgradeTo){
+   await this.plugin.projectReady;
+   await this.plugin.annotationWorkflow.organizationReady;
+  }
   for(const leaf of this.app.workspace.getLeavesOfType('markdown'))if(typeof leaf.view.save==='function')await leaf.view.save();
-  await this.plugin.pdfAnnotations.deletions.ready;await this.plugin.pdfAnnotations.deletions.idle();
-  const stamp=new Date().toISOString().replace(/[:.]/g,'-'),name=path.basename(base),zip=path.join(destination,name+' - '+stamp+'.zip'),temporary=await fs.mkdtemp(path.join(os.tmpdir(),'research-library-backup-')),snapshot=path.join(temporary,name);
+  if(!upgradeTo){await this.plugin.pdfAnnotations.deletions.ready;await this.plugin.pdfAnnotations.deletions.idle();}
+  const stamp=new Date().toISOString().replace(/[:.]/g,'-'),name=path.basename(base),zip=path.join(destination,name+(upgradeTo?' - before '+upgradeTo+' - ':' - ')+stamp+'.zip'),temporary=await fs.mkdtemp(path.join(os.tmpdir(),'research-library-backup-')),snapshot=path.join(temporary,name);
   const partial=zip+'.'+crypto.randomUUID()+'.partial',metadata=zip+'.manifest.json';
   try{
    let inventory,stable=false;
@@ -69,6 +74,8 @@ module.exports=class LibraryMaintenance {
    await command('/usr/bin/ditto',['-x','-k',partial,temporary]);
    if(!sameFiles(inventory,await this.inventory(snapshot,true))||await hashFile(partial)!==archiveSha256)
     throw Error('Backup verification failed. The restored files differ from the snapshot.');
+   if(upgradeTo&&!sameFiles(inventory,await this.inventory(base)))
+    throw Error('The library changed during backup. Finish syncing and retry the upgrade.');
    const manifest={created:new Date().toISOString(),vault:name,files:inventory,archiveSha256,excludedVolatileFiles:this.excludedFiles()};
    const text=JSON.stringify(manifest,null,2)+'\n';
    await fs.writeFile(partial+'.json',text,{flag:'wx',mode:0o600});
@@ -76,6 +83,7 @@ module.exports=class LibraryMaintenance {
    // Publish the archive last. A failed manifest write must never expose a finished ZIP.
    await fs.rename(partial+'.json',metadata);
    try{await fs.rename(partial,zip);}catch(error){await fs.rm(metadata,{force:true});throw error;}
+   if(upgradeTo)return {zip,revision:inventory[this.plugin.manifest.dir+'/data.json']};
    localStorage.setItem('research-library-backup:'+base,JSON.stringify({at:Date.now(),zip}));if(!quiet)new Notice('Library backup saved in Documents/Research Library Backups.');return {zip,manifest:zip+'.manifest.json',fileCount:Object.keys(inventory).length};
   }finally{
    for(const file of [partial,partial+'.json'])await fs.rm(file,{force:true}).catch(()=>{});
