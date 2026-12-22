@@ -24,7 +24,8 @@ test('Only the fixed sample can acquire packages, exports always use offline iso
  await c.prepare();
  await c.compile({text:'Private example',images:[],setup:true},undefined,true);
  assert.equal(calls.length,3);
- assert.equal(calls[0].exe,fs.realpathSync(fake));
+ // Windows can expose a short alias for the same temporary directory.
+ assert.equal(calls[0].exe,await fs.promises.realpath(fake));
  assert.equal(calls[0].text,calls[1].text);
  assert(!calls[0].text.includes('Private example'));
  assert.equal(calls[2].text,'Private example');
