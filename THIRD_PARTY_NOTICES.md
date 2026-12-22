@@ -11,3 +11,5 @@ Runtime dependencies supplied by the user's installation:
 Related-work links are acknowledgements of overlapping features, not claims that their code is incorporated or that their authors endorse this project. Their licenses do not change to MIT because our project uses MIT. In particular, publicly visible source is not automatically permission to incorporate it.
 
 Before public submission, recheck this dependency inventory against the final build and preserve any notices required by material actually incorporated. The alpha release excludes cloud AI clients and account/credential modules from both the source bundle and compiled module graph.
+
+Optional external programs are installed separately. Tectonic compiles LaTeX, Ollama can run a local vision model, and Extended MathJax supports editor preambles. No compiler binaries, TeX bundles, extension code or model weights are distributed here. Users select models and are responsible for their respective terms.

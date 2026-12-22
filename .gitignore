@@ -5,3 +5,12 @@ dist/
 .env*
 .DS_Store
 local.config.json
+data.json
+*.pdf
+*.bib
+.trash/
+backups/
+*.pem
+*.key
+packages/
+__pycache__/

@@ -19,6 +19,56 @@ class PaperProjectsModal extends Modal {
     new Setting(this.contentEl).addButton(c=>c.setButtonText('Save projects').setCta().onClick(()=>this.projects.plugin.run(async()=>{await this.projects.assign(this.file,[...selected]);this.close();new Notice('Paper projects updated.');}))).addButton(c=>c.setButtonText('Cancel').onClick(()=>this.close()));
   }
 }
+class NewPaperFolderModal extends Modal {
+  constructor(projects,project,done){
+    super(projects.app);
+    this.projects=projects;
+    this.project=project;
+    this.done=done;
+  }
+  onOpen(){
+    this.modalEl.addClass('research-dialog');
+    this.titleEl.setText('New paper folder');
+    const root=this.projects.paperFolderRoot(this.project);
+    const name=new Setting(this.contentEl).setName('Folder name').setDesc('Create a folder under '+root+'.');
+    let input;
+    name.addText(control=>{
+      input=control.inputEl;
+      input.setAttribute('aria-label','Folder name');
+      control.setPlaceholder('e.g. Two-code constructions');
+    });
+    const feedback=this.contentEl.createEl('p',{cls:'research-meta',attr:{role:'status'}});
+    let create;
+    const submit=async()=>{
+      if(this.creating)return;
+      this.creating=true;
+      create.setDisabled(true);
+      feedback.setText('');
+      try{
+        const folder=await this.projects.createPaperFolder(this.project,input.value);
+        this.close();
+        await this.done(folder);
+      }catch(error){
+        feedback.setText(error.message);
+        input.focus();
+      }finally{
+        this.creating=false;
+        create.setDisabled(!input.value.trim());
+      }
+    };
+    new Setting(this.contentEl)
+      .addButton(control=>{create=control.setButtonText('Create folder').setCta().setDisabled(true).onClick(submit);})
+      .addButton(control=>control.setButtonText('Cancel').onClick(()=>this.close()));
+    input.addEventListener('input',()=>create.setDisabled(this.creating||!input.value.trim()));
+    input.addEventListener('keydown',event=>{
+      if(event.key==='Enter'&&!event.isComposing&&input.value.trim()){
+        event.preventDefault();
+        void submit();
+      }
+    });
+    input.focus();
+  }
+}
 module.exports=class Projects {
   constructor(plugin){this.plugin=plugin;this.app=plugin.app;this.known={};}
   ids(fields){return [...new Set((Array.isArray(fields?.projects)?fields.projects:fields?.project?[fields.project]:[]).filter(x=>typeof x==='string'&&x))];}
@@ -65,8 +115,44 @@ module.exports=class Projects {
     if(paper.path)for(const note of this.plugin.annotationWorkflow.annotations().filter(f=>this.plugin.fields(f).source_pdf===paper.path))await this.plugin.update(note,{projects:unique,project:unique[0] || null});
   }
   paperIds(pdf){const reference=this.plugin.references().find(f=>this.plugin.paperInfo(f).path===pdf);return reference?this.ids(this.plugin.fields(reference)):this.active()==='*'?[]:[this.active()];}
+  paperFolderRoot(id){
+    if(id==='*')return 'Papers';
+    const project=this.all().find(item=>item.id===id);
+    if(!project)throw Error('Choose an existing project.');
+    return 'Papers/'+project.path.slice('Projects/'.length,-'.md'.length);
+  }
+  folderForPaper(file){
+    const path=this.plugin.paperInfo(file).path||this.plugin.fields(file).source_pdf;
+    return typeof path==='string'?path.substring(0,path.lastIndexOf('/')):'';
+  }
+  paperFolders(id,papers){
+    const root=this.paperFolderRoot(id);
+    const created=this.plugin.paperImport.paperFolders('reading').filter(path=>path.startsWith(root+'/'));
+    const inUse=papers.map(file=>this.folderForPaper(file)).filter(Boolean);
+    return [...new Set([...created,...inUse])].sort((a,b)=>a.localeCompare(b,undefined,{numeric:true}));
+  }
+  async createPaperFolder(id,value){
+    const name=String(value||'').trim();
+    if(!name||name.startsWith('.')||name.endsWith('.')||/[\\/:*?"<>|#[\]\p{Cc}]/u.test(name)||Buffer.byteLength(name)>120){
+      throw Error('Enter a shorter folder name without slashes or special filename characters.');
+    }
+    const root=this.paperFolderRoot(id);
+    await this.plugin.naming.ensure(root);
+    const parent=this.app.vault.getAbstractFileByPath(root);
+    if(!Array.isArray(parent?.children))throw Error('The project’s paper folder is unavailable.');
+    const key=text=>text.normalize('NFC').toLowerCase();
+    const existing=parent.children.find(child=>key(child.name)===key(name));
+    if(existing){
+      if(Array.isArray(existing.children))return existing.path;
+      throw Error('A file already uses that name.');
+    }
+    const path=root+'/'+name;
+    await this.app.vault.createFolder(path);
+    return path;
+  }
   contains(file,id){return !id||id==='*'||this.ids(this.plugin.fields(file)).includes(id);}
   annotationContains(file,id){const m=this.plugin.fields(file),reference=this.plugin.references().find(f=>this.plugin.paperInfo(f).path===m.source_pdf);return !id||id==='*'||(reference?this.ids(this.plugin.fields(reference)):this.ids(m)).includes(id);}
   newModal(done){new NewProjectModal(this,done).open();}
+  newPaperFolderModal(project,done){new NewPaperFolderModal(this,project,done).open();}
   paperModal(file){new PaperProjectsModal(this,file).open();}
 };

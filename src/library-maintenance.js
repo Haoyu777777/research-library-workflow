@@ -1,52 +1,78 @@
+const Health=require('./library-health');
 const {Notice,Modal,Setting}=require('obsidian');
 const fs=require('fs').promises,path=require('path'),os=require('os'),crypto=require('crypto'),{execFile}=require('child_process');
 const command=(file,args)=>new Promise((resolve,reject)=>execFile(file,args,{timeout:120000,maxBuffer:1024*1024},(error,stdout)=>error?reject(error):resolve(stdout)));
 const hash=bytes=>crypto.createHash('sha256').update(bytes).digest('hex');
+const sameFiles=(a,b)=>Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>a[k]===b[k]);
 
 module.exports=class LibraryMaintenance {
  constructor(plugin){this.plugin=plugin;this.app=plugin.app;}
  onload(){
+  this.startHealth();
   this.plugin.addCommand({id:'backup-library',name:'Create a local library backup',callback:()=>this.plugin.run(()=>this.backup())});
-  this.plugin.addCommand({id:'check-library-sync',name:'Check library files and synchronization setup',callback:()=>this.plugin.run(()=>this.showStatus())});
-  this.app.workspace.onLayoutReady(()=>{this.plugin.registerInterval(setInterval(()=>this.plugin.run(()=>this.dailyBackup()),60*60*1000));/* Automatic external backups are opt-in through setup. */});
+  this.plugin.addCommand({id:'check-library-sync',name:'Library Health',callback:()=>this.plugin.run(()=>this.showStatus())});
+  this.app.workspace.onLayoutReady(()=>{this.plugin.registerInterval(setInterval(()=>this.plugin.run(()=>this.dailyBackup()),60*60*1000));this.plugin.run(()=>this.dailyBackup());});
  }
- async inventory(root){
-  const result={};const visit=async(dir,prefix='')=>{for(const item of await fs.readdir(dir,{withFileTypes:true})){
-   if(item.name==='.DS_Store'||item.name==='workspace.json'||item.name==='workspace-mobile.json')continue;
+ excludedFiles(){
+  const config=this.app.vault.configDir||'.obsidian';
+  return ['.DS_Store',config+'/workspace.json',config+'/workspace-mobile.json'];
+ }
+ skipBackupPath(rel){return path.basename(rel)==='.DS_Store'||this.excludedFiles().includes(rel);}
+ async inventory(root,exact=false){
+  const result=Object.create(null);const visit=async(dir,prefix='')=>{for(const item of await fs.readdir(dir,{withFileTypes:true})){
    const rel=prefix?prefix+'/'+item.name:item.name,absolute=path.join(dir,item.name);
+   if(!exact&&this.skipBackupPath(rel))continue;
    if(item.isSymbolicLink())throw new Error('Backup paused: the library contains a symbolic link ('+rel+').');
    if(item.isDirectory())await visit(absolute,rel);else if(item.isFile())result[rel]=hash(await fs.readFile(absolute));
   }};await visit(root);return result;
  }
  async backup({quiet=false}={}){
+  if(!this.plugin.pdfAnnotations?.data?.distributionSetup?.backupsEnabled)throw Error('Enable local backups in Research Library setup first.');
   if(this.backupTask)return this.backupTask;
-  this.backupTask=this.createBackup(quiet).finally(()=>this.backupTask=null);return this.backupTask;
+  this.backupTask=this.createBackup(quiet).then(result=>{this.recordBackupFailure(false);return result;},error=>{this.recordBackupFailure(true);throw error;}).finally(()=>this.backupTask=null);return this.backupTask;
  }
  async createBackup(quiet){
   const base=this.app.vault.adapter.getBasePath?.() || this.app.vault.adapter.basePath;
   if(!base)throw new Error('A local vault is required for this backup.');
-  if(process.platform!=='darwin')throw Error('This alpha backup command supports macOS only.');
-  const preferences=await this.plugin.loadData();if(!preferences?.distributionSetup?.backupsEnabled)throw Error('Enable local backups in Research Library setup first.');
-  const destination=path.join(os.homedir(),'Documents','Research Library Backups');await fs.mkdir(destination,{recursive:true});
+  const destination=path.join(os.homedir(),'Documents','Research Library Backups');
+  if(destination===base||destination.startsWith(path.resolve(base)+path.sep))throw Error('Choose a vault outside the backup destination.');
+  await fs.mkdir(destination,{recursive:true});
   await this.plugin.projectReady;
   await this.plugin.annotationWorkflow.organizationReady;
   for(const leaf of this.app.workspace.getLeavesOfType('markdown'))if(typeof leaf.view.save==='function')await leaf.view.save();
   await this.plugin.pdfAnnotations.deletions.ready;await this.plugin.pdfAnnotations.deletions.idle();
   const stamp=new Date().toISOString().replace(/[:.]/g,'-'),name=path.basename(base),zip=path.join(destination,name+' - '+stamp+'.zip'),temporary=await fs.mkdtemp(path.join(os.tmpdir(),'research-library-backup-')),snapshot=path.join(temporary,name);
+  const partial=zip+'.'+crypto.randomUUID()+'.partial',metadata=zip+'.manifest.json';
   try{
    let inventory,stable=false;
    for(let attempt=0;attempt<3;attempt++){
-    await fs.rm(snapshot,{recursive:true,force:true});await fs.cp(base,snapshot,{recursive:true});inventory=await this.inventory(snapshot);const current=await this.inventory(base);
-    if(JSON.stringify(Object.entries(inventory).sort())===JSON.stringify(Object.entries(current).sort())){stable=true;break;}
+    await fs.rm(snapshot,{recursive:true,force:true});
+    await fs.cp(base,snapshot,{recursive:true,filter:src=>!this.skipBackupPath(path.relative(base,src))});
+    inventory=await this.inventory(snapshot,true);
+    if(sameFiles(inventory,await this.inventory(base))){stable=true;break;}
    }
    if(!stable)throw new Error('The library changed during backup. Try again after your edits finish saving.');
-   await command('/usr/bin/ditto',['-c','-k','--keepParent',snapshot,zip+'.partial']);await command('/usr/bin/unzip',['-tqq',zip+'.partial']);await fs.rename(zip+'.partial',zip);
-   const manifest={created:new Date().toISOString(),vault:name,files:inventory,archiveSha256:hash(await fs.readFile(zip)),excludedVolatileFiles:['.DS_Store','workspace.json','workspace-mobile.json']};await fs.writeFile(zip+'.manifest.json',JSON.stringify(manifest,null,2)+'\n');
+   await command('/usr/bin/ditto',['-c','-k','--keepParent',snapshot,partial]);
+   const archiveSha256=hash(await fs.readFile(partial));
+   await fs.rm(snapshot,{recursive:true});
+   await command('/usr/bin/ditto',['-x','-k',partial,temporary]);
+   if(!sameFiles(inventory,await this.inventory(snapshot,true))||hash(await fs.readFile(partial))!==archiveSha256)
+    throw Error('Backup verification failed. The restored files differ from the snapshot.');
+   const manifest={created:new Date().toISOString(),vault:name,files:inventory,archiveSha256,excludedVolatileFiles:this.excludedFiles()};
+   const text=JSON.stringify(manifest,null,2)+'\n';
+   await fs.writeFile(partial+'.json',text,{flag:'wx',mode:0o600});
+   if(await fs.readFile(partial+'.json','utf8')!==text)throw Error('Backup manifest could not be verified.');
+   // Publish the archive last. A failed manifest write must never expose a finished ZIP.
+   await fs.rename(partial+'.json',metadata);
+   try{await fs.rename(partial,zip);}catch(error){await fs.rm(metadata,{force:true});throw error;}
    localStorage.setItem('research-library-backup:'+base,JSON.stringify({at:Date.now(),zip}));if(!quiet)new Notice('Library backup saved in Documents/Research Library Backups.');return {zip,manifest:zip+'.manifest.json',fileCount:Object.keys(inventory).length};
-  }catch(error){await fs.rm(zip+'.partial',{force:true}).catch(()=>{});throw error;}finally{await fs.rm(temporary,{recursive:true,force:true});}
+  }finally{
+   for(const file of [partial,partial+'.json'])await fs.rm(file,{force:true}).catch(()=>{});
+   await fs.rm(temporary,{recursive:true,force:true});
+  }
  }
  async dailyBackup(){
-  const prefs=await this.plugin.loadData();if(!prefs?.distributionSetup?.backupsEnabled||process.platform!=='darwin')return;
+  if(!this.plugin.pdfAnnotations?.data?.distributionSetup?.backupsEnabled)return;
   const base=this.app.vault.adapter.getBasePath?.() || this.app.vault.adapter.basePath;let previous;try{previous=JSON.parse(localStorage.getItem('research-library-backup:'+base));}catch{}
   if(!previous||Date.now()-previous.at>24*60*60*1000)await this.backup({quiet:true});
  }
@@ -55,5 +81,164 @@ module.exports=class LibraryMaintenance {
   const missing=this.plugin.references().filter(f=>!this.plugin.paperInfo(f).file).map(f=>f.path);let backup;try{backup=JSON.parse(localStorage.getItem('research-library-backup:'+base));}catch{}
   return {vault:base,insideGoogleDrive:/[\\/]GoogleDrive-[^\\/]+[\\/]/.test(base),conflicts,missingPdfs:missing,lastBackup:backup?.zip || null};
  }
- async showStatus(){const status=await this.status(),modal=new Modal(this.app);modal.onOpen=()=>{modal.modalEl.addClass('research-dialog');modal.titleEl.setText('Library files and synchronization');modal.contentEl.createEl('p',{text:'Vault: '+status.vault});modal.contentEl.createEl('p',{text:status.insideGoogleDrive?'This vault is inside Google Drive. Drive Desktop controls cloud synchronization and offline availability.':'This vault is outside Google Drive.'});modal.contentEl.createEl('p',{text:'Last local backup: '+(status.lastBackup || 'None yet')});modal.contentEl.createEl('p',{text:'Missing PDFs: '+status.missingPdfs.length+' · Possible conflict copies: '+status.conflicts.length});for(const item of [...status.missingPdfs,...status.conflicts])modal.contentEl.createEl('p',{text:item});modal.contentEl.createEl('p',{text:'This check cannot confirm that Drive has uploaded every file or that another Mac has received it. Check Drive Desktop before switching devices.'});new Setting(modal.contentEl).addButton(c=>c.setButtonText('Create local backup').onClick(()=>this.plugin.run(()=>this.backup()))).addButton(c=>c.setButtonText('Close').onClick(()=>modal.close()));};modal.open();}
+ startHealth(){
+  const plugin=this.plugin,{workspace,vault,metadataCache}=this.app;
+  this.alerts=new Set();
+  const schedule=()=>this.scheduleHealth();
+  plugin.register(()=>{this.closed=true;clearTimeout(this.healthTimer);this.alerts.clear();this.modal?.close();});
+  workspace.onLayoutReady(()=>{
+   if(this.closed)return;
+   for(const event of ['delete','create','rename'])plugin.registerEvent(vault.on(event,schedule));
+   plugin.registerEvent(vault.on('modify',f=>{if(f.extension==='pdf')schedule();}));
+   plugin.registerEvent(metadataCache.on('changed',schedule));
+   plugin.registerEvent(workspace.on('research-library-comment-sync-updated',schedule));
+   plugin.registerInterval(setInterval(schedule,15*60*1000));
+   schedule();
+  });
+ }
+ scheduleHealth(){
+  if(this.closed)return;
+  clearTimeout(this.healthTimer);
+  this.healthTimer=setTimeout(async()=>{
+   try{
+    if(this.plugin.naming?.applying||this.fullScan)return;
+    const scan=await this.checkHealth();
+    if(!this.closed&&!this.fullScan)this.publishHealth(scan);
+   }catch{if(!this.closed)this.publishHealth(null);}
+  },1800);
+ }
+ publishHealth(scan){
+  this.health=scan;
+  for(const button of this.alerts){
+   if(!button.isConnected){this.alerts.delete(button);continue;}
+   this.paintAlert(button);
+  }
+ }
+ paintAlert(button){
+  const n=this.health?.issues.reduce((sum,item)=>sum+(item.notes?.length||1),0);
+  button.hidden=!n&&this.health!==null;
+  button.setText(n?'Library Health · '+n+' to review':this.health===null?'Library Health · Check incomplete':'');
+ }
+ healthButton(parent){
+  const button=parent.createEl('button',{cls:'rl-health-alert'});
+  button.addEventListener('click',()=>this.plugin.run(()=>this.showStatus()));
+  for(const old of this.alerts)if(!old.isConnected)this.alerts.delete(old);
+  this.alerts.add(button);this.paintAlert(button);
+ }
+ backupKey(){
+  const adapter=this.app.vault.adapter;
+  return 'research-library-backup-failed:'+(adapter.getBasePath?.()||adapter.basePath);
+ }
+ recordBackupFailure(failed){
+  this.lastBackupFailed=failed;
+  try{if(failed)localStorage.setItem(this.backupKey(),String(Date.now()));else localStorage.removeItem(this.backupKey());}catch{}
+  this.scheduleHealth();
+ }
+ async checkHealth({deep=false,progress=()=>{},cancelled=()=>false}={}){
+  const p=this.plugin,v=this.app.vault,pa=p.pdfAnnotations,ds=pa.deletions;
+  await Promise.all([ds.ready,p.annotationWorkflow?.organizationReady,p.projectReady]);
+  if(p.naming?.applying)throw Error('A file move is in progress. Check again when it finishes.');
+  const files=v.getFiles().map(f=>f.path),records=[];
+  for(const f of v.getMarkdownFiles()){
+   const m=p.fields(f);
+   const kind=['research-annotation','imported-annotation'].includes(m.type)?'annotation':
+    m.type==='research-result'?'result':m.type==='paper-annotation-index'?'index':f.path.startsWith('References/')?'paper':null;
+   if(!kind)continue;
+   const pdf=typeof m.source_pdf==='string'&&m.source_pdf?m.source_pdf:kind==='paper'?p.paperInfo(f).path:null;
+   records.push({kind,m,path:f.path,pdf});
+  }
+  const dir=p.manifest.dir||v.configDir+'/plugins/'+p.manifest.id,log=dir+'/naming-journal.json';
+  let journal=null,backupFailed=this.lastBackupFailed;
+  try{if(await v.adapter.exists(log))journal=JSON.parse(await v.adapter.read(log))||{};}catch{journal={};}
+  try{backupFailed??=!!localStorage.getItem(this.backupKey());}catch{}
+  const states={...ds.states},unavailable=[];
+  const input={files,records,states,data:pa.data,blocked:[...(pa.syncProblems?.keys()||[])],journal,backupFailed,unavailable};
+  const quick=Health.inspect(input);
+  if(!deep)return quick;
+  // Never call reconcile, retry, accept, or an annotation writer from a scan.
+  for(const [i,path] of quick.pdfs.entries()){
+   if(cancelled()||this.closed)return null;
+   progress(i+1,quick.pdfs.length);
+   const file=v.getAbstractFileByPath(path);
+   try{
+    if(!file||pa.queues.has(path))throw Error();
+    const state=await ds.inspect(file);
+    if(v.getAbstractFileByPath(path)!==file||pa.queues.has(path))throw Error();
+    states[path]={version:ds.versionForState(file,state),currentHash:state.currentHash,pageCount:state.pageCount,
+      annotations:state.annotations};
+   }catch{unavailable.push(path);}
+   await new Promise(resolve=>setTimeout(resolve,10));
+  }
+  return Health.inspect(input);
+ }
+ async showStatus(){
+  this.modal?.close();
+  const modal=this.modal=new Modal(this.app),p=this.plugin;
+  let closed=false,generation=0;
+  const button=(parent,label,fn)=>{
+   const b=parent.createEl('button',{text:label});b.addEventListener('click',()=>p.run(fn));return b;
+  };
+  modal.onClose=()=>{closed=true;generation++;if(this.modal===modal)this.modal=null;};
+  modal.onOpen=()=>{
+   modal.modalEl.addClass('research-dialog','rl-health');
+   modal.titleEl.setText('Library Health');
+   const body=modal.contentEl,summary=body.createEl('p',{cls:'research-meta',attr:{'aria-live':'polite'}});
+   const controls=body.createDiv({cls:'rl-health-actions'}),list=body.createDiv({cls:'rl-health-list'});
+   const info=body.createEl('details'),footer=body.createDiv({cls:'rl-health-actions'});
+   info.createEl('summary',{text:'Backup and sync'});
+   const details=info.createDiv();
+   const refresh=async deep=>{
+    const token=++generation,stale=()=>closed||generation!==token;
+    if(deep)this.fullScan=modal;
+    quick.disabled=full.disabled=backup.disabled=true;
+    summary.setText('Checking library…');list.empty();
+    try{
+     const scan=await this.checkHealth({deep,cancelled:stale,progress:(n,total)=>summary.setText('Checking PDF '+n+' of '+total+'…')});
+     if(stale()||!scan)return;
+     const status=await this.status();if(stale())return;
+     this.publishHealth(scan);
+     const n=scan.issues.reduce((sum,item)=>sum+(item.notes?.length||1),0);
+     const count=(n,name)=>n+' '+name+(n===1?'':'s');
+     summary.setText([n?n+' to review':scan.unchecked?'Check incomplete':'No issues found',count(scan.papers,'paper'),count(scan.comments,'comment'),count(scan.results,'result')].join(' · '));
+     list.createEl('p',{cls:'research-meta',text:(deep?'Checked saved files.':'Quick check uses the local index.')+(scan.unchecked?' '+(scan.unchecked===1?'1 PDF needs checking.':scan.unchecked+' PDFs need checking.'):'')});
+     for(const issue of scan.issues){
+      const row=list.createDiv({cls:'rl-health-item'});
+      row.createEl('strong',{text:issue.title});
+      row.createEl('p',{text:issue.detail,cls:'research-meta'});
+      for(const target of issue.targets){
+       const f=this.app.vault.getAbstractFileByPath(target);
+       if(!f?.extension)continue;
+       const a=button(row,target,()=>{modal.close();return this.app.workspace.getLeaf('tab').openFile(f);});
+       a.addClass('rl-health-link');a.title=target;
+      }
+      if(issue.notes)button(row,'Review saved copies',()=>{
+       modal.close();p.pdfAnnotations.deletions.showRecovery(new Set(issue.notes));
+      });
+     }
+     details.empty();
+     backup.hidden=!p.pdfAnnotations.data.distributionSetup?.backupsEnabled;
+     if(backup.hidden)details.createEl('p',{text:'Local backups are off. Enable them in Research Library setup.'});
+     details.createEl('p',{text:status.vault});
+     details.createEl('p',{text:status.lastBackup?'Last backup on this Mac · '+status.lastBackup:'No local backup recorded on this Mac.'});
+     details.createEl('p',{text:(status.insideGoogleDrive?'Check Google Drive Desktop before switching Macs. ':'')+'This check cannot verify cloud uploads or receipt on another device.'});
+     recovery.hidden=!scan.issues.some(i=>i.recovery&&!i.notes);
+    }catch(error){if(!stale())summary.setText('Check incomplete. Try again after files finish syncing.');}
+    finally{
+     if(deep&&this.fullScan===modal)this.fullScan=null;
+     if(!stale())quick.disabled=full.disabled=backup.disabled=false;
+    }
+   };
+   const quick=button(controls,'Refresh',()=>refresh(false)),full=button(controls,'Check PDFs',()=>refresh(true));
+   button(controls,'Housekeeping',()=>{modal.close();p.openHousekeeping();});
+   const recovery=button(footer,'Review recovery',()=>{modal.close();p.pdfAnnotations.deletions.showRecovery();});
+   recovery.hidden=true;
+   const backup=button(footer,'Create local backup',async()=>{
+    backup.disabled=true;
+    try{await this.backup();}finally{if(!closed)await refresh(false);}
+   });
+   button(footer,'Close',()=>modal.close());
+   modal.ready=refresh(false);
+  };
+  modal.open();await modal.ready;return modal;
+ }
 };

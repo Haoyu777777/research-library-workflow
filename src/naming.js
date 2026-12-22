@@ -1,11 +1,19 @@
 const {Notice,Modal,Setting,parseYaml}=require('obsidian');
 const Rules=require('./naming-rules');
-const {randomUUID}=require('crypto');
+const {createHash,randomUUID}=require('crypto');
 const folderFs=require('fs').promises,nodePath=require('path');
 const fm=m=>'---\n'+Object.entries(m).map(([k,v])=>k+': '+JSON.stringify(v)).join('\n')+'\n---\n\n';
 const metadata=raw=>parseYaml(raw.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/)?.[1] || '') || {};
 const basename=path=>path.split('/').at(-1).replace(/\.[^.]+$/,'');
 const parent=path=>path.includes('/')?path.slice(0,path.lastIndexOf('/')):'';
+const linkFields=['source_pdf','reference','source_annotation','source_link','capture_source_link','attachment','attachments'];
+function rewriteSourceFields(fields,convert){
+ const capture=fields.capture_source_link;
+ for(const key of linkFields)if(fields[key]!==undefined)fields[key]=convert(fields[key]);
+ if(capture!==fields.capture_source_link&&fields.capture_key&&fields.source_sha256){
+  fields.capture_key=createHash('sha256').update(fields.source_sha256+':'+fields.capture_source_link).digest('hex');
+ }
+}
 module.exports=class Naming {
  constructor(plugin){this.plugin=plugin;this.app=plugin.app;this.resultQueue=Promise.resolve();}
  onload(){this.plugin.addCommand({id:'preview-library-names',name:'Preview consistent paper and note names',callback:()=>this.plugin.run(()=>this.preview())});}
@@ -37,11 +45,11 @@ module.exports=class Naming {
   const convert=value=>{if(Array.isArray(value))return value.map(convert);if(typeof value!=='string')return value;if(map.has(value))return map.get(value);for(const [old,next] of map)if(value.startsWith(old+'#'))return next+value.slice(old.length);return value.replace(/\[\[([^\]]+)\]\]/g,(whole,link)=>{const target=link.split('|')[0].split('#')[0];return map.has(target)?'[['+map.get(target)+link.slice(target.length)+']]':whole;});};
   let updated=0;const reserved=new Set(this.app.vault.getFiles().map(file=>file.path));
   for(const record of this.plugin.pdfAnnotations.data.annotationDeletionHistory || []){
-   if(!record.body)continue;const before=JSON.stringify(record),m=metadata(record.body);
-   for(const key of ['source_pdf','reference','source_annotation','source_link','capture_source_link','attachment','attachments'])if(m[key]!==undefined)m[key]=convert(m[key]);
+   if(!record.body)continue;const before=JSON.stringify(record),m=metadata(record.body),originalFields=JSON.stringify(m);
+   rewriteSourceFields(m,convert);
    record.link.pdf=convert(record.link.pdf);const old=record.link.note,next=map.get(old),folder=folders.get(parent(old));
    if(next)record.link.note=next;else if(folder&&record.status!=='restored'){const base=Rules.annotation(m);let n=1,path;do{path=folder+'/'+Rules.withNumber(base,n++)+'.md';}while(reserved.has(path));record.link.note=path;reserved.add(path);}
-   const body=record.body.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n(?:\r?\n)?/,''),rewritten=body.replace(/\[\[([^\]]+)\]\]/g,(whole)=>convert(whole));record.body=fm(m)+rewritten;
+   const body=record.body.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n(?:\r?\n)?/,''),rewritten=body.replace(/\[\[([^\]]+)\]\]/g,(whole)=>convert(whole));if(originalFields!==JSON.stringify(m)||body!==rewritten)record.body=fm(m)+rewritten;
    if(JSON.stringify(record)!==before)updated++;
   }
   if(updated)await this.plugin.pdfAnnotations.deletions.save();return {updated};
@@ -58,6 +66,40 @@ module.exports=class Naming {
  }
  async group(m){const pdf=this.app.vault.getAbstractFileByPath(m.source_pdf);if(!pdf)return 'Unlinked notes';if(m.source_sha256){const folder=await this.plugin.annotationWorkflow.paperFolder(pdf,m.source_sha256);return folder.split('/').at(-1);}return pdf.basename;}
  async createResult(m,body,{signal}={}){const cancelled=()=>{if(signal?.aborted)throw Error('Result save cancelled.');};const task=async()=>{cancelled();const records=await this.records(),identity=m.transcription_id || m.id;if(identity){const prior=records.find(r=>r.m.type==='research-result'&&(r.m.transcription_id || r.m.id)===identity);if(prior){if(prior.m.source_pdf!==m.source_pdf||prior.m.source_sha256!==m.source_sha256)throw Error('This result identity belongs to another source.');return prior.file;}}const folder='Results/'+await this.group(m);await this.ensure(folder);const base=Rules.result(m);let n=1,path;do{path=folder+'/'+Rules.withNumber(base,n++)+'.md';}while(this.app.vault.getAbstractFileByPath(path));cancelled();return this.app.vault.create(path,fm(m)+body);};const job=this.resultQueue.catch(()=>{}).then(task);this.resultQueue=job;return job;}
+ async planPaperMove(reference,folder){
+  const vault=this.app.vault;
+  await this.plugin.pdfAnnotations.deletions.idle();
+  const records=await this.records(),source=records.find(record=>record.file===reference);
+  if(!source?.path.startsWith('References/'))throw Error('The paper note is unavailable.');
+  const pdf=vault.getAbstractFileByPath(source.m.source_pdf);
+  if(pdf?.extension!=='pdf')throw Error('The paper note’s linked PDF is unavailable.');
+  if(records.some(record=>record!==source&&record.path.startsWith('References/')&&record.m.source_pdf===pdf.path)){
+   throw Error('More than one paper note links to this PDF. Resolve the duplicate before moving it.');
+  }
+  const kind=this.plugin.paperImport.folderKind(source.m);
+  const {referenceFolder,collection}=this.plugin.paperImport.importFolders({recordKind:kind,paperFolder:folder});
+  const moves=[
+   {from:pdf.path,to:folder+'/'+pdf.name,kind:'PDF'},
+   {from:source.path,to:referenceFolder+'/'+reference.name,kind:'Paper note'},
+  ].filter(move=>move.from!==move.to);
+  for(const move of moves){
+   if(await vault.adapter.exists(move.to))throw Error('A file already uses the destination name. Choose another folder.');
+  }
+  const targets=new Set(moves.map(move=>move.from)),links={},affected=[];
+  // Only the paper and notes that actually point to its old paths need rewriting.
+  for(const record of records){
+   const resolved={};
+   for(const match of record.raw.matchAll(/!?\[\[([^\]]+)\]\]/g)){
+    const link=match[1].split('|')[0].split('#')[0],dest=this.app.metadataCache.getFirstLinkpathDest(link,record.path);
+    if(dest&&targets.has(dest.path))resolved[link]=dest.path;
+   }
+   if(record===source||Object.keys(resolved).length||[...targets].some(target=>record.raw.includes(target))){
+    links[record.path]=resolved;
+    affected.push(record);
+   }
+  }
+  return {id:randomUUID(),moves,titles:[],groups:[],records:affected,links,paperMove:{source,pdf,folder,kind,collection}};
+ }
  async plan(){await this.plugin.pdfAnnotations.deletions.idle();const records=await this.records(),refs=records.filter(r=>r.path.startsWith('References/')&&r.m.source_pdf&&this.app.vault.getAbstractFileByPath(r.m.source_pdf)),moving=new Set([...refs.map(r=>r.path),...refs.map(r=>r.m.source_pdf)]),occupied=new Set(this.app.vault.getFiles().map(f=>f.path).filter(p=>!moving.has(p))),moves=[],paperNames=new Map(),referenceNames=new Map();
   const allocate=(folder,base,ext)=>{let n=1,next;do{next=folder+'/'+(base==='_Comments'?(n++===1?'_Comments':'_Comments ('+(n-1)+')'):Rules.withNumber(base,n++))+ext;}while(occupied.has(next));occupied.add(next);return next;};
   for(const r of refs.sort((a,b)=>String(a.m.id || a.m.citekey || a.m.source_sha256 || a.path).localeCompare(String(b.m.id || b.m.citekey || b.m.source_sha256 || b.path)))){const pdf=this.app.vault.getAbstractFileByPath(r.m.source_pdf);if(!pdf)continue;if(paperNames.has(pdf.path))throw Error('Two paper records point to the same PDF. Resolve that duplicate before renaming.');let stem=Rules.paper(r.m),pdfFolder=parent(pdf.path),refFolder=parent(r.path),n=1;while(occupied.has(pdfFolder+'/'+Rules.withNumber(stem,n)+'.pdf')||occupied.has(refFolder+'/'+Rules.withNumber(stem,n)+'.md'))n++;stem=Rules.withNumber(stem,n);const nextPdf=pdfFolder+'/'+stem+'.pdf',nextRef=refFolder+'/'+stem+'.md';occupied.add(nextPdf);occupied.add(nextRef);paperNames.set(pdf.path,stem);referenceNames.set(r.path,nextRef);if(pdf.path!==nextPdf)moves.push({from:pdf.path,to:nextPdf,kind:'PDF'});if(r.path!==nextRef)moves.push({from:r.path,to:nextRef,kind:'Paper note'});}
@@ -73,22 +115,49 @@ module.exports=class Naming {
  }
  async preview(){const plan=await this.plan(),modal=new Modal(this.app);modal.onOpen=()=>{modal.modalEl.addClass('research-dialog');modal.titleEl.setText('Consistent library names');modal.contentEl.createEl('p',{text:'Authors - Year - Title - Version. PDFs and paper notes share a name. Annotations/results use matching paper folders and page-first names. Citation keys and source-version IDs remain in metadata.'});modal.contentEl.createEl('p',{text:plan.summary.moves+' filename changes; '+plan.summary.titleClarifications+' short-title clarifications. No AI calls.'});const list=modal.contentEl.createEl('div');list.style.maxHeight='45vh';list.style.overflow='auto';for(const move of plan.moves){const row=list.createEl('p');row.createEl('code',{text:move.from});row.createEl('br');row.createSpan({text:'→ '+move.to});}new Setting(modal.contentEl).addButton(c=>c.setButtonText('Apply these names').setCta().onClick(()=>this.plugin.run(async()=>{c.setDisabled(true);try{await this.plugin.maintenance.backup();await this.apply(plan);modal.close();new Notice('Library names updated. Source contents and citation keys were preserved.');}finally{c.setDisabled(false);}}))).addButton(c=>c.setButtonText('Cancel').onClick(()=>modal.close()));};modal.open();}
  async apply(plan){if(this.applying)throw Error('A naming update is already running.');this.applying=true;const files=new Map(),originals=new Map(),registryBefore=JSON.parse(JSON.stringify(this.plugin.pdfAnnotations.data.annotationPaperFolders || {})),historyBefore=JSON.parse(JSON.stringify(this.plugin.pdfAnnotations.data.annotationDeletionHistory || [])),receiptsBefore=JSON.parse(JSON.stringify(this.plugin.pdfAnnotations.data.libraryMergeReceipts || {})),journalPath=this.app.vault.configDir+'/plugins/'+this.plugin.manifest.id+'/naming-journal.json',map=new Map(plan.moves.map(m=>[m.from,m.to]));let phase='staging',changed=false;const write=()=>this.app.vault.adapter.write(journalPath,JSON.stringify({id:plan.id,phase,moves:plan.moves.map(m=>({...m,current:files.get(m.from)?.path || m.from})),titles:plan.titles},null,2));
-  try{for(const leaf of this.app.workspace.getLeavesOfType('markdown'))if(typeof leaf.view.save==='function')await leaf.view.save();await this.plugin.pdfAnnotations.deletions.idle();for(const move of plan.moves){const file=this.app.vault.getAbstractFileByPath(move.from);if(!file||file.extension===undefined)throw Error('A file changed since the naming preview. Refresh the preview.');files.set(move.from,file);}for(const record of plan.records){const raw=await this.app.vault.read(record.file),current=metadata(raw);if(record.path.startsWith('References/')&&Rules.paper(current)!==Rules.paper(record.m)||['research-annotation','imported-annotation','research-result'].includes(record.m.type)&&['source_pdf','source_sha256','source_page','annotation_title','title','kind'].some(key=>JSON.stringify(current[key])!==JSON.stringify(record.m[key])))throw Error('Paper or note metadata changed since the preview. Refresh the preview.');originals.set(record.path,raw);}
+  try{
+   if(await this.app.vault.adapter.exists(journalPath)){
+    let journal;
+    try{journal=JSON.parse(await this.app.vault.adapter.read(journalPath));}
+    catch{throw Error('The naming journal could not be read. Keep it and the _Naming staging folder for recovery before moving papers.');}
+    if(!['complete','rolled back'].includes(journal?.phase)){
+     throw Error('A previous naming update is unfinished. Keep the naming journal and _Naming staging folder for recovery before moving papers.');
+    }
+   }
+   for(const leaf of this.app.workspace.getLeavesOfType('markdown'))if(typeof leaf.view.save==='function')await leaf.view.save();await this.plugin.pdfAnnotations.deletions.idle();
+   const relocation=plan.paperMove;
+   if(relocation){
+    const {source,pdf,folder,kind}=relocation,current=metadata(await this.app.vault.read(source.file));
+    if(source.file.path!==source.path||current.source_pdf!==source.m.source_pdf||current.source_sha256!==source.m.source_sha256||this.app.vault.getAbstractFileByPath(current.source_pdf)!==pdf||this.plugin.paperImport.folderKind(current)!==kind){
+     throw Error('The paper changed while preparing the move. Open Move to folder again.');
+    }
+    this.plugin.paperImport.importFolders({recordKind:kind,paperFolder:folder});
+    if(current.source_sha256&&await this.plugin.pdfAnnotations.versionFor(pdf)!==current.source_sha256){
+     throw Error('The linked PDF changed versions. Review the paper before moving it.');
+    }
+   }
+   for(const move of plan.moves){const file=this.app.vault.getAbstractFileByPath(move.from);if(!file||file.extension===undefined)throw Error('A file changed since the naming preview. Refresh the preview.');files.set(move.from,file);}for(const record of plan.records){const raw=await this.app.vault.read(record.file),current=metadata(raw);if(record.path.startsWith('References/')&&Rules.paper(current)!==Rules.paper(record.m)||['research-annotation','imported-annotation','research-result'].includes(record.m.type)&&['source_pdf','source_sha256','source_page','annotation_title','title','kind'].some(key=>JSON.stringify(current[key])!==JSON.stringify(record.m[key])))throw Error('Paper or note metadata changed since the preview. Refresh the preview.');originals.set(record.path,raw);}
    const staging='_Naming staging/'+plan.id;await this.ensure(staging);await write();let i=0;for(const move of plan.moves){const file=files.get(move.from),extension=file.extension;await this.app.fileManager.renameFile(file,staging+'/'+String(++i).padStart(4,'0')+'.'+extension);changed=true;await write();await this.plugin.pdfAnnotations.deletions.idle();}
    phase='moving';await write();for(const move of plan.moves){await this.ensure(parent(move.to));const target=this.app.vault.getAbstractFileByPath(move.to);if(target&&target!==files.get(move.from))throw Error('A destination appeared after the preview: '+move.to);await this.app.fileManager.renameFile(files.get(move.from),move.to);await write();await this.plugin.pdfAnnotations.deletions.idle();}
    const transitions=new Map(map);plan.moves.forEach((move,index)=>transitions.set(staging+'/'+String(index+1).padStart(4,'0')+'.'+move.from.split('.').at(-1),move.to));
    const convert=value=>{if(typeof value==='string'){if(transitions.has(value))return transitions.get(value);for(const [old,next] of transitions)if(value.startsWith(old+'#'))return next+value.slice(old.length);return value.replace(/\[\[([^\]]+)\]\]/g,(whole,link)=>{const target=link.split('|')[0].split('#')[0];const resolved=this.app.metadataCache.getFirstLinkpathDest(target,'')?.path,next=transitions.get(target)||([...map.values()].includes(resolved)?resolved:null);return next?'[['+next+link.slice(target.length)+']]':whole;});}if(Array.isArray(value))return value.map(convert);return value;};
-   phase='updating links';await write();for(const record of plan.records){const file=this.app.vault.getAbstractFileByPath(map.get(record.path) || record.path);if(!file)throw Error('A paper note disappeared during naming.');if(record.path.startsWith('References/')||['research-annotation','imported-annotation','research-result','paper-annotation-index'].includes(record.m.type))await this.app.fileManager.processFrontMatter(file,m=>{for(const key of ['source_pdf','reference','source_annotation','source_link','capture_source_link','attachment','attachments'])if(m[key]!==undefined)m[key]=convert(m[key]);const title=plan.titles.find(t=>t.path===record.path);if(title){m.annotation_original_title ||= m.annotation_title;m.annotation_title=title.after;m.naming_review=title.after.startsWith('Highlight — ');}m.naming_version=1;});
+   phase='updating links';await write();for(const record of plan.records){const file=this.app.vault.getAbstractFileByPath(map.get(record.path) || record.path);if(!file)throw Error('A paper note disappeared during naming.');if(record.path.startsWith('References/')||['research-annotation','imported-annotation','research-result','paper-annotation-index'].includes(record.m.type))await this.app.fileManager.processFrontMatter(file,m=>{rewriteSourceFields(m,convert);
+    if(plan.paperMove?.source.path===record.path){
+     const collection=plan.paperMove.collection;
+     if(collection)m.collection=collection;
+     else delete m.collection;
+    }
+    const title=plan.titles.find(t=>t.path===record.path);if(title){m.annotation_original_title ||= m.annotation_title;m.annotation_title=title.after;m.naming_review=title.after.startsWith('Highlight — ');}if(!plan.paperMove)m.naming_version=1;});
     await this.app.vault.process(file,raw=>{const clarification=plan.titles.find(t=>t.path===record.path);if(clarification)raw=raw.replace(/^# .+$/m,'# '+clarification.after);return raw.replace(/(!?\[\[)([^\]]+)(\]\])/g,(whole,open,link,close)=>{const target=link.split('|')[0].split('#')[0],resolved=plan.links[record.path]?.[target],next=map.get(target) || map.get(resolved);return next?open+next+link.slice(target.length)+close:whole;});});}
    await this.repairHistory(plan.moves);await this.repairMergeReceipts(plan.moves);const registry=this.plugin.pdfAnnotations.data.annotationPaperFolders ||= {};for(const group of plan.groups){const next='Annotations/'+group.name,old=group.oldFolder;if(old&&old!==next)delete registry[old];registry[next]={pdf:map.get(group.pdf) || group.pdf,version:group.version};}await this.plugin.pdfAnnotations.deletions.save();await this.plugin.pdfAnnotations.deletions.idle();
    for(const record of plan.records){const file=this.app.vault.getAbstractFileByPath(map.get(record.path) || record.path);if(file)await this.plugin.searchReview.indexFile(file);}this.plugin.searchReview.emit();phase='complete';await write();
    await this.cleanupEmptyAnnotationFolders({phase,moves:plan.moves}).catch(error=>console.warn('Research Library folder cleanup:',error));
    // Remove only now-empty managed directories; never remove user files.
-   const cleanup=[...new Set([...plan.moves.map(m=>parent(m.from)),staging,'_Naming staging'])].sort((a,b)=>b.length-a.length);for(const path of cleanup){const folder=this.app.vault.getAbstractFileByPath(path);if(folder?.children?.length===0&&!['References','Papers','Results','Annotations','Drafts/PDFs','References/Drafts'].includes(path))await this.app.vault.adapter.rmdir(path,false).catch(()=>{});}
+   const cleanup=[...new Set([...(plan.paperMove?[]:plan.moves.map(m=>parent(m.from))),staging,'_Naming staging'])].sort((a,b)=>b.length-a.length);for(const path of cleanup){const folder=this.app.vault.getAbstractFileByPath(path);if(folder?.children?.length===0&&!['References','Papers','Results','Annotations','Drafts/PDFs','References/Drafts'].includes(path))await this.app.vault.adapter.rmdir(path,false).catch(()=>{});}
    return {moves:plan.moves.length,titleClarifications:plan.titles.length,journal:journalPath};
   }catch(error){
    if(!changed)throw error;let rollbackError;try{const recovery='_Naming staging/'+plan.id+'/rollback';await this.ensure(recovery);let n=0;for(const [old,file] of files)if(this.app.vault.getAbstractFileByPath(file.path)===file){await this.app.fileManager.renameFile(file,recovery+'/'+(++n)+'.'+file.extension);await this.plugin.pdfAnnotations.deletions.idle();}for(const [old,file] of files){await this.ensure(parent(old));const occupied=this.app.vault.getAbstractFileByPath(old);if(occupied&&occupied!==file)throw Error('The original name is occupied: '+old);await this.app.fileManager.renameFile(file,old);await this.plugin.pdfAnnotations.deletions.idle();}
-    for(const record of plan.records){const file=this.app.vault.getAbstractFileByPath(record.path);if(!file)continue;const original=metadata(originals.get(record.path) || record.raw),clarification=plan.titles.find(t=>t.path===record.path);if(record.path.startsWith('References/')||['research-annotation','imported-annotation','research-result','paper-annotation-index'].includes(original.type))await this.app.fileManager.processFrontMatter(file,m=>{for(const key of ['source_pdf','reference','source_annotation','source_link','capture_source_link','attachment','attachments','naming_version','annotation_original_title','naming_review']){if(original[key]!==undefined)m[key]=original[key];else delete m[key];}if(clarification&&m.annotation_title===clarification.after)m.annotation_title=clarification.before;});await this.app.vault.process(file,raw=>{if(clarification)raw=raw.replace('# '+clarification.after+'\n','# '+clarification.before+'\n');return raw.replace(/(!?\[\[)([^\]]+)(\]\])/g,(whole,open,link,close)=>{const target=link.split('|')[0].split('#')[0],old=[...map].find(([,next])=>next===target)?.[0];return old?open+old+link.slice(target.length)+close:whole;});});}
+    for(const record of plan.records){const file=this.app.vault.getAbstractFileByPath(record.path);if(!file)continue;const original=metadata(originals.get(record.path) || record.raw),clarification=plan.titles.find(t=>t.path===record.path);if(record.path.startsWith('References/')||['research-annotation','imported-annotation','research-result','paper-annotation-index'].includes(original.type))await this.app.fileManager.processFrontMatter(file,m=>{for(const key of [...linkFields,'capture_key','collection','naming_version','annotation_original_title','naming_review']){if(original[key]!==undefined)m[key]=original[key];else delete m[key];}if(clarification&&m.annotation_title===clarification.after)m.annotation_title=clarification.before;});await this.app.vault.process(file,raw=>{if(clarification)raw=raw.replace('# '+clarification.after+'\n','# '+clarification.before+'\n');return raw.replace(/(!?\[\[)([^\]]+)(\]\])/g,(whole,open,link,close)=>{const target=link.split('|')[0].split('#')[0],old=[...map].find(([,next])=>next===target)?.[0];return old?open+old+link.slice(target.length)+close:whole;});});}
     this.plugin.pdfAnnotations.data.annotationPaperFolders=registryBefore;this.plugin.pdfAnnotations.data.annotationDeletionHistory=historyBefore;this.plugin.pdfAnnotations.data.libraryMergeReceipts=receiptsBefore;await this.plugin.pdfAnnotations.deletions.save();await this.plugin.pdfAnnotations.deletions.idle();phase='rolled back';await write();
    }catch(failure){rollbackError=failure;phase='recovery needed';await write().catch(()=>{});}throw Error('Naming update failed: '+error.message+(rollbackError?' Recovery needs the naming journal and pre-change backup.':' The original paths were restored.'));
   }finally{this.applying=false;}

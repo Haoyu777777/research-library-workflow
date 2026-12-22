@@ -1,0 +1,218 @@
+// One project scope, shared by each Home section and the inline search.
+const tabs=['Papers','Comments','Results','Notebook','Review'];
+const paper=e=>e.type==='paper'||e.type==='draft';
+function scoped(entries,project){
+ return entries.filter(e=>!e.dismissed&&e.m.selection!=='dismissed'&&(project==='*'||e.projectIDs?.includes(project)));
+}
+function reviewItems(entries){
+ const questions=entries.filter(e=>e.hasQuestions&&!e.resolved),pinned=entries.filter(e=>e.pinned);
+ const recent=entries.filter(e=>e.pinned||e.hasQuestions&&!e.resolved).sort((a,b)=>b.modified-a.modified).slice(0,5);
+ return {questions,pinned,recent};
+}
+function recent(entries){
+ return entries.filter(e=>!e.m.notebook_archived&&(
+   e.type==='annotation'&&(e.originalComment?.trim()||e.parts?.['my thoughts']?.trim()||e.hasQuestions)||
+   e.type==='result'&&e.m.selection==='accepted'||e.m.type==='research-note'
+ )).sort((a,b)=>b.modified-a.modified).slice(0,3);
+}
+function unified(entries,math,query,Search){
+ const hits=Search.math.find(math,query),seen=new Set(hits.map(hit=>hit.entry?.path));
+ for(const e of Search.queryEntries(entries,{q:query,target:'papers'})){
+  if(!seen.has(e.path))hits.push({entry:e,group:'Papers',title:e.title,source:e.authors});
+ }
+ return hits;
+}
+function dropdown(parent,label,items,current){
+ const el=parent.createEl('select',{cls:'dropdown',attr:{'aria-label':label,title:label}});
+ for(const [value,text] of items)el.createEl('option',{value,text});
+ el.value=current||'*';if(el.selectedIndex<0)el.value='*';return el;
+}
+function render(p,el,bar,refs,{Search,Reading,menu}){
+ const project=p.projects.active(),projects=p.projects.all(),selected=projects.find(t=>t.id===project);
+ const sources=refs.filter(f=>p.projects.contains(f,project)),s=p.searchReview,aw=p.annotationWorkflow;
+ const state=p.homeState||={tab:'Papers',q:''};
+ el.addClass('research-dashboard','rl-home','rl-unified');
+ bar.addClass('rl-home-bar');
+ const scope=dropdown(bar,'Library project',[['*','All projects'],...projects.map(t=>[t.id,t.title])],project);
+ const button=(host,title,action,primary)=>p.button(host,title,action,primary);
+ scope.onchange=()=>p.run(async()=>{
+  await p.projects.select(scope.value);p.libraryFolder='*';p.libraryKind='*';
+  p.app.workspace.trigger('research-home-filter');
+ });
+ if(selected)button(bar,'Open project',()=>p.open(selected.path));
+ button(bar,'Folders',p.openFolders);
+ button(bar,'Help',()=>p.openHelp());
+ p.actionMenu(bar,menu,'More library actions');
+ p.maintenance.healthButton(el);
+ const search=el.createDiv({cls:'rl-h-search'});
+ const input=search.createEl('input',{attr:{type:'search','aria-label':'Search library',placeholder:'Search papers, authors, math and notes…'}});
+ input.value=state.q;
+ const advanced=options=>s.open({view:'all',project,...options});
+ button(search,'Filters',()=>advanced({q:input.value}));
+ const nav=el.createDiv({cls:'rl-h-tabs',attr:{role:'group','aria-label':'Library sections'}});
+ const body=el.createDiv({cls:'rl-h-body'});
+ let entries=[],index,highlights=[],busy=false,missing=0,loading=false,timer,ready=false;
+ const active=()=>el.isConnected&&body.parentElement===el;
+ const label=(host,text)=>host.createDiv({cls:'rl-home-label',text});
+ const info=(host,text)=>host.createDiv({cls:'research-meta',text});
+ function row(host,title,caption,action,badge='›',pinned=false){
+  const b=button(host,'',action);b.addClass('rl-h-row');
+  const left=b.createSpan();if(pinned)p.pinIndicator(left);left.createSpan({text:title});if(caption)left.createEl('small',{text:caption});
+  b.createSpan({cls:'rl-h-end',text:badge});return b;
+ }
+ const open=e=>e.type==='annotation'?aw.openForWriting(e.file):p.open(e.path);
+ const subtitle=e=>[e.parent?.title,e.m.source_page?'p. '+e.m.source_page:''].filter(Boolean).join(' · ');
+ function rows(host,items,draw,limit=8){
+  let i=0;
+  const next=()=>{
+   const end=Math.min(i+limit,items.length);
+   while(i<end)draw(items[i++]);
+   if(i<items.length){const more=button(host,'Show more ('+(items.length-i)+')',()=>{more.remove();next();});more.addClass('rl-home-all');}
+  };next();
+ }
+ function paperPanel(){
+  if((!p.libraryKind||p.libraryKind==='*')&&(!p.libraryFolder||p.libraryFolder==='*')){
+   const last=sources.map(file=>{const m=p.fields(file);return {file,m,pos:p.reading.get(m)};})
+    .filter(x=>x.pos&&Reading.helpers.state(x.m,x.pos)==='progress'&&p.paperInfo(x.file).path)
+    .sort((a,b)=>b.pos.time-a.pos.time)[0];
+   if(last){
+    const {file,m,pos}=last;
+    const strip=body.createDiv({cls:'rl-h-resume'});
+    label(strip,'Continue reading');
+    row(strip,m.title||file.basename,'Page '+pos.page+' of '+pos.total,()=>p.reading.read(file,p.paperInfo(file).path),'Resume →',m.review_pinned===true);
+   }
+   const work=recent(entries);
+   if(work.length){
+    label(body,'Recent work');
+    for(const e of work)row(body,e.title,subtitle(e),()=>open(e),e.type==='annotation'?'Comment':e.type==='result'?'Result':'Notebook',e.pinned);
+   }
+  }
+  const tools=body.createDiv({cls:'research-actions rl-home-paperbar'});
+  const drafts=sources.filter(f=>p.fields(f).record_kind==='draft').length;
+  tools.createSpan({cls:'rl-home-summary',text:[['paper',sources.length-drafts],['draft',drafts]].map(([word,n])=>n+' '+word+(n===1?'':'s')).join(' · ')});
+  button(tools,'Add paper',()=>p.paperImport.open(undefined,{project,folder:p.libraryFolder==='*'?undefined:p.libraryFolder}),true);
+  button(tools,'New folder',()=>p.projects.newPaperFolderModal(project,async folder=>{
+   p.libraryFolder=folder;p.libraryKind='*';p.app.workspace.trigger('research-home-filter');
+  }));
+  const filters=body.createDiv({cls:'rl-h-filters'});
+  const kind=dropdown(filters,'Show papers',[['*','All items'],['reading','Reading sources'],['progress','In progress'],['unread','Unread papers'],['read','Read papers'],['draft','Your drafts']],p.libraryKind);
+  const folder=dropdown(filters,'Library folder',[['*','All folders'],...p.projects.paperFolders(project,sources).map(f=>[f,f])],p.libraryFolder);
+  p.libraryFolder=folder.value;
+  kind.onchange=()=>{p.libraryKind=kind.value;draw();};
+  folder.onchange=()=>{p.libraryFolder=folder.value;draw();};
+  p.renderPaperCards(body.createDiv({cls:'research-paper-list'}),sources,{query:''});
+ }
+ function comments(){
+  const files=entries.filter(e=>e.type==='annotation').map(e=>e.file);
+  const groups=aw.groups(files),known=new Set(groups.map(g=>g.pdf));
+  const highlightsOnly=sources.filter(f=>{
+   const {path}=p.paperInfo(f);
+   return path&&!known.has(path)&&p.pdfAnnotations.data.pdfStates[path]?.annotations?.some(a=>a.subtype==='/Highlight');
+  });
+  label(body,'Comments and highlights by paper');
+  if(!groups.length&&!highlightsOnly.length)info(body,'Highlight a PDF passage or add a comment to see it here.');
+  rows(body,groups,group=>row(body,group.title,group.edition,()=>{
+   if(group.file)return aw.openPaperIndex(group.file,group.version);
+   return aw.openForWriting(group.notes[0]);
+  },aw.counts(group.pdf,group.version,group.notes)),40);
+  for(const f of highlightsOnly){
+   const m=p.fields(f);
+   const {file,path}=p.paperInfo(f);
+   if(file)row(body,m.title||f.basename,m.pdf_version,()=>aw.openPaperIndex(file,m.source_sha256),aw.counts(path,m.source_sha256,[])||'Highlights');
+  }
+ }
+ function results(){
+  const items=p.resultsLibrary.saved(project);
+  const tools=body.createDiv({cls:'research-actions rl-home-paperbar'});
+  button(tools,'Results library',()=>p.resultsLibrary.open(project),true);
+  button(tools,'Save a result',()=>p.resultWorkflow.open(project==='*'?undefined:{project_id:project}));
+  label(body,'Mathematical results · '+items.length);
+  if(!items.length)info(body,'Save a statement or classify a passage to include it here.');
+  rows(body,items,r=>row(body,r.heading,[subtitle(r.entry),...r.work.labels].filter(Boolean).join(' · '),()=>open(r.entry),undefined,r.entry.pinned));
+ }
+ function notebook(){
+  const tools=body.createDiv({cls:'research-actions rl-home-paperbar'});
+  button(tools,'New note',()=>p.notebook.create(project),true);
+  button(tools,'Research notebook',()=>p.notebook.open(project));
+  const items=entries.filter(e=>e.m.type==='research-note'&&!e.m.notebook_archived).sort(p.notebook.order);
+  if(!items.length)info(body,'Use New note for an idea, conjecture, proof attempt, counterexample or open problem.');
+  rows(body,items,e=>row(body,e.title,p.notebook.categoryLabel(e),()=>p.notebook.write(e.file,false),undefined,e.pinned));
+ }
+ function review(){
+  const {questions,pinned,recent}=reviewItems(entries);
+  row(body,'Open questions','Notes with unresolved questions',()=>advanced({view:'questions'}),String(questions.length));
+  row(body,'Pinned','Items you marked to revisit',()=>advanced({view:'pinned'}),String(pinned.length));
+  row(body,'Suggestions','Result drafts and possible title matches',()=>p.resultsLibrary.open(project,'review'),String(p.resultsLibrary.counts(entries).review));
+  if(projects.length)row(body,'Review sheet','Essentials you selected for a project',()=>p.projectReview.open(project));
+  if(recent.length){
+   label(body,'Recently edited');
+   for(const e of recent)row(body,e.title,subtitle(e),()=>open(e),e.hasQuestions&&!e.resolved?'Open question':'›',e.pinned);
+  }
+ }
+ let showHighlights;
+ async function loadHighlights(){
+  if(loading)return;
+  loading=true;busy=true;
+  const seen=new Set();let notesFor;
+  for(const f of sources){
+   if(!active()||!input.value.trim()){loading=false;busy=false;highlights=[];missing=0;return;}
+   const {file,path}=p.paperInfo(f),version=p.fields(f).source_sha256;
+   if(!path||!file){missing++;continue;}
+   if(seen.has(path))continue;seen.add(path);
+   const cache=p.pdfAnnotations.data.pdfStates[path];
+   if(cache?.annotations&&!cache.annotations.some(a=>a.subtype==='/Highlight'))continue;
+   try{
+    notesFor??=aw.paperNoteLookup();
+    const marks=await aw.highlightRows(file,version,notesFor(path,version),true);
+    if(!marks){missing++;continue;}
+    for(const mark of marks)if(mark.text)highlights.push(Search.math.index({group:'Highlights',mark,title:(p.fields(f).title||f.basename)+' · p'+mark.page,link:mark.sourceLink,values:[[5,mark.text]]}));
+   }catch{missing++;}
+  }
+  busy=false;if(active()&&input.value.trim())showHighlights?.();
+ }
+ function matches(q){
+  index??=entries.map(Search.math.record).filter(Boolean);
+  const hits=unified(entries,index,q,Search);
+  const status=info(body,'');
+  status.setAttribute('role','status');
+  function groupRows(host,group,list){
+   if(!list.length)return;
+   label(host,group+' · '+list.length);
+   if(group==='Papers'){
+    p.renderPaperCards(host.createDiv({cls:'research-paper-list'}),list.map(h=>h.entry.file),{query:'',kind:'*',folder:'*',preview:true,ranked:true});
+   }else rows(host,list,h=>{
+    const slot=host.createDiv();
+    const title=row(slot,h.title,h.source,()=>toggle(),'',h.entry?.pinned);
+    const toggle=p.previews.bind(slot,title,h.entry||{mark:h.mark});
+   },4);
+  }
+  for(const group of ['Papers','Results','Definitions','Comments','Notes']){
+   groupRows(body,group,hits.filter(h=>h.group===group));
+  }
+  // Late PDF text should not replace a preview, focus, or expanded list.
+  const extra=body.createDiv();
+  showHighlights=()=>{
+   if(!extra.isConnected||q!==input.value.trim())return;
+   const found=Search.math.find(highlights,q);
+   const n=hits.length+found.length;
+   const count=n===1?'1 match':n?n+' matches':busy?'Searching…':'No matches. Try fewer words or another project.';
+   status.setText([count,busy&&n?'Searching highlights…':'',missing?missing+' sources unavailable for highlight search':''].filter(Boolean).join(' · '));
+   extra.empty();groupRows(extra,'Highlights',found);
+  };
+  showHighlights();
+ }
+ const controls=tabs.map(t=>button(nav,t,()=>{state.tab=t;input.value=state.q='';draw();}));
+ function draw(){
+  clearTimeout(timer);showHighlights=null;body.empty();
+  for(const [i,b] of controls.entries())b.setAttribute('aria-pressed',String(!input.value.trim()&&tabs[i]===state.tab));
+  if(!ready){info(body,'Loading library…');return;}
+  if(s.failures.size)info(body,s.failures.size+' notes could not be indexed.');
+  if(input.value.trim()){p.run(loadHighlights);matches(input.value.trim());return;}
+  ({Papers:paperPanel,Comments:comments,Results:results,Notebook:notebook,Review:review})[state.tab]();
+ }
+ input.oninput=()=>{state.q=input.value;clearTimeout(timer);timer=setTimeout(()=>{if(active())p.run(draw);},160);};
+ input.onkeydown=e=>{if(e.key==='Escape'&&input.value){e.stopPropagation();e.preventDefault();state.q=input.value='';draw();}};
+ draw();
+ p.run(async()=>{await s.ready;if(!active())return;entries=scoped(s.search({q:'',project}),project);ready=true;draw();});
+}
+module.exports={render,reviewItems,scoped,recent,unified,tabs};

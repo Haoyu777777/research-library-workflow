@@ -6,4 +6,14 @@ To restore, close the vault, extract a backup into a separate folder, and open t
 
 Synchronization is supplied by your chosen external service. Research Library does not upload a vault or certify synchronization completion. Keep files locally available, close and finish syncing before switching devices, and avoid simultaneous editing of a shared PDF. Do not put a vault inside a web download ZIP and expect it to synchronize automatically.
 
+## Check files and sync setup
+
+Choose **Home → More → Library Health**. A small link appears on Home when the local index finds something to review. It checks saved links, comment folders, possible duplicate papers, conflict copies, interrupted work and backup failures recorded on this Mac.
+
+- **Refresh** checks the local index. **Check PDFs** reads each linked file and checks the saved edition and annotation identities. Close the panel to stop after the current file.
+- Open a listed file to compare it with the original. A highlight you left without a comment is normal. If both a note and its mark are missing, choose **Review saved copies** to see recovery records for that paper. Only choose **Restore** for items you want back.
+- If a file is unavailable, make it available offline and run **Check PDFs** again. Keep both copies of a possible conflict until you have compared them.
+
+The checks do not edit, merge or delete research. **Backup and sync** shows the vault location and the last backup recorded here. Check your sync app before switching devices.
+
 [[Help/Start here|Help]]

@@ -48,16 +48,47 @@ module.exports=class ResultWorkflow {
   if(snapshot){if(snapshot.reference!==reference||snapshot.pdfPath!==paper.path||snapshot.page!==number)throw Error('The selected paper or page differs from the captured passage. Reopen Save a result from that passage.');current=await p.transcription.validateSnapshot(snapshot);}
   const version=await p.pdfAnnotations.versionFor(paper.file);if(snapshot&&version!==snapshot.version)throw Error('The PDF version changed. Reopen Save a result from the current passage.');const sourceLink=snapshot?current.sourceLink:paper.path+'#page='+number;
   const localOnly=!!(snapshot?.localOnly||m.local_processing_only||m.record_kind==='draft'||paper.path.startsWith('Drafts/'));
-  const fields={type:'research-result',id,title:title.trim(),kind,project,projects:[project],origin:'user',selection:'accepted',transcription_status:'unchecked',mathematical_status:'not-verified',result_usage:usage,result_layout:2,source_pdf:paper.path,source_sha256:version,source_page:number,source_link:sourceLink,reference,...(snapshot?{source_annotation:snapshot.path,excerpt_image:snapshot.imagePath,source_image_sha256:snapshot.imageHash}:{}),...(localOnly?{local_processing_only:true,source_kind:m.record_kind||'draft'}:{})};
+  const fields={type:'research-result',id,title:title.trim(),kind,project,projects:[project],origin:'user',selection:'accepted',transcription_status:'unchecked',mathematical_status:'not-verified',result_usage:usage,result_layout:2,source_pdf:paper.path,source_sha256:version,source_page:number,source_link:sourceLink,reference,...(snapshot?{source_annotation:snapshot.path,...(snapshot.stableMarker?{source_annotation_marker:snapshot.stableMarker}:{}),excerpt_image:snapshot.imagePath,source_image_sha256:snapshot.imageHash}:{}),...(localOnly?{local_processing_only:true,source_kind:m.record_kind||'draft'}:{})};
   // Source statement stays blank until the user writes/transcribes it. Captured
   // extraction and personal comments are never silently treated as mathematics.
   return p.naming.createResult(fields,ResultLayout.createWorkspace({title:title.trim(),image:snapshot?.imagePath,sourceLink,reference,usage}),{signal});
  }
- async write(file,heading='My work'){const leaf=await this.plugin.open(file.path);await leaf.setViewState({type:'markdown',state:{file:file.path,mode:'source'}});const editor=leaf.view.editor;if(editor){const lines=editor.getValue().split('\n'),index=lines.findIndex(line=>line==='## '+heading);if(index>=0)editor.setCursor({line:Math.min(index+2,lines.length-1),ch:0});editor.focus();}return leaf;}
+ async write(file,heading='My work'){
+  const leaf=await this.plugin.open(file.path);
+  await leaf.setViewState({type:'markdown',state:{file:file.path,mode:'source'}});
+  // Vault.process may finish before an already open editor has reloaded the new heading.
+  for(let i=0;i<40&&heading==='Proposed statement';i++){
+   if(leaf.view.file!==file||this.app.workspace.activeLeaf!==leaf)return leaf;
+   if(leaf.view.editor&&ResultLayout.sections(leaf.view.editor.getValue()).some(s=>s.title===heading))break;
+   await new Promise(resolve=>setTimeout(resolve,50));
+  }
+  const editor=leaf.view.editor;
+  if(editor&&leaf.view.file===file){
+   const value=editor.getValue(),lines=value.split('\n'),h=ResultLayout.sections(value).find(s=>s.title===heading);
+   if(h){
+    const start=h.start+1;
+    const line=start+1<h.end&&lines[start]===''?start+1:start;
+    editor.setCursor({line:Math.min(line,lines.length-1),ch:0});
+   }
+   editor.focus();
+  }
+  return leaf;
+ }
+ async upgrade(file){
+  if(!file||this.app.vault.getAbstractFileByPath(file.path)!==file)throw Error('This result is no longer available.');
+  for(const leaf of this.app.workspace.getLeavesOfType('markdown'))if(leaf.view.file===file)await leaf.view.save?.();
+  await this.app.vault.process(file,raw=>{
+   const m=metadata(raw),next=ResultLayout.normalizeResult(raw,m);
+   // Converting a template must not record a new reuse decision.
+   return m.result_usage?next:next.replace(/^result_usage: "direct"\r?\n/m,'');
+  });
+  new Notice('Updated result layout. Your source and review choices are unchanged.');
+ }
  async adapt(file){if(!file||this.app.vault.getAbstractFileByPath(file.path)!==file)throw Error('This result is no longer available.');
   for(const leaf of this.app.workspace?.getLeavesOfType?.('markdown')||[])if(leaf.view.file?.path===file.path&&typeof leaf.view.save==='function')await leaf.view.save();
   // One atomic note update preserves all provenance and existing research text.
-  await this.app.vault.process(file,raw=>{const m=metadata(raw);if(m.type!=='research-result')throw Error('Open a saved result first.');const changed=ResultLayout.adapt(raw),front=changed.match(/^---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/);if(!front)throw Error('The result metadata is missing.');const next=front[0].replace(/^result_usage:.*(?:\r?\n|$)/m,'');return next.replace(/\r?\n---(?:\r?\n|$)$/,'\nresult_usage: "adaptation"\n---\n')+changed.slice(front[0].length);});
-  new Notice('Your adaptation is a draft; the source statement is preserved.');const raw=await this.app.vault.read(file);return this.write(file,ResultLayout.sections(raw).some(s=>s.title==='My work')?'My work':'Modified statement and assumptions');
+  await this.app.vault.process(file,raw=>ResultLayout.normalizeResult(raw,metadata(raw),'adaptation'));
+  new Notice('Your adaptation is a draft. The source statement is preserved.');
+  return this.write(file,'Proposed statement');
  }
 };

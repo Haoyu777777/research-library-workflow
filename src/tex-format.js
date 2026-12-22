@@ -1,0 +1,79 @@
+const esc=s=>s.replace(/[\\{}$&#%_^~]/g,c=>({'\\':'\\textbackslash{}','~':'\\textasciitilde{}','^':'\\textasciicircum{}'}[c]||'\\'+c));
+const sub='₀₁₂₃₄₅₆₇₈₉₊₋₌₍₎ₐₑₕᵢⱼₖₗₘₙₒₚᵣₛₜᵤᵥₓ';
+const sup='⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁼⁽⁾ⁱⁿ';
+const scripts=new RegExp('['+sub+']+|['+sup+']+','gu');
+const script=t=>(sub.includes(t[0])?'_':'^')+'{'+t.normalize('NFKC').replaceAll('−','-')+'}';
+function prose(text){
+ return esc(text).replace(new RegExp('([a-zA-Z]?)(['+sub+sup+']+)','gu'),(_,base,t)=>'$'+(base||'{}')+t.replace(scripts,script)+'$');
+}
+function latex(raw,link=()=>null,citation=null){
+ const text=raw.replace(/\r\n?/g,'\n').replace(/^\x60{3}(?:research-library|bibtex)[^\n]*\n[\s\S]*?^\x60{3}[ \t]*$/gm,'')
+  .replace(/!\[\[.*?\]\]/g,'').replace(/\u0000/g,'');
+ const tokens=[];
+ // Hold math, links and citations intact while parsing headings and list markers.
+ const plain=text.replace(/\$\$[\s\S]*?(?<!\\)\$\$|(?<!\\)\$(?!\$)[^\n$]*(?<!\\)\$|\\\[[\s\S]*?\\\]|\\\(.+?\\\)|\[\[[^\]\n]+\]\]|\\cite(?:\[[^\]\n]*\])?\{[a-zA-Z0-9:+_./, -]+\}/g,part=>{
+  let value=part;
+  if(part.startsWith('\\cite')){
+   const keys=part.match(/\{([^{}]+)\}$/)[1];
+   if(citation)for(const key of keys.split(','))citation(key.trim());
+   const locator=part.match(/^\\cite\[([^\]]*)\]/);
+   if(!citation)value=prose(part);
+   else if(locator)value='\\cite['+prose(locator[1])+']{'+keys+'}';
+  }else if(part.startsWith('[[')){
+   const [path,alias]=part.slice(2,-2).split('|'),key=link?.(path.split('#')[0]);
+   value=prose(alias||path.split('/').pop().split('#')[0])+(key?'~\\cite{'+key+'}':'');
+  }else value=part.replace(scripts,script);
+  return '\0'+(tokens.push(value)-1)+'\0';
+ });
+ const inline=t=>prose(t).replace(/\*\*([^*\n]+)\*\*/g,'\\textbf{$1}').replace(/\0(\d+)\0/g,(_,i)=>tokens[Number(i)]);
+ const out=[];let list='';
+ const end=()=>{if(list)out.push('\\end{'+list+'}');list='';};
+ for(const line of plain.split('\n')){
+  const heading=line.match(/^#{1,6}[ \t]+(.+)$/);
+  const item=line.match(/^\s*([-*+]|\d+[.)])[ \t]+(.+)$/);
+  if(item){
+   const kind=/^\d/.test(item[1])?'enumerate':'itemize';
+   if(list!==kind){end();list=kind;out.push('\\begin{'+list+'}');}
+   out.push('  \\item '+inline(item[2]));
+  }else{
+   if(heading||!line.trim()||!/^\s/.test(line))end();
+   out.push(heading?'\\par\\smallskip\\textbf{'+inline(heading[1])+'}\\par\\nopagebreak':inline(line));
+  }
+ }
+ end();return out.join('\n').trim();
+}
+function commands(raw,body){
+ const defs=raw.split(/\r?\n/).filter(l=>/^\\(?:newcommand|providecommand|DeclareMathOperator)\{\\[A-Za-z]+\}/.test(l));
+ const used=new Set();
+ for(let n=0;n<=defs.length;n++){
+  const count=used.size;
+  for(const line of defs){
+   const name=line.match(/\{\\([A-Za-z]+)\}/)[1];
+   if(!used.has(line)&&new RegExp('\\\\'+name+'(?![A-Za-z])').test(body)){used.add(line);body+='\n'+line;}
+  }
+  if(count===used.size)break;
+ }
+ return defs.filter(l=>used.has(l)).join('\n');
+}
+function document(body,defs,bib){
+ const preamble=String.raw`\documentclass[11pt]{article}
+\usepackage{amsmath,amssymb,amsthm,graphicx}
+\renewcommand{\Large}{\normalsize}
+\renewcommand{\large}{\normalsize}
+\renewcommand{\labelitemi}{$\bullet$}
+\setlength{\textwidth}{6.1in}
+\setlength{\oddsidemargin}{0.2in}
+\setlength{\textheight}{8.55in}
+\setlength{\topmargin}{-0.48in}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{4pt}
+\setlength{\emergencystretch}{2em}
+\raggedbottom
+\pagestyle{plain}
+\newlength{\RLwidth}
+\newcommand{\RLheading}[1]{\par\medskip\noindent
+  \begingroup\bfseries\settowidth{\RLwidth}{\scalebox{1.4}{#1}}%
+  \ifdim\RLwidth>\linewidth #1\else\scalebox{1.4}{#1}\fi\par\endgroup\nopagebreak}`;
+ return [preamble,commands(defs,body+bib),'\\begin{document}',body,bib?'\\begin{thebibliography}{99}\n'+bib+'\n\\end{thebibliography}':'','\\end{document}\n'].filter(Boolean).join('\n\n');
+}
+module.exports={latex,commands,document};

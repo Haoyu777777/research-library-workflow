@@ -1,5 +1,54 @@
 # Changelog
 
+## 0.2.0 — advanced workflows for macOS
+
+- Add unified Home, math search, the result library, comparison, research links, a notebook, proof dependencies and maps.
+- Add reading progress, local related research, housekeeping, protected saves and verified optional backups.
+- Add editable LaTeX exports, offline PDF preview and compilation, with guided per-Mac setup.
+- Add optional local vision transcription. Drafts stay manual and generated work remains unchecked.
+
+## 0.1.7 — macOS alpha candidate
+
+- Require an explicit reading-source selection before online lookup or download.
+- Clarify the offline workflow, private drafts and first import.
+- Use fictional examples and separate install and source archives with explicit file lists.
+
+## 0.1.6 — deferred workflow improvements (local candidate)
+
+- Journal highlight changes before writing; resume interrupted previews and note updates after restart or through Finish pending highlight updates. Preserve newer PDF marks and research writing, and pause if the source, mark or edited image link no longer matches.
+- Show adaptation proposals as drafts in search, project results and review sheets; keep published statements available separately.
+- Add Copy citation with locator for a user-entered printed theorem, lemma or page identifier. Ordinary Copy citation stays unchanged.
+- Create optional folders only when used in newly set-up libraries; keep existing folders and notes.
+
+## 0.1.5 — user and researcher review candidate
+
+- Explain setup blockers, including the default Welcome note; hide technical Properties only on managed Live Preview pages.
+- Show quiet pending/paused PDF status with a per-note sync action. Keep blocked updates queued, flush immediate manual edits, retry returned PDFs and recheck source versions inside the write queue.
+- Preserve precise result-source links through verified highlight extension using stable markers, retaining original result captures and conservative legacy recovery.
+- Bind transcription checks to source-statement text and request rechecking after statement changes; personal proof notes do not invalidate the check.
+- Use consistent manual-transcription labels in the public alpha and clarify the section-wide question control.
+
+
+## 0.1.4 — uniform and extendable highlights
+
+- Remove overlapping rectangles within new highlights, including native PDF++ marks.
+- Make an existing highlight uniform without replacing its identity.
+- Extend a same-page highlight to a larger selection while retaining its linked note, writing, review state and source link; update the captured passage and preview.
+
+
+## 0.1.3 — stable annotation editing
+
+- Keep annotation/result toolbars and question controls in place on ordinary typing/autosave updates.
+- Refresh only changed control content or action metadata; discard stale asynchronous renders.
+
+
+## 0.1.2 — stable PDF while editing comments
+
+- Defer PDF comment writes while the annotation is open in editing mode; Markdown autosave continues.
+- Sync when the editing session ends, or explicitly with Sync comments to PDFs.
+- Keep pending sync across restarts and note/folder renames.
+
+
 ## 0.1.1 — menu toggle fix
 
 - Clicking an open More button or its arrow closes the menu across library, annotation, result and review pages.

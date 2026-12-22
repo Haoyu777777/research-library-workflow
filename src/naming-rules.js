@@ -1,10 +1,31 @@
 // One human-readable naming policy; IDs and citation keys belong in metadata.
 const bytes=value=>Buffer.byteLength(value,'utf8');
 function normalCase(value,kind='title'){
- const text=String(value||'');const math=[];const bare=text.replace(/\$[^$]*\$|\\[A-Za-z]+(?:\{[^}]*\})?/g,m=>{math.push(m);return 'Ⓜ'+(math.length-1)+'Ⓜ';});const letters=bare.replace(/Ⓜ\d+Ⓜ/g,'').match(/\p{L}/gu)||[];if(!letters.length||letters.some(c=>c!==c.toUpperCase()))return text;
- const small=new Set(['a','an','and','as','at','by','for','from','in','of','on','or','the','to','with','de','del','der','van','von','la']);const acronyms=new Set(['SL','PSL','PGL','GL','SU','SO','SP','EL','CSP','DNA','RNA','PDF','AI']);let index=0;
- let out=bare.replace(/\p{L}[\p{L}\p{M}'’-]*/gu,(word,offset)=>{if(word==='Ⓜ')return word;const lower=word.toLowerCase(),first=index++===0;if(kind==='title'&&(acronyms.has(word)||word.length===1))return word;if(kind==='author'&&/^[A-Z]{1,5}$/.test(word)&&bare.trim()===word)return word;if(small.has(lower)&&!first)return lower;return lower.replace(/(^|[-’'])(\p{L})/gu,(_,sep,c)=>sep+c.toUpperCase());});
- out=out.replace(/Ⓜ(\d+)Ⓜ/g,(_,n)=>math[Number(n)]);if(kind==='title')out=out.replace(/\(\s*([A-Z])\s*\)/g,'($1)');return out;
+ const text=String(value||''), math=[];
+ const bare=text.replace(/\$[^$]*\$|\\[A-Za-z]+(?:\{[^}]*\})?|\b(?:PSL|PGL|SL|GL|SU|SO|SP|Sp|EL)(?:\s*_\s*\{?\d+\}?|\d+)?\s*\([^()]*\)/g,notation=>{
+  math.push(notation.replace(/(\w)\s+\(\s*([^()]*?)\s*\)$/, '$1($2)'));
+  return 'Ⓜ'+(math.length-1)+'Ⓜ';
+ });
+ const wordPattern=/\p{L}[\p{L}\p{M}'’-]*/gu;
+ const uppercase=word=>word!==word.toLowerCase()&&word===word.toUpperCase();
+ const words=(bare.replace(/Ⓜ\d+Ⓜ/g,'').match(wordPattern)||[]).filter(word=>word.length>1&&word.toLowerCase()!==word.toUpperCase());
+ // Extracted math can include a lowercase variable or a mixed-case proper name.
+ const capitals=words.filter(uppercase).length;
+ if(!capitals||(kind==='author'?capitals!==words.length:capitals/words.length<0.8))return text;
+ const small=new Set(['a','an','and','as','at','by','for','from','in','of','on','or','the','to','with','de','del','der','van','von','la']);
+ const acronyms=new Set(['SL','PSL','PGL','GL','SU','SO','SP','EL','CSP','DNA','RNA','PDF','AI','IEEE','ACM','SIAM','AMS','DOI','ISBN','ISSN','NP','BPP']);
+ let index=0;
+ const out=bare.replace(wordPattern,word=>{
+  if(word==='Ⓜ')return word;
+  const first=index++===0,lower=word.toLowerCase();
+  if(!uppercase(word))return word;
+  if(kind==='title'&&(acronyms.has(word)||word.length===1))return word;
+  if(kind==='author'&&/^[A-Z]{1,5}$/.test(word)&&bare.trim()===word)return word;
+  if(small.has(lower)&&!first)return lower;
+  return lower.replace(/(^|[-’'])(\p{L})/gu,(_,sep,c)=>sep+c.toUpperCase());
+ });
+ const restored=out.replace(/Ⓜ(\d+)Ⓜ/g,(_,n)=>math[Number(n)]);
+ return kind==='title'?restored.replace(/\(\s*([A-Z])\s*\)/g,'($1)'):restored;
 }
 function safe(value,limit=220){let text=String(value || '').normalize('NFKC').replace(/\\(?:mathbb|mathrm|mathsf|mathcal|mathbf|operatorname|text)\s*/g,'').replace(/[$_{}]/g,'').replace(/\s*[:：]\s*/g,' - ').replace(/[\\/*?"<>|#\[\]]/g,' ').replace(/\s+/g,' ').replace(/^[. ]+|[. ]+$/g,'');while(bytes(text)>limit)text=Array.from(text).slice(0,-1).join('');return text.trim().replace(/[. ]+$/g,'') || 'Untitled';}
 function authors(value){const list=Array.isArray(value)?value:value?[value]:[];const names=list.map(a=>{if(typeof a==='string')return a.includes(',')?a.split(',').slice(1).join(',').trim()+' '+a.split(',')[0].trim():a;return a?.literal || [a?.given,a?.family].filter(Boolean).join(' ');}).map(n=>String(n).replace(/\s+/g,' ').trim()).filter(Boolean).map(n=>normalCase(n,'author'));if(!names.length)return 'Unattributed';let label=names.length<=3?names.join(' and '):names.slice(0,2).join(' and ')+' et al';if(bytes(label)>90&&names.length>1)label=names[0]+' et al';return safe(normalCase(label,'author'),90);}

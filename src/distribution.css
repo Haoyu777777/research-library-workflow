@@ -3,3 +3,8 @@ body.research-library-ui .markdown-preview-view:has(.block-language-research-lib
 body.research-library-ui .markdown-preview-view:has(.block-language-research-library) .inline-title {
  display:none;
 }
+/* Keep technical fields out of managed Live Preview pages without changing
+   Obsidian's global Properties preference or unrelated notes. */
+body.research-library-ui .markdown-source-view.is-live-preview:has(.research-shell) .metadata-container {
+ display:none;
+}

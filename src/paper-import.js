@@ -20,6 +20,37 @@ function identifier(value){
 }
 function authors(text){return String(text).split('\n').map(clean).filter(Boolean).map(name=>{if(name.includes(',')){const [family,...given]=name.split(',');return {family:clean(family),given:clean(given.join(','))};}return {literal:name};});}
 const authorText=list=>(list || []).map(a=>a.literal || [a.family,a.given].filter(Boolean).join(', ')).join('\n');
+function reviewedAuthors(text,original){
+ if(!original)return authors(text);
+ const originalText=authorText(original);
+ if(text===originalText)return original;
+ if(text!==originalText.split('\n').map(line=>NamingRules.normalCase(line,'author')).join('\n'))return authors(text);
+ return original.map((author,index)=>{
+  const label=text.split('\n')[index];
+  return author.literal?{...author,literal:label}:{...author,...authors(label)[0]};
+ });
+}
+const parentFolder=path=>path.slice(0,Math.max(0,path.lastIndexOf('/')));
+function filenameEvidence(name){
+ const stem=clean(String(name||'').split(/[\\/]/).at(-1)?.replace(/\.pdf$/i,''));
+ const structured=stem.match(/^(.+?) - ((?:19|20)\d{2}|Undated) - (.+) - (arXiv v\d+|Local copy|Imported PDF|Draft snapshot|Journal version|Publisher PDF)(?: \(\d+\))?$/i);
+ if(structured){
+  const [,by,year,title,edition]=structured;
+  return {title,author:/^Unattributed$/i.test(by)?[]:authors(by.split(/\s+and\s+/i).join('\n')),year:/^\d{4}$/.test(year)?year:'',edition};
+ }
+ const title=stem.replace(/_/g,' ').replace(/\s+/g,' ').trim();
+ if(/^(?:untitled|download(?:ed paper)?|paper|document|scan|fulltext|main)(?:[ -]?\d+)?$/i.test(title)
+    ||/^(?:arxiv[: -]?)?(?:\d{4}\.\d{4,5}|\d+)(?:v\d+)?$/i.test(title))return {title:''};
+ return {title};
+}
+function preferredTitle(pdfTitle,fileTitle){
+ if(!pdfTitle)return fileTitle;
+ if(fileTitle&&Review.matchingTitle(pdfTitle,fileTitle)==='agree'
+    &&NamingRules.normalCase(pdfTitle)!==pdfTitle
+    &&NamingRules.normalCase(fileTitle)===fileTitle
+    &&/\p{Lu}/u.test(fileTitle)&&/\p{Ll}/u.test(fileTitle))return fileTitle;
+ return pdfTitle;
+}
 function bibValue(value){
  let result='',math=false,escaped=false;const stack=[];
  for(const character of clean(value)){
@@ -41,16 +72,46 @@ function bibtex(meta,key){
 }
 
 class ImportModal extends Modal {
- constructor(service,existingFile,reference){super(service.app);this.service=service;this.existingFile=existingFile;this.reference=reference;this.recordKind=existingFile?.path.startsWith('Drafts/')?'draft':'unclassified';if(reference)this.recordKind=service.plugin.fields(reference).record_kind||'reading';this.selected=new Set(reference?service.plugin.projects.ids(service.plugin.fields(reference)):service.plugin.projects.active()==='*'?[]:[service.plugin.projects.active()]);this.fields=Review.evidence({},'Not loaded');this.metadata={};this.generation=0;this.revision=0;this.controls={};this.separate=false;}
+ constructor(service,existingFile,reference,{project,folder}={}){
+  super(service.app);
+  this.service=service;
+  this.existingFile=existingFile;
+  this.reference=reference;
+  this.recordKind=existingFile?.path.startsWith('Drafts/')?'draft':'unclassified';
+  if(reference)this.recordKind=service.plugin.fields(reference).record_kind||'reading';
+  const active=project||service.plugin.projects.active();
+  this.selected=new Set(reference?service.plugin.projects.ids(service.plugin.fields(reference)):active==='*'?[]:[active]);
+  this.fields=Review.evidence({},'Not loaded');
+  this.metadata={};
+  this.generation=0;
+  this.revision=0;
+  this.controls={};
+  this.destinations={};
+  if(folder){
+   const kind=folder.startsWith('Drafts/PDFs')?'draft':'reading';
+   this.destinations[kind]=folder;
+  }
+  this.separate=false;
+ }
  async onOpen(){
   this.modalEl.addClass('research-dialog','research-import-dialog');this.titleEl.setText(this.reference?'Update bibliography':'Add a paper');const el=this.contentEl.createDiv({cls:'research-import-body'});el.createEl('p',{text:this.reference?'Review citation details and proposed names. Your writing and citation key are preserved.':'Choose a paper, review its details and filename, then save.'});
   const file=new Setting(el).setName('Local PDF').setDesc('PDF inspection stays on this Mac. Reading-source lookups send title/author or an identifier; drafts stay local.');this.fileInput=file.controlEl.createEl('input',{type:'file',attr:{accept:'.pdf,application/pdf','aria-label':'Local PDF'}});if(this.reference){file.setName('Saved PDF').setDesc(this.existingFile.name);this.fileInput.disabled=true;this.fileInput.style.display='none';}this.fileInput.addEventListener('change',()=>{const f=this.fileInput.files?.[0];if(f)this.service.plugin.run(()=>this.loadFile(f));});
-  new Setting(el).setName('Document type').addDropdown(c=>{this.typeControl=c;c.selectEl.setAttribute('aria-label','Document type');c.setDisabled(!!this.reference);c.addOptions({unclassified:'Choose document type…',reading:'Reading source',draft:'My own draft — local processing only'}).setValue(this.recordKind).onChange(v=>{this.recordKind=v;this.sourceMatched=false;this.touch();this.draw();if(v==='reading'&&this.bytes&&!this.registry)this.service.plugin.run(()=>this.enrich(this.generation));});});
+  new Setting(el).setName('Document type').addDropdown(c=>{this.typeControl=c;c.selectEl.setAttribute('aria-label','Document type');c.setDisabled(!!this.reference);c.addOptions({unclassified:'Choose document type…',reading:'Reading source',draft:'My own draft — local processing only'}).setValue(this.recordKind).onChange(v=>{this.recordKind=v;this.sourceMatched=false;this.touch();this.draw();});});
+  if(!this.reference){
+   this.destinationRow=new Setting(el).setName('Save PDF in').addDropdown(control=>{
+    this.destinationControl=control;
+    control.selectEl.setAttribute('aria-label','Save PDF in');
+    control.onChange(folder=>{this.destinations[this.recordKind]=folder;this.touch();});
+   });
+  }
   const links=el.createEl('details',{cls:'research-import-links'});links.createEl('summary',{text:'Find citation details'});
-  new Setting(links).setName('arXiv link or DOI').setDesc('An extracted identifier is only a candidate: it may belong to a citation. Lookups send the identifier, never PDF text. Draft lookups are disabled.').addText(c=>{this.identifierControl=c;c.inputEl.setAttribute('aria-label','arXiv link or DOI');c.onChange(v=>{this.identifier=v;this.sourceMatched=false;this.lookupStale=!!v;this.registry=null;for(const k of ['doi','arxivId','url','journal','volume','issue','pages'])delete this.metadata[k];this.touch();this.draw();});});
+  new Setting(links).setName('arXiv link or DOI').setDesc('Choose Reading source to enable online actions. Check the identifier belongs to this paper. Find missing details can send the title and authors to citation services.').addText(c=>{this.identifierControl=c;c.inputEl.setAttribute('aria-label','arXiv link or DOI');c.onChange(v=>{this.identifier=v;this.sourceMatched=false;this.lookupStale=!!v;this.registry=null;for(const k of ['doi','arxivId','url','journal','volume','issue','pages'])delete this.metadata[k];this.touch();this.draw();});});
   new Setting(links).addButton(c=>{this.lookupButton=c;c.setButtonText('Look up metadata').onClick(()=>this.service.plugin.run(()=>this.lookup()));});
   new Setting(links).setName('Official source page').setDesc('For reports outside DOI/arXiv indexes. The page must link to this exact PDF.').addText(c=>{this.sourcePageControl=c;c.inputEl.setAttribute('aria-label','Official source page');c.onChange(v=>{this.sourcePage=v;});}).addButton(c=>{this.sourcePageButton=c;c.setButtonText('Read source page').onClick(()=>this.service.plugin.run(()=>this.readSourcePage()));});
-  new Setting(links).addButton(c=>c.setButtonText('Find missing details').onClick(()=>this.service.plugin.run(()=>this.enrich(this.generation))));
+  new Setting(links).addButton(c=>{
+   this.enrichButton=c;
+   c.setButtonText('Find missing details').onClick(()=>this.service.plugin.run(()=>this.enrich(this.generation)));
+  });
   this.status=el.createEl('p',{cls:'research-meta',attr:{role:'status','aria-live':'polite'}});this.matchEl=el.createDiv();this.summaryEl=el.createDiv({cls:'research-import-summary'});const edits=el.createEl('details',{cls:'research-import-edits'});edits.createEl('summary',{text:'Edit details and sources'});const more=el.createEl('details',{cls:'research-import-more'});more.createEl('summary',{text:'More options'});
   for(const [key,label]of [['title','Title'],['authors','Authors'],['year','Year'],['edition','Version / edition']]){const box=edits.createDiv({cls:'research-import-field'});box.createEl('label',{text:label,attr:{for:'research-import-'+key}});const input=box.createEl(key==='authors'?'textarea':'input',{attr:{id:'research-import-'+key,'aria-label':label}});if(key==='authors'){input.rows=3;box.createEl('p',{text:'One author per line. Use “Surname, Given names” for personal-name parsing. Other names are kept as written, including organizations.',cls:'research-meta'});}if(key==='year')box.createEl('p',{text:'Publication/preprint year only. PDF creation dates are never substituted.',cls:'research-meta'});const source=box.createEl('p',{cls:'research-meta'}),alternatives=box.createEl('details');alternatives.createEl('summary',{text:'Other source values'});const list=alternatives.createDiv();input.addEventListener('input',()=>{Object.assign(this.fields[key],{value:input.value,edited:true,confirmed:false,status:input.value?'suggested':'missing'});if(key==='year'&&input.value&&(!this.yearKind||this.yearKind==='unknown')){this.yearKind='publication';this.yearKindControl?.setValue('publication');}this.touch();this.draw();});this.controls[key]={input,source,alternatives,list};}
   const citation=edits.createEl('details',{cls:'research-import-citation'});citation.createEl('summary',{text:'Additional citation fields'});this.citationControls={};for(const [key,label]of [['journal','Journal / venue'],['volume','Volume'],['issue','Issue'],['pages','Pages'],['publisher','Publisher'],['doi','DOI'],['url','Source URL']])new Setting(citation).setName(label).addText(c=>{this.citationControls[key]=c;c.inputEl.setAttribute('aria-label',label);c.onChange(v=>{this.metadata[key]=v;(this.extraEdited ||= new Set()).add(key);this.touch();this.drawSummary();});});
@@ -60,13 +121,46 @@ class ImportModal extends Modal {
   more.createEl('h3',{text:'Projects'});for(const project of this.service.plugin.projects.all())new Setting(more).setName(project.title).addToggle(c=>c.setValue(this.selected.has(project.id)).onChange(v=>v?this.selected.add(project.id):this.selected.delete(project.id)));
   if(this.reference)more.style.display='none';new Setting(more).setName('Keep a separate annotated copy').setDesc('Different bytes for an existing version require this choice. An exact duplicate reuses the saved record.').addToggle(c=>c.onChange(v=>{this.separate=v;this.touch();this.draw();}));
   this.previewEl=el.createDiv({cls:'research-import-preview'});this.previewEl.createEl('h3',{text:'Proposed filenames'});this.previewText=this.previewEl.createEl('p',{attr:{role:'status','aria-live':'polite'}});this.pathDetails=this.previewEl.createEl('details');this.pathDetails.createEl('summary',{text:'File paths'});this.pathText=this.pathDetails.createEl('p');
+  this.saveFeedback=el.createEl('p',{cls:'research-meta',attr:{role:'status','aria-live':'polite'}});
+  this.saveFeedback.hidden=true;
   const footer=this.contentEl.createDiv({cls:'research-import-footer'});this.saveButton=new ButtonComponent(footer).setButtonText(this.reference?'Confirm update':'Confirm and save').setCta().onClick(()=>this.service.plugin.run(()=>this.save()));new ButtonComponent(footer).setButtonText('Cancel').onClick(()=>this.close());this.draw();
   if(this.reference){this.expectedRaw=await this.app.vault.read(this.reference);const source=this.service.plugin.fields(this.reference).bibliography_evidence?.source;if(/^https:\/\//.test(source||'')){this.sourcePage=source;this.sourcePageControl.setValue(source);}}if(this.existingFile){const f=this.existingFile;try{await this.loadBytes(await this.app.vault.readBinary(f),f.name,f);}catch(e){this.status.setText('Could not inspect PDF: '+e.message+'. No paper note was created.');}}
  }
- touch(){this.revision++;this.namesConfirmed=false;this.plan=null;this.previewText?.setText('Updating filename preview…');this.drawButtons();clearTimeout(this.previewTimer);const revision=this.revision;this.previewTimer=setTimeout(()=>this.service.plugin.run(async()=>{try{const meta=this.meta();const plan=await this.service.preview(meta,{bytes:this.bytes,existingPath:this.reference?null:this.existingFile?.path,separate:this.separate,reference:this.reference});if(this.closed||revision!==this.revision)return;this.plan=plan;this.previewEl.dataset.pdf=plan.pdf;this.previewEl.dataset.reference=plan.reference;this.previewText.setText((plan.update?'Updated PDF and paper note:':plan.duplicate?'Exact duplicate — existing metadata and name kept.':'PDF and paper note:')+'\n'+plan.pdf.split('/').pop());this.pathText.setText(plan.pdf+'\n'+plan.reference);this.drawButtons();}catch(e){if(revision===this.revision){this.previewText.setText(e.message);this.drawButtons();}}}),120);}
+ touch(){this.revision++;this.namesConfirmed=false;this.plan=null;this.previewText?.setText('Updating filename preview…');this.drawButtons();clearTimeout(this.previewTimer);const revision=this.revision;this.previewTimer=setTimeout(()=>this.service.plugin.run(async()=>{try{const meta=this.meta();const plan=await this.service.preview(meta,{bytes:this.bytes,existingPath:this.reference?null:this.existingFile?.path,separate:this.separate,reference:this.reference});if(this.closed||revision!==this.revision)return;this.plan=plan;this.previewEl.dataset.pdf=plan.pdf;this.previewEl.dataset.reference=plan.reference;this.previewText.setText((plan.update?'Updated PDF in '+parentFolder(plan.pdf):plan.duplicate?'Exact duplicate · already in '+parentFolder(plan.pdf):'PDF in '+parentFolder(plan.pdf))+'\n'+plan.pdf.split('/').pop());this.pathText.setText(plan.pdf+'\n'+plan.reference);this.drawButtons();}catch(e){if(revision===this.revision){this.previewText.setText(e.message);this.pathText.setText('');delete this.previewEl.dataset.pdf;delete this.previewEl.dataset.reference;this.drawButtons();}}}),120);}
+ destination(){
+  if(this.reference||this.recordKind==='unclassified')return undefined;
+  const root=this.service.paperRoot(this.recordKind),incoming=this.existingFile&&parentFolder(this.existingFile.path);
+  return this.destinations[this.recordKind]||(incoming&&this.service.isPaperFolder(incoming,this.recordKind)?incoming:root);
+ }
+ drawDestination(){
+  const control=this.destinationControl;
+  if(!control)return;
+  const hidden=this.recordKind==='unclassified';
+  this.destinationRow.settingEl.style.display=hidden?'none':'';
+  if(hidden)return;
+  const folders=this.service.paperFolders(this.recordKind),key=JSON.stringify(folders);
+  if(control.folderKey!==key){
+   control.selectEl.replaceChildren();
+   for(const folder of folders)control.addOption(folder,folder);
+   control.folderKey=key;
+  }
+  control.setValue(this.destination());
+ }
  reset(){this.fields=Review.evidence({},'Not found');this.metadata={};this.extraEdited=new Set();this.enrichmentMessage='';this.sourcePage='';this.sourcePageControl?.setValue('');this.registry=null;this.lookupStale=false;this.sourceMatched=false;this.pdfUrl='';this.pdfControl?.setValue('');this.identifier='';this.identifierControl?.setValue('');this.yearKind='unknown';this.yearKindEdited=false;this.yearKindControl?.setValue('unknown');this.bytes=null;this.expectedHash=null;}
- async loadFile(file){const generation=++this.generation,pending=this.registry&&!this.bytes?{registry:this.registry,fields:this.fields,identifier:this.identifier,yearKind:this.yearKind,yearKindEdited:this.yearKindEdited}:null;this.reset();if(pending){this.registry=pending.registry;this.fields=pending.fields;for(const f of Object.values(this.fields))f.confirmed=false;this.identifier=pending.identifier;this.identifierControl.setValue(this.identifier);this.yearKind=pending.yearKind;this.yearKindEdited=pending.yearKindEdited;this.yearKindControl.setValue(this.yearKind);}this.existingFile=null;this.busy=true;this.draw();try{const bytes=await file.arrayBuffer();if(generation!==this.generation||this.closed)return;await this.loadBytes(bytes,file.name,null,generation);}catch(e){if(generation===this.generation)this.status.setText(e.message);}finally{if(generation===this.generation){this.busy=false;this.draw();}}}
- async loadBytes(bytes,name,existingFile,generation=++this.generation){this.busy=true;this.status.setText('Inspecting PDF locally…');this.drawButtons();try{const inspected=await this.service.inspect(bytes,name);if(generation!==this.generation||this.closed)return;this.bytes=bytes;this.localName=name;this.existingFile=existingFile;this.expectedHash=existingFile?inspected.fileHash:null;this.localEvidence=inspected;if(this.recordKind==='unclassified'&&inspected.existingReference){this.recordKind=this.service.plugin.fields(this.app.vault.getAbstractFileByPath(inspected.existingReference)).record_kind||'reading';this.typeControl?.setValue(this.recordKind);}const extraBefore=this.metadata;this.metadata={...inspected,...(this.registry||{})};for(const key of this.extraEdited||[])this.metadata[key]=extraBefore[key];if(inspected.yearKind&&!this.yearKindEdited){this.yearKind=inspected.yearKind;this.yearKindControl.setValue(this.yearKind);}const incoming=inspected.reviewFields||Review.evidence(inspected,'Local PDF');for(const key of Review.keys){if(this.fields[key].edited||this.fields[key].confirmed){Review.merge(this.fields,inspected,'Local PDF',{overwrite:false});break;}}for(const key of Review.keys)if(!this.fields[key].edited&&!this.fields[key].confirmed)this.fields[key]=incoming[key];if(inspected.yearChoiceConfirmed&&!this.fields.year.value)this.fields.year.confirmed=true;if(inspected.identifier){this.identifier=inspected.identifier;this.identifierControl.setValue(inspected.identifier);}this.status.setText('PDF loaded. Review the summary below.');if(this.registry)Review.merge(this.fields,this.registry,this.registry.metadataSource||'Identifier record');this.touch();this.draw();if(this.recordKind==='reading'&&!this.registry&&(!inspected.existingReference||this.reference))await this.enrich(generation);if(this.recordKind==='unclassified')this.status.setText('PDF inspected locally. Choose a document type before saving or looking up citation details.');}finally{if(generation===this.generation){this.busy=false;this.draw();}}}
+ async loadFile(file){
+  const replacing=this.localFileChosen||!!this.bytes||!!this.existingFile;
+  this.localFileChosen=true;
+  if(replacing){
+   this.recordKind='unclassified';
+   this.typeControl?.setValue(this.recordKind);
+  }
+  const generation=++this.generation,pending=this.registry&&!this.bytes?{registry:this.registry,fields:this.fields,identifier:this.identifier,yearKind:this.yearKind,yearKindEdited:this.yearKindEdited}:null;this.reset();if(pending){this.registry=pending.registry;this.fields=pending.fields;for(const f of Object.values(this.fields))f.confirmed=false;this.identifier=pending.identifier;this.identifierControl.setValue(this.identifier);this.yearKind=pending.yearKind;this.yearKindEdited=pending.yearKindEdited;this.yearKindControl.setValue(this.yearKind);}this.existingFile=null;this.busy=true;this.draw();try{const bytes=await file.arrayBuffer();if(generation!==this.generation||this.closed)return;await this.loadBytes(bytes,file.name,null,generation);}catch(e){if(generation===this.generation)this.status.setText(e.message);}finally{if(generation===this.generation){this.busy=false;this.draw();}}}
+ async loadBytes(bytes,name,existingFile,generation=++this.generation){this.busy=true;this.status.setText('Inspecting PDF locally…');this.drawButtons();try{const inspected=await this.service.inspect(bytes,name);if(generation!==this.generation||this.closed)return;this.bytes=bytes;this.localName=name;this.existingFile=existingFile;this.expectedHash=existingFile?inspected.fileHash:null;this.localEvidence=inspected;if(this.recordKind==='unclassified'&&inspected.existingReference){this.recordKind=this.service.plugin.fields(this.app.vault.getAbstractFileByPath(inspected.existingReference)).record_kind||'reading';this.typeControl?.setValue(this.recordKind);}const extraBefore=this.metadata;this.metadata={...inspected,...(this.registry||{})};for(const key of this.extraEdited||[])this.metadata[key]=extraBefore[key];if(inspected.yearKind&&!this.yearKindEdited){this.yearKind=inspected.yearKind;this.yearKindControl.setValue(this.yearKind);}const incoming=inspected.reviewFields||Review.evidence(inspected,'Local PDF');for(const key of Review.keys){if(this.fields[key].edited||this.fields[key].confirmed){Review.merge(this.fields,inspected,'Local PDF',{overwrite:false});break;}}for(const key of Review.keys)if(!this.fields[key].edited&&!this.fields[key].confirmed)this.fields[key]=incoming[key];if(this.reference&&this.fields.title.status==='verified'){
+    const saved=this.fields.title,formatted=NamingRules.normalCase(saved.value);
+    if(formatted!==saved.value&&!saved.alternatives.some(option=>option.value===formatted)){
+     saved.alternatives.unshift({value:formatted,source:'Suggested capitalization'});
+    }
+   }if(inspected.yearChoiceConfirmed&&!this.fields.year.value)this.fields.year.confirmed=true;if(inspected.identifier){this.identifier=inspected.identifier;this.identifierControl.setValue(inspected.identifier);}this.status.setText('PDF loaded. Review the summary below.');if(this.registry)Review.merge(this.fields,this.registry,this.registry.metadataSource||'Identifier record');this.touch();this.draw();if(this.recordKind==='unclassified')this.status.setText('PDF inspected locally. Choose a document type before saving or looking up citation details.');}finally{if(generation===this.generation){this.busy=false;this.draw();}}}
  applyBibliography(meta){
   const previousYear=this.fields.year.value;const extra={...this.metadata};for(const [key,value]of Object.entries(meta))if(value!==undefined&&value!==''&&!this.extraEdited?.has(key))extra[key]=value;this.metadata=extra;
   Review.merge(this.fields,meta,meta.metadataSource||'Bibliographic source',{overwrite:false});
@@ -75,6 +169,7 @@ class ImportModal extends Modal {
   this.lookupStale=false;this.enrichmentMessage='Citation details found — review before confirming.';this.touch();this.draw();
  }
  async enrich(generation=this.generation){
+  if(this.busy)return;
   if(this.recordKind!=='reading'||!this.bytes){if(this.recordKind==='unclassified')this.status.setText('Choose Reading source to look up public citation details, or My own draft to keep processing local.');return;}const ownBusy=!this.busy;if(ownBusy)this.busy=true;this.status.setText('Finding citation details…');this.drawButtons();
   try{const local={...this.localEvidence,title:this.fields.title.value,author:authors(this.fields.authors.value),recordKind:this.recordKind};const result=await this.service.enrich(local);if(this.closed||generation!==this.generation||this.recordKind==='draft')return;if(result.meta&&!Bibliography.sameWork({title:this.fields.title.value,author:authors(this.fields.authors.value)},result.meta)){this.status.setText('Your edits differ from the discovered record. Local details are preserved; use an exact source to review it.');return;}if(result.meta)this.applyBibliography(result.meta);else this.enrichmentMessage=result.message;this.status.setText(result.meta?'PDF loaded. Citation details found; review before confirming.':result.message);}
   catch(e){if(!this.closed&&generation===this.generation)this.status.setText('Lookup unavailable. Your local details are preserved. '+e.message);}
@@ -84,31 +179,172 @@ class ImportModal extends Modal {
   if(this.busy||this.recordKind!=='reading'||!this.bytes)return;const generation=this.generation,url=this.sourcePage;this.busy=true;this.drawButtons();this.status.setText('Checking the source page and linked PDF…');
   try{const meta=await this.service.sourcePage(url,{...this.localEvidence,title:this.fields.title.value,author:authors(this.fields.authors.value),recordKind:this.recordKind});if(this.closed||generation!==this.generation||this.recordKind==='draft'||this.sourcePage!==url)return;this.applyBibliography(meta);this.status.setText('Source page links to this PDF. Review the posting date and citation details.');}catch(e){if(!this.closed&&generation===this.generation)this.status.setText(e.message);}finally{if(!this.closed&&generation===this.generation){this.busy=false;this.draw();}}
  }
- async lookup(){if(this.busy)return;if(this.recordKind==='unclassified'){this.recordKind='reading';this.typeControl?.setValue('reading');}if(this.recordKind==='draft'){this.status.setText('Identifier lookup is disabled for local-only drafts.');return;}const generation=++this.generation,id=this.identifier;this.busy=true;this.draw();this.status.setText('Looking up the identifier…');try{const meta=await this.service.lookup(id);if(generation!==this.generation||this.closed||id!==this.identifier)return;this.registry=meta;this.lookupStale=false;this.sourceMatched=false;const previousExtras=this.metadata;this.metadata={...this.metadata,...meta};for(const key of this.extraEdited||[])this.metadata[key]=previousExtras[key];Review.merge(this.fields,meta,meta.metadataSource||'Identifier record');this.pdfUrl=meta.pdfUrl||this.pdfUrl||'';this.pdfControl.setValue(this.pdfUrl);if(!this.yearKindEdited){this.yearKind=meta.arxivId?'preprint':meta.year?'publication':'unknown';this.yearKindControl.setValue(this.yearKind);}this.status.setText('Record found. Confirm that it belongs to this PDF/version; field conflicts require your review.');this.touch();this.draw();if(!this.bytes&&this.pdfUrl){const response=await this.service.get(this.pdfUrl);if(generation!==this.generation||this.closed||id!==this.identifier)return;await this.loadBytes(response.arrayBuffer,(meta.title||'Public paper')+'.pdf',null,generation);}}catch(e){if(generation===this.generation)this.status.setText(e.message+' Your existing fields are preserved.');}finally{if(generation===this.generation){this.busy=false;this.draw();}}}
- async download(){if(this.busy||this.recordKind==='draft')return;if(this.recordKind==='unclassified'){this.recordKind='reading';this.typeControl?.setValue('reading');}const url=this.pdfUrl,generation=++this.generation;this.busy=true;this.draw();try{const r=await this.service.get(url);if(generation!==this.generation||this.closed||url!==this.pdfUrl)return;await this.loadBytes(r.arrayBuffer,'Downloaded paper.pdf',null,generation);}catch(e){if(generation===this.generation)this.status.setText(e.message);}finally{if(generation===this.generation){this.busy=false;this.draw();}}}
- meta(){const a=this.fields.authors.value,structured=this.metadata.author,parsed=authors(a),same=structured&&!this.fields.authors.edited&&Bibliography.names(structured).map(Bibliography.norm).join('|')===Bibliography.names(parsed).map(Bibliography.norm).join('|'),author=structured&&(authorText(structured)===a||same)?structured:parsed;const review=Review.receipt(this.fields,{fileHash:this.localEvidence?.fileHash,identifier:this.registry?.identifier||null,sourceMatchConfirmed:!!this.sourceMatched});review.fields.authors.value=Review.displayAuthors(author);return {...this.metadata,title:this.fields.title.value,author,year:this.fields.year.value,edition:this.fields.edition.value,pdfUrl:this.pdfUrl,recordKind:this.recordKind,yearKind:this.yearKind||'unknown',importReview:review};}
- drawButtons(){if(!this.saveButton)return;const basis=!this.fields.year.value||/^\d{4}$/.test(this.fields.year.value)&&this.yearKind&&this.yearKind!=='unknown';this.ready=!this.busy&&['reading','draft'].includes(this.recordKind)&&(!this.lookupStale||this.recordKind==='draft')&&!!this.bytes&&!!this.fields.title.value.trim()&&!!this.fields.edition.value.trim()&&!!basis&&(!this.registry||this.sourceMatched)&&!!this.plan;this.saveButton.setDisabled(!this.ready);this.lookupButton?.setDisabled(!!this.busy||this.recordKind==='draft');this.sourcePageButton?.setDisabled(!!this.busy||this.recordKind!=='reading'||!this.bytes);this.downloadButton?.setDisabled(!!this.busy||this.recordKind==='draft'||!this.pdfUrl);}
+ async lookup(){if(this.busy)return;if(this.recordKind!=='reading')return;const generation=++this.generation,id=this.identifier;this.busy=true;this.draw();this.status.setText('Looking up the identifier…');try{const meta=await this.service.lookup(id);if(generation!==this.generation||this.closed||id!==this.identifier)return;this.registry=meta;this.lookupStale=false;this.sourceMatched=false;const previousExtras=this.metadata;this.metadata={...this.metadata,...meta};for(const key of this.extraEdited||[])this.metadata[key]=previousExtras[key];Review.merge(this.fields,meta,meta.metadataSource||'Identifier record');this.pdfUrl=meta.pdfUrl||this.pdfUrl||'';this.pdfControl.setValue(this.pdfUrl);if(!this.yearKindEdited){this.yearKind=meta.arxivId?'preprint':meta.year?'publication':'unknown';this.yearKindControl.setValue(this.yearKind);}this.status.setText('Record found. Confirm that it belongs to this PDF/version; field conflicts require your review.');this.touch();this.draw();if(!this.bytes&&this.pdfUrl){const response=await this.service.get(this.pdfUrl);if(generation!==this.generation||this.closed||id!==this.identifier)return;await this.loadBytes(response.arrayBuffer,(meta.title||'Public paper')+'.pdf',null,generation);}}catch(e){if(generation===this.generation)this.status.setText(e.message+' Your existing fields are preserved.');}finally{if(generation===this.generation){this.busy=false;this.draw();}}}
+ async download(){if(this.busy||this.recordKind!=='reading')return;const url=this.pdfUrl,generation=++this.generation;this.busy=true;this.draw();try{const r=await this.service.get(url);if(generation!==this.generation||this.closed||url!==this.pdfUrl)return;await this.loadBytes(r.arrayBuffer,'Downloaded paper.pdf',null,generation);}catch(e){if(generation===this.generation)this.status.setText(e.message);}finally{if(generation===this.generation){this.busy=false;this.draw();}}}
+ meta(){const author=reviewedAuthors(this.fields.authors.value,this.metadata.author);const review=Review.receipt(this.fields,{fileHash:this.localEvidence?.fileHash,identifier:this.registry?.identifier||null,sourceMatchConfirmed:!!this.sourceMatched});review.fields.authors.value=Review.displayAuthors(author);return {...this.metadata,title:this.fields.title.value,author,year:this.fields.year.value,edition:this.fields.edition.value,pdfUrl:this.pdfUrl,recordKind:this.recordKind,paperFolder:this.destination(),yearKind:this.yearKind||'unknown',importReview:review};}
+ drawButtons(){
+  if(!this.saveButton)return;
+  const year=this.fields.year.value;
+  let missing='';
+  if(!this.bytes)missing='Choose a PDF to inspect.';
+  else if(!['reading','draft'].includes(this.recordKind))missing='Choose a document type.';
+  else if(this.lookupStale&&this.recordKind!=='draft')missing='Look up the changed identifier or clear it.';
+  else if(this.registry&&!this.sourceMatched)missing='Confirm that the identifier matches the PDF and version.';
+  else if(!this.fields.title.value.trim())missing='Enter a title in Edit details and sources.';
+  else if(!this.fields.edition.value.trim())missing='Enter a version or edition in Edit details and sources.';
+  else if(year&&!/^\d{4}$/.test(year))missing='Enter a four-digit year or leave it blank.';
+  else if(year&&(!this.yearKind||this.yearKind==='unknown'))missing='Choose a year basis in Edit details and sources.';
+  this.ready=!this.busy&&!missing&&!!this.plan;
+  this.saveButton.setDisabled(!this.ready);
+  if(this.saveFeedback){
+   this.saveFeedback.hidden=this.busy||!missing;
+   this.saveFeedback.setText(this.busy?'':missing);
+  }
+  this.destinationControl?.setDisabled(!!this.busy);
+  this.lookupButton?.setDisabled(!!this.busy||this.recordKind!=='reading');
+  this.enrichButton?.setDisabled(!!this.busy||this.recordKind!=='reading'||!this.bytes);
+  this.sourcePageButton?.setDisabled(!!this.busy||this.recordKind!=='reading'||!this.bytes);
+  this.downloadButton?.setDisabled(!!this.busy||this.recordKind!=='reading'||!this.pdfUrl);
+ }
  drawSummary(){if(!this.summaryEl)return;this.summaryEl.empty();if(!this.bytes)return;this.summaryEl.createEl('h3',{text:this.fields.title.value||'Title unknown'});this.summaryEl.createEl('p',{text:this.fields.authors.value.split('\n').join(' · ')||'Authors unknown',cls:'research-import-authors'});this.summaryEl.createEl('p',{text:[(this.fields.year.value||'Year unknown')+(this.metadata.bibliographyEvidence?.matchedBy==='exact-pdf-sha256'?' (source page date)':''),this.fields.edition.value||'Version unknown'].join(' · '),cls:'research-meta'});const conflicts=Review.keys.filter(k=>this.fields[k].conflict||this.fields[k].status==='conflicting');if(this.metadata.journal||this.metadata.url){const p=this.summaryEl.createEl('p',{cls:'research-meta'});p.setText([this.metadata.journal,this.metadata.volume,this.metadata.issue?'issue '+this.metadata.issue:'',this.metadata.pages?'pp. '+this.metadata.pages:''].filter(Boolean).join(' · '));if(this.metadata.url){const a=p.createEl('a',{text:'Citation source',attr:{href:this.metadata.url}});a.style.marginLeft='6px';}}this.summaryEl.createEl('p',{text:(this.enrichmentMessage?this.enrichmentMessage+' ':'')+(conflicts.length?'Sources differ — review '+conflicts.join(', ')+' in Details.':Review.keys.every(k=>this.fields[k].status==='verified')?'Matches your saved paper.':'Suggested details — check before saving.'),cls:'research-meta'});}
 
- draw(){for(const [key,c]of Object.entries(this.citationControls||{}))if(c.getValue()!==String(this.metadata[key]||''))c.setValue(String(this.metadata[key]||''));Review.formatSuggestions(this.fields);this.drawSummary();for(const key of Review.keys){const f=this.fields[key],c=this.controls[key];if(!c)continue;if(c.input.value!==f.value)c.input.value=f.value;c.source.setText((f.confirmed?'Confirmed by you':f.conflict||f.status==='conflicting'?'Conflicting sources':f.status==='verified'?'Verified saved file':f.value?'Suggested':'Missing')+' · '+(f.edited?'Your edit':f.source));c.list.empty();for(const a of f.alternatives){const row=c.list.createEl('p');row.createSpan({text:a.source+': '+a.value+' '});this.service.plugin.button(row,'Use this value',()=>{Object.assign(f,{value:a.value,source:a.source,edited:false,confirmed:false,caseChosen:true,conflict:false,status:'suggested'});this.touch();this.draw();});}c.alternatives.style.display=f.alternatives.length?'':'none';}this.matchEl.empty();if(this.registry){const agreement=Review.matchingTitle(this.localEvidence?.title,this.registry.title);this.matchEl.createEl('p',{text:'Attached PDF title: '+(this.localEvidence?.title||'Unknown')+'. Identifier record: '+this.registry.title+' · '+(this.registry.edition||'Unspecified edition')+'. PDF title comparison: '+agreement+'.'});new Setting(this.matchEl).setName('This record matches the PDF and version I read').addToggle(c=>c.setValue(!!this.sourceMatched).onChange(v=>{this.sourceMatched=v;this.namesConfirmed=false;this.drawButtons();}));}this.drawButtons();}
- async save(){if(this.busy)return;this.drawButtons();if(!this.ready)throw Error('Review the paper details and filename before saving.');for(const f of Object.values(this.fields))f.confirmed=true;this.namesConfirmed=true;this.busy=true;this.drawButtons();try{const plan=await this.service.preview(this.meta(),{bytes:this.bytes,existingPath:this.reference?null:this.existingFile?.path,separate:this.separate,reference:this.reference});if(plan.pdf!==this.plan.pdf||plan.reference!==this.plan.reference)throw Error('The library changed. Review the refreshed filename preview before saving.');const result=this.reference?await this.service.updateBibliography({reference:this.reference,expectedRaw:this.expectedRaw,meta:{...this.meta(),expectedPreview:plan},expectedHash:this.localEvidence.fileHash}):await this.service.save({meta:{...this.meta(),expectedPreview:plan},bytes:this.bytes,projects:[...this.selected],separate:this.separate,existingPath:this.existingFile?.path,expectedHash:this.expectedHash,allowIncompleteMetadata:!this.fields.authors.value});this.close();await this.service.plugin.open(result.reference.path);new Notice(this.reference?'Bibliography and names updated. Your citation key and writing were preserved.':result.duplicate?'Opened the existing paper. Its metadata and filenames were preserved.':'Paper saved with the confirmed metadata and filenames.');}catch(e){this.status.setText(e.message);this.touch();}finally{this.busy=false;this.drawButtons();}}
+ draw(){this.drawDestination();for(const [key,c]of Object.entries(this.citationControls||{}))if(c.getValue()!==String(this.metadata[key]||''))c.setValue(String(this.metadata[key]||''));Review.formatSuggestions(this.fields);this.drawSummary();for(const key of Review.keys){const f=this.fields[key],c=this.controls[key];if(!c)continue;if(c.input.value!==f.value)c.input.value=f.value;c.source.setText((f.confirmed?'Confirmed by you':f.conflict||f.status==='conflicting'?'Conflicting sources':f.status==='verified'?'Verified saved file':f.value?'Suggested':'Missing')+' · '+(f.edited?'Your edit':f.source));c.list.empty();for(const a of f.alternatives){const row=c.list.createEl('p');row.createSpan({text:a.source+': '+a.value+' '});this.service.plugin.button(row,'Use this value',()=>{Object.assign(f,{value:a.value,source:a.source,edited:false,confirmed:false,caseChosen:true,conflict:false,status:'suggested'});this.touch();this.draw();});}c.alternatives.style.display=f.alternatives.length?'':'none';}this.matchEl.empty();if(this.registry){const agreement=Review.matchingTitle(this.localEvidence?.title,this.registry.title);this.matchEl.createEl('p',{text:'Attached PDF title: '+(this.localEvidence?.title||'Unknown')+'. Identifier record: '+this.registry.title+' · '+(this.registry.edition||'Unspecified edition')+'. PDF title comparison: '+agreement+'.'});new Setting(this.matchEl).setName('This record matches the PDF and version I read').addToggle(c=>c.setValue(!!this.sourceMatched).onChange(v=>{this.sourceMatched=v;this.namesConfirmed=false;this.drawButtons();}));}this.drawButtons();}
+ async save(){
+  if(this.busy)return;
+  this.drawButtons();
+  if(!this.ready)throw Error('Review the paper details and filename before saving.');
+  for(const field of Object.values(this.fields))field.confirmed=true;
+  this.namesConfirmed=true;
+  const reviewed=this.plan,revision=this.revision,meta=this.meta(),bytes=this.bytes;
+  const existingPath=this.existingFile?.path,expectedHash=this.expectedHash,projects=[...this.selected],separate=this.separate;
+  this.busy=true;
+  this.drawButtons();
+  try{
+   const plan=await this.service.preview(meta,{bytes,existingPath:this.reference?null:existingPath,separate,reference:this.reference});
+   if(this.closed)return;
+   if(revision!==this.revision||plan.pdf!==reviewed.pdf||plan.reference!==reviewed.reference)throw Error('The import details changed. Check the filename preview again.');
+   meta.expectedPreview=plan;
+   const result=this.reference
+    ?await this.service.updateBibliography({reference:this.reference,expectedRaw:this.expectedRaw,meta,expectedHash:this.localEvidence.fileHash})
+    :await this.service.save({meta,bytes,projects,separate,existingPath,expectedHash,allowIncompleteMetadata:!meta.author.length});
+   this.close();
+   await this.service.plugin.open(result.reference.path);
+   new Notice(this.reference?'Bibliography and names updated. Your citation key and writing were preserved.':result.duplicate?'Opened the existing paper. Its metadata and filenames were preserved.':'Paper saved with the confirmed metadata and filenames.');
+  }catch(error){
+   this.status.setText(error.message);
+   this.touch();
+  }finally{
+   this.busy=false;
+   this.drawButtons();
+  }
+ }
  onClose(){this.closed=true;this.generation++;clearTimeout(this.previewTimer);}
+}
+
+class MovePaperFolderModal extends Modal {
+ constructor(service,file){
+  super(service.app);
+  this.service=service;
+  this.file=file;
+ }
+ onOpen(){
+  this.modalEl.addClass('research-dialog');
+  this.titleEl.setText('Move paper to folder');
+  const meta=this.service.plugin.fields(this.file);
+  this.contentEl.createEl('p',{text:meta.title||this.file.basename});
+  const kind=this.service.folderKind(meta);
+  let destination='',moving=false,confirm;
+  const feedback=this.contentEl.createEl('p',{cls:'research-meta',attr:{role:'status'}});
+  const setting=new Setting(this.contentEl).setName('Destination folder');
+  setting.addDropdown(control=>{
+   control.selectEl.setAttribute('aria-label','Destination folder');
+   control.addOption('','Choose a folder…');
+   for(const path of this.service.paperFolders(kind))control.addOption(path,path);
+   control.onChange(path=>{destination=path;confirm.setDisabled(moving||!path);feedback.setText('');});
+  });
+  new Setting(this.contentEl).addButton(button=>{
+   confirm=button.setButtonText('Move PDF and paper note').setCta().setDisabled(true).onClick(async()=>{
+    if(!destination||moving)return;
+    moving=true;
+    confirm.setDisabled(true);
+    try{
+     const moved=await this.service.moveToFolder(this.file,destination);
+     this.close();
+     new Notice(moved?'Paper moved to '+destination+'.':'This paper is already in that folder.');
+    }catch(error){
+     feedback.setText(error.message);
+    }finally{
+     moving=false;
+     confirm.setDisabled(!destination);
+    }
+   });
+  }).addButton(button=>button.setButtonText('Cancel').onClick(()=>this.close()));
+ }
 }
 
 module.exports=class PaperImport {
  constructor(plugin){this.plugin=plugin;this.app=plugin.app;this.notified=new Set();this.timers=new Map();}
- open(file){new ImportModal(this,file).open();}
+ open(file,options){new ImportModal(this,file,undefined,options).open();}
  edit(reference){const m=this.plugin.fields(reference),pdf=this.app.vault.getAbstractFileByPath(m.source_pdf);if(!pdf)throw Error('The saved PDF is missing.');new ImportModal(this,pdf,reference).open();}
+ moveModal(reference){new MovePaperFolderModal(this,reference).open();}
+ folderKind(meta){return meta.record_kind==='draft'||meta.local_processing_only?'draft':'reading';}
+ async moveToFolder(reference,folder){
+  if(this.saving)throw Error('Another paper is being saved.');
+  this.saving=true;
+  try{
+   const plan=await this.plugin.naming.planPaperMove(reference,folder);
+   if(!plan.moves.length)return false;
+   await this.plugin.naming.apply(plan);
+   return true;
+  }finally{
+   this.saving=false;
+  }
+ }
  compactNote(raw){return PaperLayout.compact(raw);}
  extractBibtex(raw){return PaperLayout.bibtex(raw);}
  bibtexForRecord(m){return bibtex(Bibliography.fromRecord(m),m.citekey||m.id);}
+ paperRoot(kind){return kind==='draft'?'Drafts/PDFs':'Papers';}
+ isPaperFolder(folder,kind){
+  const root=this.paperRoot(kind);
+  return typeof folder==='string'&&folder.startsWith(root+'/')
+   &&folder.slice(root.length+1).split('/').every(part=>part&&!part.startsWith('.')&&!part.includes('\\'))
+   &&Array.isArray(this.app.vault.getAbstractFileByPath(folder)?.children);
+ }
+ paperFolders(kind){
+  const root=this.paperRoot(kind);
+  return [root,...this.app.vault.getAllLoadedFiles().map(file=>file.path)
+   .filter(folder=>this.isPaperFolder(folder,kind)).sort((a,b)=>a.localeCompare(b))];
+ }
+ importFolders(meta){
+  const draft=meta.recordKind==='draft',root=this.paperRoot(meta.recordKind),referenceRoot=draft?'References/Drafts':'References';
+  const legacy=meta.collection?String(meta.collection):'';
+  if(meta.paperFolder!==undefined){
+   const folder=meta.paperFolder;
+   if(folder!==root&&!this.isPaperFolder(folder,meta.recordKind))throw Error('The selected PDF folder is unavailable. Choose a folder again.');
+   const subfolder=folder===root?'':folder.slice(root.length+1);
+   return {paperFolder:folder,referenceFolder:subfolder?referenceRoot+'/'+subfolder:referenceRoot,collection:draft?'':subfolder};
+  }
+  // Inventory imports already supply a collection and may create its folder.
+  const subfolder=!draft&&legacy&&legacy!=='Main papers'?safe(legacy,100):'';
+  return {paperFolder:subfolder?root+'/'+subfolder:root,referenceFolder:subfolder?referenceRoot+'/'+subfolder:referenceRoot,collection:legacy};
+ }
+ importPaths(meta,existingPath){
+  const folders=this.importFolders(meta),{paperFolder,referenceFolder}=folders,base=storageName(meta);
+  let n=1,pdf,reference;
+  do{
+   const stem=NamingRules.withNumber(base,n++);
+   pdf=paperFolder+'/'+stem+'.pdf';
+   reference=referenceFolder+'/'+stem+'.md';
+  }while((pdf!==existingPath&&this.app.vault.getAbstractFileByPath(pdf))||this.app.vault.getAbstractFileByPath(reference));
+  return {...folders,pdf,reference};
+ }
  onload(){
   this.plugin.addCommand({id:'review-new-pdfs',name:'Review PDFs added to the vault',callback:()=>this.plugin.run(()=>this.openInbox())});
   for(const event of ['create','modify'])this.plugin.registerEvent(this.app.vault.on(event,file=>{if(this.eligible(file)){clearTimeout(this.timers.get(file.path));this.timers.set(file.path,setTimeout(()=>{this.timers.delete(file.path);this.plugin.run(()=>this.notify(file));},1200));}}));
   this.plugin.register(()=>{for(const timer of this.timers.values())clearTimeout(timer);});
   this.app.workspace.onLayoutReady(()=>{this.ready=(async()=>{await this.plugin.projectReady;await this.ensureTemplate();const pending=await this.pending();if(pending.length)this.notice(pending.length+' PDFs need metadata confirmation.');})();this.ready.catch(error=>this.plugin.run(()=>{throw error;}));});
  }
- eligible(file){return file?.extension?.toLowerCase()==='pdf'&&!/^(Sources|Assets|Exports|Templates|\.trash)\//.test(file.path);}
+ eligible(file){return file?.extension?.toLowerCase()==='pdf'&&!/^(Sources|Assets|Exports|Templates|_Naming staging|\.trash)\//.test(file.path);}
  async pending(){const registered=new Set();for(const f of this.plugin.references()){const raw=await this.app.vault.read(f),m=parseYaml(raw.match(/^---\r?\n([\s\S]*?)\r?\n---/)?.[1] || '') || {};if(m.source_pdf)registered.add(m.source_pdf);}const files=this.app.vault.getFiles().filter(f=>this.eligible(f)&&!registered.has(f.path)).sort((a,b)=>a.path.localeCompare(b.path)),ignored=this.plugin.pdfAnnotations.data.paperInboxIgnored || {},pending=[];for(const f of files)if(!ignored[f.path]||ignored[f.path]!==await sha(await this.app.vault.readBinary(f)))pending.push(f);return pending;}
  async ignoreDuplicate(file,hash){if(!file)return;(this.plugin.pdfAnnotations.data.paperInboxIgnored ||= {})[file.path]=hash;await this.plugin.pdfAnnotations.deletions.save();}
  notice(text){const content=document.createDocumentFragment();content.append(text+' ');const button=document.createElement('button');button.textContent='Review metadata';button.addEventListener('click',()=>this.plugin.run(()=>this.openInbox()));content.append(button);new Notice(content,9000);}
@@ -122,8 +358,27 @@ module.exports=class PaperImport {
   try{
    if(!doc.numPages)throw new Error('The PDF has no pages.');const metadata=await doc.getMetadata(),page=await doc.getPage(1),content=await page.getTextContent(),text=content.items.map(i=>i.str).join(' '),info=metadata.info || {},visible=titlePage(content.items),xmp=metadata.metadata;
    const arxiv=text.match(/arXiv\s*:\s*((?:\d{4}\.\d{4,5}|[a-z-]+(?:\.[A-Z]{2})?\/\d{7})(?:v\d+)?)/i),doi=text.match(/\b10\.\d{4,9}\/[^\s<>]+/);
-   const title=clean(info.Title||xmp?.get('dc:title')),xmpAuthors=xmp?.get('dc:creator');const result={title:title&&!/^(untitled|microsoft word|\S+\.tex$)/i.test(title)?title:visible.title||String(name).replace(/\.pdf$/i,''),author:info.Author?authors(String(info.Author).replace(/\s*;\s*/g,'\n')):Array.isArray(xmpAuthors)&&xmpAuthors.length?authors(xmpAuthors.join('\n')):visible.author||[],year:'',documentYear:visible.year||'',metadataSource:'local-pdf',identifier:arxiv?.[1] || doi?.[0],edition:'Local copy',pageCount:doc.numPages};
-   result.reviewFields=Review.evidence(result,'PDF title-page suggestion');if(title&&!/^(untitled|microsoft word|\S+\.tex$)/i.test(title))result.reviewFields.title.source='Embedded PDF/XMP';else if(!visible.title)result.reviewFields.title.source='Filename fallback';if(info.Author||xmpAuthors?.length)result.reviewFields.authors.source='Embedded PDF/XMP';if(result.edition==='Local copy')result.reviewFields.edition.source='Default label — choose the edition you read';Review.merge(result.reviewFields,{title:visible.title,author:visible.author},'PDF title page',{overwrite:false});
+   const embedded=clean(info.Title||xmp?.get('dc:title')),xmpAuthors=xmp?.get('dc:creator');
+   const embeddedTitle=/^(?:untitled|microsoft word|\S+\.tex$)/i.test(embedded)?'':embedded;
+   const fromFile=filenameEvidence(name),pdfTitle=embeddedTitle||visible.title||'';
+   const title=preferredTitle(pdfTitle,fromFile.title)||String(name).replace(/\.pdf$/i,'');
+   const useFilenameDetails=!pdfTitle||Review.matchingTitle(pdfTitle,fromFile.title)==='agree';
+   const pdfAuthors=info.Author?authors(String(info.Author).replace(/\s*;\s*/g,'\n')):Array.isArray(xmpAuthors)&&xmpAuthors.length?authors(xmpAuthors.join('\n')):visible.author||[];
+   const result={title,author:pdfAuthors.length?pdfAuthors:useFilenameDetails?fromFile.author||[]:[],
+    year:useFilenameDetails?fromFile.year||'':'',documentYear:visible.year||'',
+    metadataSource:'local-pdf',identifier:arxiv?.[1]||doi?.[0],
+    edition:useFilenameDetails&&fromFile.edition||'Local copy',pageCount:doc.numPages};
+   result.reviewFields=Review.evidence(result,'PDF title-page suggestion');
+   const fields=result.reviewFields;
+   fields.title.source=title===fromFile.title||!pdfTitle?'Local filename':embeddedTitle?'Embedded PDF/XMP':'PDF title page';
+   if(info.Author||xmpAuthors?.length)fields.authors.source='Embedded PDF/XMP';
+   else if(!pdfAuthors.length&&result.author.length)fields.authors.source='Local filename';
+   if(result.year)fields.year.source='Local filename · confirm what this year refers to';
+   fields.edition.source=useFilenameDetails&&fromFile.edition?'Local filename':'Default label — choose the edition you read';
+   Review.merge(fields,{title:visible.title,author:visible.author},'PDF title page',{overwrite:false});
+   for(const [value,source] of [[fromFile.title,'Local filename'],[embeddedTitle,'Embedded PDF/XMP']]){
+    if(value&&value!==fields.title.value&&!fields.title.alternatives.some(a=>a.value===value))fields.title.alternatives.push({value,source});
+   }
    result.fileHash=await sha(bytes);const exact=this.plugin.references().filter(f=>{const m=this.plugin.fields(f),d=this.plugin.pdfAnnotations.data;return m.source_sha256===result.fileHash||d.pdfStates?.[m.source_pdf]?.currentHash===result.fileHash||d.pdfRevisions?.[m.source_pdf]?.currentHash===result.fileHash;});if(exact.length===1){const f=exact[0],m=this.plugin.fields(f);result.existingReference=f.path;Object.assign(result,Bibliography.fromRecord(m));result.yearChoiceConfirmed=!!m.year_choice_confirmed;if(!m.bibliography_version){const prior=PaperLayout.bibtex(await this.app.vault.read(f));if(prior){const savedBib=Bibliography.cached(prior);result.bibtexExtras=savedBib.extras;result.bibtexType=savedBib.type;}}const saved={title:m.title,author:m.author,year:m.year||m.issued?.['date-parts']?.[0]?.[0]||'',edition:m.pdf_version,yearKind:m.year_kind||'unknown'};if(m.metadata_status==='checked'||m.import_review?.confirmed){Object.assign(result,saved);Review.merge(result.reviewFields,saved,'Confirmed library record: '+f.path,{verified:true});for(const key of Review.keys)if(!Review.evidence(saved,'')[key].value)result.reviewFields[key]={value:'',source:'Confirmed unknown in saved record',status:'verified',alternatives:[],confirmed:false};}}
    return result;
   }finally{await doc.destroy();}
@@ -180,6 +435,9 @@ module.exports=class PaperImport {
    if(meta.year)next.issued=String(old.issued?.['date-parts']?.[0]?.[0])===String(meta.year)?old.issued:{'date-parts':[[Number(meta.year)]]};else delete next.issued;
    // Source IDs, citation aliases, memberships and personal Markdown are retained verbatim.
    let body=original.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/,'');const generated=bibtex(meta,old.citekey||old.id);
+   if(old.title&&old.title!==meta.title){
+    body=body.replace(/^((?:\r?\n)*)# ([^\r\n]+)/,(heading,space,title)=>title.trim()===old.title?space+'# '+meta.title:heading);
+   }
    body=PaperLayout.upsertBibtex(body,generated);
    await this.app.vault.modify(reference,fm(next)+body.replace(/^\n/,''));changed=true;for(let i=0;i<80;i++){const cached=this.plugin.fields(reference);if(Object.entries(next).every(([k,v])=>JSON.stringify(cached[k])===JSON.stringify(v)))break;await new Promise(r=>setTimeout(r,50));}
    const plan=await this.plugin.naming.plan(),related=new Set(plan.records.filter(r=>r.path===reference.path||r.m.source_pdf===old.source_pdf).map(r=>r.path));
@@ -226,8 +484,8 @@ module.exports=class PaperImport {
   if(reference)return this.previewUpdate(reference,meta);
   const refs=this.plugin.references(),hash=bytes?await sha(bytes):null,fields=f=>this.plugin.fields(f);const prior=hash?refs.find(f=>{const m=fields(f),d=this.plugin.pdfAnnotations.data;return m.source_sha256===hash||d.pdfStates?.[m.source_pdf]?.currentHash===hash||d.pdfRevisions?.[m.source_pdf]?.currentHash===hash;}):null;
   if(prior)return {pdf:fields(prior).source_pdf,reference:prior.path,duplicate:true,message:'Exact duplicate: reuse this saved paper and retain its metadata, citation key and filenames. Import edits do not overwrite the existing record.'};
-  const collection=meta.collection?String(meta.collection):'',draft=meta.recordKind==='draft',paperFolder=draft?'Drafts/PDFs':collection&&collection!=='Main papers'?'Papers/'+safe(collection,100):'Papers',referenceFolder=draft?'References/Drafts':collection&&collection!=='Main papers'?'References/'+safe(collection,100):'References',base=storageName(meta);let stem=base,n=2;while((this.app.vault.getAbstractFileByPath(paperFolder+'/'+stem+'.pdf')?.path!==existingPath&&this.app.vault.getAbstractFileByPath(paperFolder+'/'+stem+'.pdf'))||this.app.vault.getAbstractFileByPath(referenceFolder+'/'+stem+'.md'))stem=NamingRules.withNumber(base,n++);
-  return {pdf:paperFolder+'/'+stem+'.pdf',reference:referenceFolder+'/'+stem+'.md',duplicate:false,message:'Authors - Year - Title - Version. The PDF and paper note share a name. Unknown author/year are explicitly shown as Unattributed/Undated.'};
+  const {pdf,reference:note}=this.importPaths(meta,existingPath);
+  return {pdf,reference:note,duplicate:false,message:'Authors - Year - Title - Version. The PDF and paper note share a name. Unknown author/year are explicitly shown as Unattributed/Undated.'};
  }
  async save(input){
   if(this.saving)throw new Error('A paper is already being saved.');this.saving=true;
@@ -252,17 +510,20 @@ module.exports=class PaperImport {
   if(!bytes){if(!meta.pdfUrl)throw new Error('Choose the downloaded PDF for this paper, or enter its public PDF link.');bytes=(await this.get(meta.pdfUrl)).arrayBuffer;}
   const preview=await this.inspect(bytes,meta.title+'.pdf');
   if(meta.arxivId&&preview.identifier){let detected;try{detected=identifier(preview.identifier);}catch{}if(detected?.type==='arxiv'&&/v\d+$/.test(detected.id)&&detected.id.toLowerCase()!==meta.arxivId.toLowerCase())throw new Error('The PDF identifies itself as '+detected.id+', but the metadata is for '+meta.arxivId+'. Use the matching PDF and version.');}
-  const hash=await sha(bytes);if(existingFile&&hash!==expectedHash)throw new Error('The PDF preview is out of date. Reopen Review new PDFs.');const match=existing.find(f=>{const m=fields(f),revision=this.plugin.pdfAnnotations.data.pdfRevisions[m.source_pdf];return m.source_sha256===hash||revision?.currentHash===hash;});
+  const hash=await sha(bytes);if(existingFile&&hash!==expectedHash)throw new Error('The PDF preview is out of date. Reopen Review new PDFs.');const match=existing.find(f=>{const m=fields(f),data=this.plugin.pdfAnnotations.data;return m.source_sha256===hash||data.pdfRevisions?.[m.source_pdf]?.currentHash===hash||data.pdfStates?.[m.source_pdf]?.currentHash===hash;});
   if(match){if(meta.expectedPreview&&meta.expectedPreview.reference!==match.path)throw Error('Duplicate identity changed; refresh the filename preview.');await this.plugin.projects.assign(match,[...new Set([...this.plugin.projects.ids(fields(match)),...projects])]);await this.ignoreDuplicate(existingFile,hash);return {reference:match,duplicate:true};}
   if(!meta.title||!meta.edition||!meta.author?.length&&!allowIncompleteMetadata)throw new Error('Enter a title, at least one author, and a version label.');
   const same=existing.find(f=>{const m=fields(f);return meta.arxivId&&(m.arxiv_id===meta.arxivId||m.URL==='https://arxiv.org/abs/'+meta.arxivId)||meta.doi&&String(m.DOI || '').toLowerCase()===meta.doi.toLowerCase()&&m.pdf_version===meta.edition;});
   if(same&&!separate)throw new Error('This version is already in your library, but this PDF has different bytes. Open the existing paper, or enable “Keep a separate copy” to preserve both.');
-  const family=meta.author?.[0]?.family || meta.author?.[0]?.literal || 'Unattributed',base=storageName(meta);
+  const family=meta.author?.[0]?.family || meta.author?.[0]?.literal || 'Unattributed';
   let key=(safe(family).replace(/[^A-Za-z0-9]/g,'') || 'Paper')+(meta.year || 'Undated')+(meta.title.match(/[A-Za-z]{3,}/)?.[0] || 'Paper')+(meta.arxivId?.match(/v\d+$/)?.[0] || '');let candidate=key,n=2;while(existing.some(f=>(fields(f).citekey || fields(f).id)===candidate))candidate=key+n++;key=candidate;
-  const collection=meta.collection?String(meta.collection):'',paperFolder=meta.recordKind==='draft'?'Drafts/PDFs':collection&&collection!=='Main papers'?'Papers/'+safe(collection,100):'Papers',referenceFolder=meta.recordKind==='draft'?'References/Drafts':collection&&collection!=='Main papers'?'References/'+safe(collection,100):'References';
+  const {collection,paperFolder,referenceFolder,pdf:pdfPath,reference:referencePath}=this.importPaths(meta,existingPath);
+  if(meta.expectedPreview&&(meta.expectedPreview.pdf!==pdfPath||meta.expectedPreview.reference!==referencePath))throw Error('Filename preview is stale. Review it again.');
   for(const folder of [paperFolder,referenceFolder]){let current='';for(const part of folder.split('/')){current=current?current+'/'+part:part;if(!this.app.vault.getAbstractFileByPath(current))await this.app.vault.createFolder(current);}}
-  let stem=base,namingSuffix=2;while((this.app.vault.getAbstractFileByPath(paperFolder+'/'+stem+'.pdf')?.path!==existingPath&&this.app.vault.getAbstractFileByPath(paperFolder+'/'+stem+'.pdf'))||this.app.vault.getAbstractFileByPath(referenceFolder+'/'+stem+'.md'))stem=NamingRules.withNumber(base,namingSuffix++);
-  const pdfPath=paperFolder+'/'+stem+'.pdf',referencePath=referenceFolder+'/'+stem+'.md';if(meta.expectedPreview&&(meta.expectedPreview.pdf!==pdfPath||meta.expectedPreview.reference!==referencePath))throw Error('Filename preview is stale. Review it again.');const body=await this.paperBody(meta,key);let created,moved=false,reference;
+  const body=await this.paperBody(meta,key);
+  const current=this.importPaths(meta,existingPath);
+  if(current.pdf!==pdfPath||current.reference!==referencePath)throw Error('The destination changed while saving. Review the filename preview again.');
+  let created,moved=false,reference;
   try{
    if(existingFile){created=existingFile;if(pdfPath!==existingPath){await this.app.fileManager.renameFile(existingFile,pdfPath);moved=true;}}else created=await this.app.vault.createBinary(pdfPath,bytes);
    const date=meta.year?{'date-parts':[[Number(meta.year)]]}:undefined,fields={type:meta.recordKind==='draft'?'research-draft':meta.journal?'article-journal':'article',record_kind:meta.recordKind || 'reading',id:key,citekey:key,title:meta.title,author:meta.author || [],projects,project:projects[0] || null,reading_status:'unread',source_pdf:pdfPath,source_sha256:hash,attachment:['[['+pdfPath+']]'],pdf_version:meta.edition,page_count:preview.pageCount,metadata_status:meta.importReview?.confirmed?'checked':'needs-review',...(meta.importReview?{import_review:meta.importReview,metadata_unknown_fields:Review.keys.filter(k=>!meta.importReview.fields?.[k]?.value),year_kind:meta.yearKind||'unknown'}:{}),metadata_source:meta.metadataSource || 'manual',imported_at:new Date().toISOString()};Object.assign(fields,Bibliography.fields(meta));if(collection)fields.collection=collection;if(meta.originalRelativePath)fields.original_relative_path=meta.originalRelativePath;if(meta.recordKind==='draft')fields.local_processing_only=true;if(date)fields.issued=date;if(meta.url)fields.URL=meta.url;if(meta.doi)fields.DOI=meta.doi;if(meta.arxivId)fields.arxiv_id=meta.arxivId;if(meta.journal)fields['container-title']=meta.journal;

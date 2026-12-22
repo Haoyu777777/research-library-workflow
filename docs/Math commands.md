@@ -1,7 +1,12 @@
 # Math commands
 
-Standard Markdown math uses Obsidian’s built-in MathJax. For example, write `$\lambda_2<1$` or `$$\lVert Av\rVert \leq \lambda\lVert v\rVert.$$`.
+Write definitions for PDF export in the block below. Use one command per line. Standard math such as `$\lambda_2<1$` works directly in Obsidian. To use your own commands in the editor, see [[Help/Design and navigation#Define a new math command|MathJax setup]].
 
-This alpha does not install a global custom-macro extension or copy another user’s preamble. If you need custom commands, configure a compatible math extension yourself. For portability use standard LaTeX commands in shared notes.
+```latex
+\newcommand{\ZZ}{\mathbb{Z}}
+\newcommand{\QQ}{\mathbb{Q}}
+\newcommand{\RR}{\mathbb{R}}
+\newcommand{\CC}{\mathbb{C}}
+```
 
 [[Help/Start here|Help]]

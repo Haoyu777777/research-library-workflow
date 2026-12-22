@@ -4,13 +4,13 @@ Build a bibliography for the sources you actually cite. A citation list is separ
 
 ## Copy one source
 
-On a paper note, use **More → Copy BibTeX** to copy its saved entry, or **Copy citation** for its LaTeX citation command. On a result, **More → Copy citation** uses the source paper's citation key.
+Open **More → Cite** on a paper or saved result. **Copy BibTeX** copies the source paper’s entry. **Copy LaTeX citation…** opens a dialog with an optional theorem number or printed page. Leave it empty and press Return for `\cite{key}`, or enter a label like **Theorem 2.3** to copy `\cite[Theorem 2.3]{key}`. Use the identifier printed in the paper.
 
-If the entry has too little information or the wrong author, correct the paper through **More → Update bibliography** before copying again. Review the paper/version match and additional citation fields; see [[Help/Library setup#Correct metadata or incomplete BibTeX|metadata correction]]. Unknown fields remain absent rather than invented.
+If the entry has too little information or the wrong author, correct the paper through **More → Organize → Edit paper details** before copying again. Review the paper/version match and additional citation fields; see [[Help/Library setup#Correct metadata or incomplete BibTeX|metadata correction]]. Unknown fields remain absent rather than invented.
 
 ## Make a selected bibliography
 
-1. Choose **Home → More → Export citations**. You can start from **More → Add to citation list** on a paper/result too.
+1. Choose **Home → More → Export citations**. You can start from **More → Cite → Add to citation list** on a paper/result too.
 2. Select an existing **Citation list**, or start a new one, and give it a useful **List name** for the manuscript.
 3. Use the **Papers**, **Saved results**, and **Selected** tabs, search, and project filter to choose the items you cite.
 4. Choose **Save list** to keep the selection, or **Export .bib** to save and export it.

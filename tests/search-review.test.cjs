@@ -1,0 +1,70 @@
+const {test}=require('node:test');
+const assert=require('node:assert/strict');
+const {createHash}=require('node:crypto');
+const {readFileSync}=require('node:fs');
+const {createRequire}=require('node:module');
+const {runInNewContext}=require('node:vm');
+const SourceLinks=require('../src/source-links');
+
+const filename=require.resolve('../src/search-review');
+const localRequire=createRequire(filename);
+const loaded={exports:{}};
+runInNewContext(readFileSync(filename,'utf8'),{
+ module:loaded,
+ require:id=>id==='obsidian'?{Modal:class{}}:localRequire(id),
+},{filename});
+const SearchReview=loaded.exports;
+const {makeEntry,enrich}=SearchReview;
+const entry=(path,m,body='')=>makeEntry({path,basename:path.split('/').at(-1).replace(/\.md$/,'')},body,m);
+
+test('Search inherits only the metadata of the recorded PDF edition',()=>{
+ const sourcePdf='Papers/Article.pdf';
+ const replacement=entry('References/Article.md',{source_pdf:sourcePdf,source_sha256:'new',author:'Replacement Author'});
+ const original=entry('References/Original.md',{source_pdf:sourcePdf,source_sha256:'old',author:'Original Author'});
+ const annotation=entry('Annotations/p0001 - Question.md',{
+  type:'research-annotation',reference:replacement.path,source_pdf:sourcePdf,source_sha256:'old',
+ });
+ const result=entry('Results/Claim.md',{
+  type:'research-result',reference:replacement.path,source_pdf:sourcePdf,source_sha256:'old',
+ });
+ const service=new SearchReview({app:{},projects:{ids:()=>[]}});
+ for(const record of [replacement,original,annotation,result])service.records.set(record.path,record);
+
+ assert.equal(service.entry(annotation.path).authors,'Original Author');
+ assert.equal(service.entry(result.path).parent,original);
+ assert.equal(service.search({q:'replacement',match:'author',target:'notes'}).length,0);
+ service.records.delete(original.path);
+ assert.equal(service.entry(annotation.path).parent,null);
+ assert.equal(service.entry(result.path).parent,null);
+});
+
+test('Reference lookup handles legacy links and refuses ambiguous edition matches',()=>{
+ const paper={path:'References/Original.md',m:{source_pdf:'Papers/original.pdf',source_sha256:'original'}};
+ const duplicate={...paper,path:'References/Duplicate.md'};
+ const legacy={path:'References/Legacy.md',m:{}};
+ const source={source_pdf:paper.m.source_pdf,source_sha256:paper.m.source_sha256};
+ assert.equal(SourceLinks.reference({reference:legacy.path},[legacy]),legacy);
+ assert.equal(SourceLinks.reference({...source,reference:legacy.path},[legacy]),null);
+ assert.equal(SourceLinks.reference({...source,reference:paper.path},[duplicate,paper]),paper);
+ assert.equal(SourceLinks.reference(source,[paper,duplicate]),null);
+ assert.equal(SourceLinks.reference({},[paper,legacy]),null);
+});
+
+test('Every question section contributes to review in heading order',()=>{
+ const first='Why does $C_i$ depend on $i$?';
+ const resolved={type:'research-annotation',question_status:'resolved',resolved_question_hash:createHash('sha256').update(first).digest('hex')};
+ const review=body=>enrich(entry('Annotations/Question.md',resolved,body),null,[]);
+ const ordinary=`## Questions to check\n\n\`\`\`research-library\nquestion-status\n\`\`\`\n\n${first}\n`;
+ const examples='## Notes\n\n````md\n```md\n## Questions to check\nExample only.\n```\n````\n\n~~~md\n## Open questions\nAnother example.\n~~~\n';
+ const nested='## My notes\n\n### Open questions\n\nCan we weaken the hypotheses?\n';
+ const later='## Open questions\n\nHow does the bound change?\n';
+ for(const eol of ['\n','\r\n']){
+  const normalizeEol=body=>body.replace(/\n/g,eol);
+  const sole=review(normalizeEol(ordinary+examples));
+  assert.equal(sole.questionText,first);
+  assert.equal(sole.resolved,true);
+  const combined=review(normalizeEol(nested+ordinary+examples+later));
+  assert.equal(combined.questionText,`Can we weaken the hypotheses?\n\n${first}\n\nHow does the bound change?`);
+  assert.equal(combined.resolved,false);
+ }
+});

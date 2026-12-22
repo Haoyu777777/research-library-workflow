@@ -1,10 +1,14 @@
-# Manual transcription
+# Transcribe a passage
 
-Cloud AI is unavailable in this alpha. No AI account or paid credits are needed.
+1. In a comment with a captured image, choose **More → Save result… → Transcribe to LaTeX**.
+2. Type or paste Markdown and LaTeX, or choose **Generate locally** for a public reading source with a verified paper note.
+3. Check the title and mathematical type. Use **Preview math** and compare the statement, assumptions and symbols against the image.
+4. Save the draft. Check the transcription and decide whether to accept the result separately. Neither action verifies the proof.
 
-1. Open a source annotation and choose Transcribe passage to LaTeX.
-2. Type or paste the statement using Markdown and LaTeX.
-3. Choose Preview math, then Save transcription draft.
-4. Compare the draft with the source before marking its transcription checked or accepting it. A transcription check does not verify the mathematics.
+## Optional local AI
 
-[[Help/Start here|Help]]
+Run Ollama on this Mac with cloud features disabled and a vision model installed. In **Home → More → AI transcription settings**, choose **Find local models**, then select a vision model. Use **Use manual transcription** to switch off this integration.
+
+Only the cropped passage and extracted text are sent to the local service when you request generation. Private drafts require manual transcription. Local generation can be inaccurate. Check every draft against the original PDF.
+
+[[Help/AI connection and release checks|Offline use and privacy]] · [[Help/Start here|Help]]

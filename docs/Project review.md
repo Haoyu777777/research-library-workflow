@@ -8,7 +8,7 @@ Use a review sheet for a small, deliberate set of definitions, results, notes an
 2. Choose **Choose items**. Search by note, paper or author.
 3. Check the items you want and choose **Save selection**.
 
-You can also use **More → Add to review sheet** on an annotation, result or research note. Choose a project if asked. Items need to belong to that project; result drafts need acceptance before entering its main key items. General pins remain independent.
+You can also use **More → Review → Add to review sheet** on an annotation, result or research note. Choose a project if asked. Items need to belong to that project; result drafts need acceptance before entering its main key items. General pins remain independent.
 
 ## Read the sheet
 

@@ -1,0 +1,25 @@
+const test=require('node:test'),assert=require('node:assert/strict');
+const {canonical,index,find,record}=require('../src/math-search');
+const make=(title,text)=>index({title,values:[[8,title],[4,text]]});
+test('group notation and distinct index',()=>{
+ const rows=[make('Example','SL n ( Z )'),make('Other','SL₂(ℤ)')];
+ for(const q of ['\\SL_n(\\ZZ)','SLₙ(ℤ)','\\mathrm{SL}_{n}(\\mathbb{Z})'])assert.deepEqual(find(rows,q).map(h=>h.title),['Example']);
+});
+test('common symbols and exponents',()=>{
+ assert.equal(canonical('\\lambda_{2} \\leq x^2'),canonical('λ₂ ≤ x²'));
+ assert.notEqual(canonical('x²'),canonical('x₂'));
+});
+test('phrases, multiple terms and relevance',()=>{
+ const rows=[make('Graph','spectral graph gap'),make('spectral gap','estimate'),make('Example','A spectral gap')];
+ assert.equal(find(rows,'spectral gap')[0].title,'spectral gap');
+ assert.equal(find(rows,'"spectral gap"').length,2);
+ assert.equal(find(rows,'gap estimate').length,1);
+ for(const q of ['','  ','$$','""'])assert.equal(find(rows,q).length,0);
+});
+test('definitions, drafts, comments and dismissed records',()=>{
+ const e={type:'result',m:{selection:'suggested'},title:'A',statement:'weak bound'};
+ assert.equal(record(e).group,'Results');assert.match(record(e).source,/Draft/);
+ assert.equal(record({...e,dismissed:true}),null);
+ assert.equal(record({...e,kind:'definition'}).group,'Definitions');
+ assert.equal(find([record({...e,type:'annotation',originalComment:'Try product theorem'})],'product')[0].group,'Comments');
+});

@@ -6,4 +6,10 @@ Keep general paper thoughts under Notes. Each passage has its own annotation wit
 
 Write Markdown and standard LaTeX using Obsidian’s editor. Built-in commands work without another plugin. See [[Help/Math commands|Math commands]] before using custom macros.
 
+## Define a new math command
+
+For LaTeX exports, add one definition per line in [[Help/Math commands]]. For example, `\newcommand{\ZZ}{\mathbb{Z}}` makes `$\ZZ$` available in the compiled document. The exporter includes the definitions used by the selected text.
+
+For the same shortcut in Obsidian, configure your MathJax preamble with a compatible extension such as Extended MathJax. Standard `$\mathbb{Z}$` works without an extension.
+
 [[Help/Start here|Help]]

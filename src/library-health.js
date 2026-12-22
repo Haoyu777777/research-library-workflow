@@ -1,0 +1,139 @@
+// Pure inspection of a single local snapshot. No writes or recovery calls.
+const Recovery=require('./recovery-journal');
+function inspect({files,records,states={},data={},blocked=[],journal,backupFailed,unavailable=[]}){
+  const paths=new Set(files), unknown=new Set(unavailable), groups=new Map(), issues=[], seen=new Set();
+  function add(code,title,detail,targets=[],recovery=false){
+    targets=[...new Set(targets.filter(Boolean))];
+    const key=JSON.stringify([code,detail,targets]);
+    if(!seen.has(key)){seen.add(key);issues.push({code,title,detail,targets,recovery});}
+  }
+  function group(type,key,value){
+    if(!key)return;
+    const id=JSON.stringify([type,key]);
+    if(!groups.has(id))groups.set(id,{type,values:new Set()});
+    groups.get(id).values.add(value);
+  }
+  const refs=records.filter(r=>r.kind==='paper'), notes=records.filter(r=>r.kind==='annotation');
+  const results=records.filter(r=>r.kind==='result');
+  const indexes=records.filter(r=>r.kind==='index');
+  const validPdf=p=>typeof p==='string'&&/\.pdf$/i.test(p)&&paths.has(p);
+  const pdfs=[...new Set(records.map(r=>r.pdf).filter(validPdf))];
+  const sameSource=(a,b)=>a.pdf===b.pdf&&(!a.m.source_sha256||b.m.source_sha256===a.m.source_sha256);
+  const bySource=(items,a)=>items.filter(b=>sameSource(a,b));
+  const marker=m=>m.pdf_annotation_nm||m.annotation_external_id;
+  const stateFor=r=>{
+    if(!validPdf(r.pdf)||unknown.has(r.pdf))return;
+    const state=states[r.pdf];
+    if(!state?.version||!Array.isArray(state.annotations))return;
+    if(r.m.source_sha256&&state.version!==r.m.source_sha256){
+      add('version','PDF version changed','Check the original edition before syncing comments.',[r.pdf]);
+      return;
+    }
+    return state;
+  };
+  for(const path of files){
+    if(/conflicted copy|sync conflict|conflict(ed)? \d{4}[-/]/i.test(path.split('/').pop()))
+      add('conflict','Possible sync conflict','Compare both copies before making changes.',[path]);
+  }
+  if((journal&&!['complete','rolled back'].includes(journal.phase))||files.some(p=>p.startsWith('_Naming staging/')))
+    add('rename','Unfinished file move','Keep the naming journal and staging folder. Review the interrupted move before renaming papers.');
+  if(backupFailed)add('backup','Last backup failed','Check free space and try again after saving changes.');
+  for(const path of unknown)add('unavailable','PDF check incomplete','Make the file available offline, then check again.',[path]);
+  for(const pdf of pdfs)if(!unknown.has(pdf))group('copies',states[pdf]?.currentHash,pdf);
+  for(const r of refs){
+    group('reference',r.pdf||r.m.source_sha256,r.path);
+    group('edition',r.m.source_sha256,r.path);
+  }
+  for(const item of [...indexes,...notes]){
+    if(item.pdf&&item.m.source_sha256)
+      group('folders',[item.pdf,item.m.source_sha256],item.path.slice(0,item.path.lastIndexOf('/')));
+  }
+  for(const r of records){
+    const {path,m,pdf,kind}=r;
+    if(kind==='index')continue;
+    if(!validPdf(pdf)){
+      add('pdf','Source PDF not found',pdf||'The note has no saved PDF path.',[path]);
+    }else if(kind!=='paper'){
+      const matches=bySource(refs,r);
+      if(!matches.length)add('paper','Paper note not found','Check the paper and edition for this note.',[path,pdf]);
+      else if(m.reference&&!matches.some(x=>x.path===m.reference)&&matches.length!==1)
+        add('reference-link','Unclear paper link','Several paper notes match the saved source.',[path]);
+    }
+    if(m.excerpt_image&&!paths.has(m.excerpt_image))add('image','Source image not found',String(m.excerpt_image),[path]);
+    const state=stateFor(r);
+    if(kind!=='paper'&&state&&Number.isInteger(state.pageCount)&&
+      (!Number.isInteger(Number(m.source_page))||Number(m.source_page)<1||Number(m.source_page)>state.pageCount))
+      add('page','Page outside the PDF','Check the page number and source version.',[path,pdf]);
+    if(kind==='annotation'){
+      if(pdf&&m.source_sha256){
+        if(marker(m)||m.annotation_id)group('note',[pdf,m.source_sha256,marker(m)||[m.source_page,m.annotation_id]],path);
+      }
+      if(!state)continue;
+      const name=marker(m),matches=state.annotations.filter(a=>name?a.nm===name:a.id===String(m.annotation_id));
+      const live=matches[0],rect=m.annotation_rect;
+      if(!matches.length)add('mark','Linked PDF mark missing','Check the original passage or review recovery options.',[path,pdf],true);
+      else if(matches.length!==1||live.page!==Number(m.source_page)||(!name&&(live.nm||
+        !Array.isArray(rect)||rect.length!==4||!Array.isArray(live.rect)||live.rect.length!==4||
+        !rect.every((n,i)=>Number.isFinite(n)&&Number.isFinite(live.rect[i])&&Math.abs(live.rect[i]-n)<.1))))
+        add('identity','PDF mark needs review','The saved identity or position is ambiguous. Compare the note with its PDF.',[path,pdf]);
+    }
+    if(kind==='result'){
+      if(m.source_annotation||m.source_annotation_marker){
+        const candidates=bySource(notes,r).filter(n=>Number(n.m.source_page)===Number(m.source_page)&&
+          (m.source_annotation_marker?marker(n.m)===m.source_annotation_marker:
+            m.excerpt_image?n.m.excerpt_image===m.excerpt_image:n.path===m.source_annotation));
+        if(candidates.length!==1)add('source','Result source needs review','Check the original annotation and PDF page.',[path,pdf]);
+      }
+      for(const [key,pool,label] of [['uses_results',results,'result'],['related_questions',notes,'question']]){
+        const links=m[key];if(links==null)continue;
+        if(!Array.isArray(links)||links.some(id=>typeof id!=='string'||!id.trim()||pool.filter(other=>other!==r&&other.m.id===id).length!==1))
+          add(key,'Broken '+label+' connection','Review connections on this result.',[path]);
+      }
+    }
+  }
+  for(const {type,values} of groups.values()){
+    if(values.size<2)continue;
+    const list=[...values].sort();
+    if(type==='folders'){
+      const targets=list.map(f=>[...indexes,...notes].find(n=>n.path.slice(0,n.path.lastIndexOf('/'))===f)?.path);
+      add('folders','Comments split across folders','Check these folders for the same paper version.',targets);
+    }else if(type==='copies')add('copies','Identical PDFs','Compare copies and their linked notes before moving files.',list);
+    else if(type==='note')add('note','Several notes for one mark','Compare the comments before editing the PDF.',list);
+    else add('duplicate','Possible duplicate paper','These records share a PDF path or saved version identifier.',list);
+  }
+  // Unlinked highlights are normal. Require a prior note record for a missing comment.
+  const missing=new Map(), absentPairs=new Map();
+  for(const [path,link] of Object.entries(data.annotationLinks||{}))if(link)missing.set(path,link);
+  for(const item of data.annotationDeletionHistory||[])if(item.status==='missing-note'&&item.link?.note)missing.set(item.link.note,item.link);
+  for(const [path,link] of missing){
+    if(paths.has(path)||data.pendingAnnotationDeletes?.[path])continue;
+    const events=(data.annotationDeletionHistory||[]).filter(r=>r.link?.note===path&&Recovery.identity(r.link)===Recovery.identity(link));
+    const latest=events.at(-1);
+    if(latest?.status==='deleted'||latest?.status==='restored'||latest?.keptDeletedAt)continue;
+    if(events.some(r=>r.status==='deleted'&&r.reason?.startsWith('confirmed-')&&r.at<=latest?.at)
+      &&!events.some(r=>r.status==='restored'))continue;
+    if(notes.some(r=>r.pdf===link.pdf&&r.m.source_sha256===link.version&&
+      (link.nm?marker(r.m)===link.nm:r.m.annotation_id===link.id&&Number(r.m.source_page)===link.page)))continue;
+    const state=states[link.pdf];
+    if(validPdf(link.pdf)&&!unknown.has(link.pdf)&&state?.version===link.version&&
+        Array.isArray(state.annotations)&&!state.annotations.some(a=>link.nm?a.nm===link.nm:a.id===link.id)){
+      if(events.some(r=>Recovery.replacement(r,state)))continue;
+      if(!absentPairs.has(link.pdf))absentPairs.set(link.pdf,[]);
+      absentPairs.get(link.pdf).push(path);
+    }else add('missing-note','Linked comment not found',path,[link.pdf],true);
+  }
+  for(const [pdf,notes] of absentPairs){
+    const n=notes.length;
+    issues.push({code:'absent-pair',title:n===1?'Comment and PDF mark missing':n+' comments and PDF marks missing',
+      detail:'Both are absent from this edition. Review saved copies before deciding whether to restore them.',
+      targets:[pdf],notes,recovery:true});
+  }
+  for(const path of blocked)if(paths.has(path))add('sync','Comment sync paused','Open the note to review the pending PDF update.',[path]);
+  for(const op of Object.values(data.highlightUpdateOperations||{}))if(op)
+    add('highlight','Unfinished highlight update','Review the source before using Finish pending highlight updates.',[op.note,op.pdf]);
+  for(const link of Object.values(data.pendingAnnotationDeletes||{}))if(link)
+    add('delete','Pending annotation deletion','Check the original file and review recovery before retrying.',[link.note,link.pdf],true);
+  return {issues,pdfs,papers:refs.length,comments:notes.length,results:results.length,
+    unchecked:pdfs.filter(p=>unknown.has(p)||!states[p]?.version||!Array.isArray(states[p]?.annotations)).length};
+}
+module.exports={inspect};

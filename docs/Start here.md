@@ -1,57 +1,59 @@
 # Help
 
-Start with a paper, keep your thoughts beside its source, and save the mathematics you want to reuse. Use the task guides below whenever you need a reminder.
-
-> [!info] macOS alpha
-> This is the free, local-first distribution alpha. Cloud AI and existing-library migration are not enabled.
-
-Reading, annotation writing, search and result notes work without an AI sign-in. If opening the library on another Mac, start with [[Help/Library setup#Open a configured vault|Open a configured vault]].
+[[Home|Home]] · [[Help/Search and review|Quick reference]] · [[Help/Troubleshooting|Troubleshooting]]
 
 ## Your first reading session
 
-1. Open [[Home|Library]], find a paper by title or author, and choose **Read PDF**.
-2. Select a passage and choose **Add research comment**, or press **⌘⇧M**.
-3. Write in **My thoughts**. The annotation keeps a source image and **Open original passage** link.
-4. For a definition or theorem you will reuse, choose **More → Save a result** in the annotation.
-5. Return through [[Help/Search and review|search]], a [[Help/Project review|project review sheet]], or your [[Help/Result connections|connections]].
+1. On **Home → Papers**, choose **Add paper**, pick a PDF and confirm its details. Choose **Read PDF** on its card.
+2. Select a passage. Right-click and choose **Highlight** to mark it or **Add comment** to write beside it.
+3. Write under **My thoughts**. Choose **Open original passage** to check the source.
 
-## Find the right guide
+## What would you like to do?
 
-| I want to… | Guide |
-| --- | --- |
-| Add or download papers; organize projects | [[Help/Library setup\|Adding papers]] |
-| Highlight, comment or undo deletion | [[Help/Pilot guide\|Reading and annotations]] |
-| Find a paper, note or result | [[Help/Search and review\|Search]] |
-| Save or adapt a theorem | [[Help/Result reuse\|Results]] |
-| Track open or resolved questions | [[Help/Questions\|Questions]] |
-| Link results and questions | [[Help/Result connections\|Connections]] |
-| Choose project essentials | [[Help/Project review\|Review sheets]] |
-| Export a selected bibliography | [[Help/Citations\|Citations]] |
-| Transcribe a source passage | [[Help/AI transcription\|Transcription]] |
-| Connect AI; manage usage | [[Help/AI connection and release checks\|AI settings]] |
-| Back up or switch Macs | [[Help/Backups and synchronization\|Backups and sync]] |
-| Check file names | [[Help/Research library naming guide\|Naming]] |
-| Write LaTeX; use panes and outline | [[Help/Design and navigation\|Editing and math]] |
-| Fix a missing item or control | [[Help/Troubleshooting\|Troubleshooting]] |
+> [!info]- Add a paper or organize a project
+> In **Papers → Add paper**, choose **Local PDF** or **Find citation details** for an arXiv link or DOI. For private work choose **My own draft — local processing only**. Check authors, year, title, version and folder before **Confirm and save**.
+>
+> Use **New folder** to group files. Use **More → Organize → Assign to projects** on a paper to include it in several projects.
+>
+> [[Help/Library setup|Import and projects]] · [[Help/Research library naming guide|File names]] · [[Help/Search and review#Show support files|Folders]]
 
-## What each item means
+> [!info]- Annotate a passage or change a highlight
+> To write later, open **Comments**, choose the paper, then **Add comment** beside the highlight. To remove just the note, choose **More → Keep highlight only** in the comment.
+>
+> To extend a mark, select a larger passage on the same page including the original. Right-click, choose **Adjust highlight**, then **Extend to selection**.
+>
+> [[Help/Pilot guide|Reading and annotations]] · [[Help/Pilot guide#Delete or undo|Undo deletion]] · [[Help/Search and review#Reading progress|Resume reading]]
 
-| Item | Purpose |
-| --- | --- |
-| Paper note | Your notes about one saved paper/version, with its metadata and PDF. |
-| Annotation | Your thoughts about a specific highlighted passage or PDF page. |
-| Saved result | An editable definition, lemma, theorem, or proof idea with its source. |
-| Project | A group of papers, results, annotations and project writing. A paper can belong to several projects. |
-| Question | Text in a note's question section, with an open/resolved state. |
-| Pin | A personal reminder to revisit an item. |
-| Review-sheet selection | An explicit choice to show an item on one project's curated sheet. |
-| Connection | A link between results, or between a result and an annotation question. |
-| Citation list | The subset of sources cited by a particular piece of writing. |
+> [!info]- Save a theorem or adapt a proof
+> For a useful passage, choose **More → Review → Review settings** and set its mathematical type. For an editable statement, choose **More → Save result… → Write statement**. Choose **Adapt it** to work on changed assumptions separately.
+>
+> [[Help/Result reuse|Save and adapt]] · [[Help/Search and review#Compare results|Compare]] · [[Help/Search and review#Proof dependencies|Dependencies]] · [[Help/Search and review#Proof map|Proof map]] · [[Help/AI transcription|Transcribe a passage]]
 
-These choices are independent. Resolving a question keeps its note. Unpinning, removing a connection, or removing a review-sheet selection also keeps the note. Deleting an annotation is a separate action that can remove its linked PDF mark.
+> [!info]- Write a research note or link to a source
+> Choose **Home → Notebook → New note**. Give your idea a title, category and project, then choose **Create and write**. Right-click in the editor and select **Insert research link**. Choose **PDF** beside a comment to link to the passage itself.
+>
+> [[Help/Search and review#Research notebook|Notebook]] · [[Help/Search and review#Insert a research link|Research links]] · [[Help/Result connections|Connect results and questions]]
 
-## Settings
+> [!info]- Find a formula, comment or related paper
+> Search on **Home** within the selected project. Switch to **All projects** to broaden the search. Try `SL_2(\ZZ)` or a phrase in quotes. Use **More → Related research** on a note to find similar passages.
+>
+> [[Help/Search and review#Mathematical search|Math search]] · [[Help/Search and review#Related research|Related research]] · [[Help/Search and review#Mathematical results library|Results library]]
 
-Open Settings → Research Library Workflow → Open setup to check dependencies or opt into local backups. See [[Help/Math commands|Math commands]] for LaTeX support.
+> [!info]- Review questions, pins or suggestions
+> In a comment or result, choose **More → Add question**. Find it later in **Home → Review → Open questions**. Resolving it keeps your writing. Pin a personal reminder or add a note to a project’s **Review sheet**. **Suggestions** holds drafts and possible matches.
+>
+> [[Help/Questions|Resolve or reopen]] · [[Help/Search and review#Pin or classify an item|Pin or classify]] · [[Help/Project review|Review sheets]]
 
-[[Home|Library]] · [[Search and review|Search]]
+> [!info]- Write LaTeX or export citations
+> Use dollar signs for inline math and double dollar signs for display math. Under **Home → More**, choose **Export citations** for selected BibTeX records or **Export LaTeX** for statements and notes. Preview private material before sharing.
+>
+> [[Help/Design and navigation#Define a new math command|Define a symbol]] · [[Help/Math commands|Edit commands]] · [[Help/Citations|BibTeX]] · [[Help/Search and review#LaTeX export|LaTeX export]]
+
+> [!info]- Switch Macs, back up or fix a problem
+> Keep the vault available offline. Close it on the first Mac and wait for your sync service to finish on both Macs before opening the second. Enable local backups in Settings before choosing **Home → More → Back up library**.
+>
+> [[Help/Library setup#Open a configured vault|Set up a Mac]] · [[Help/Backups and synchronization|Backups and sync]] · [[Help/Troubleshooting#Find a missing annotation|Missing comment]] · [[Help/Search and review#Library housekeeping|Housekeeping]] · [[Help/AI connection and release checks|AI settings]]
+>
+> To enable PDF previews, open **Home → More → PDF setup** on each Mac.
+
+[[Help/Design and navigation|Editing and appearance]] · [[Home|Return home]]

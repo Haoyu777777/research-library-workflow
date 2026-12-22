@@ -5,8 +5,16 @@ This macOS alpha uses a new, empty, dedicated vault. Existing collections are no
 1. Create a new empty vault in Obsidian.
 2. Install and enable PDF++ through Settings → Community plugins. Version 0.40.31 is the tested integration. Enable native PDF editing through PDF++ if you want standard PDF highlights; Research Library enables deletion confirmations when its integration starts.
 3. Install the Research Library Workflow release, enable it, and open its welcome.
-4. Review setup and choose Create my research library. Local backups are optional.
-5. Open Home and choose Add a paper. Review metadata before saving. Use the default Research project or create your own.
+4. Check **Set up this empty vault**, then choose **Create my research library**. Local backups are optional.
+5. Open Home and choose **Add a paper**. After you choose the document type, **Save PDF in** lets you pick an existing folder under **Papers** or **Drafts/PDFs**. Choose projects separately under **More options**.
+
+Local inspection runs offline. Choose **Reading source** to enable online actions. **Find citation details → Find missing details** can send the title and authors to citation services. For private PDFs, choose **My own draft** and enter details manually.
+
+The importer suggests a title from the PDF and its filename and tidies all-caps headings. Review the metadata and **Proposed filenames** before saving. The PDF and paper note share the **Authors - Year - Title - Version** name. Open **File paths** to see both destinations.
+
+On **Home**, choose a **Project**, then select **New folder**. The folder opens in the **Folder** filter. **Add paper** uses that destination for a new import. For a saved paper, open **More → Organize → Move to folder**, choose the destination, and confirm. This moves the PDF and paper note together and updates links from annotations and saved results. Choose **All folders** to see the full project.
+
+Setup creates the core research folders. **Drafts**, **Citation lists** and **Exports** folders appear when you first use those workflows. You can create **Notes** or **Proofs** folders for your own organization. Existing folders and notes are left in place.
 
 Import/download metadata may contact arXiv, Crossref and other source services when requested. Private drafts stay local. Cloud AI is disabled in this alpha.
 
@@ -20,4 +28,4 @@ Open this complete research vault in Obsidian and use Home. Enable Research Libr
 
 ## Correct metadata or incomplete BibTeX
 
-Open a paper note and choose More → Update bibliography. Review the metadata and source/version match, inspect Proposed filenames, then Confirm update. Use Additional citation fields under Edit details and sources for venue, volume, issue or pages. Unknown fields remain unknown until verified.
+Open a paper note and choose More → Organize → Edit paper details. Review the metadata and source/version match, inspect Proposed filenames, then Confirm update. Use Additional citation fields under Edit details and sources for venue, volume, issue or pages. Unknown fields remain unknown until verified.

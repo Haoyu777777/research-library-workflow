@@ -60,5 +60,5 @@ function compact(raw){
  return next;
 }
 function renderTemplate(template,values){return template.replace(/\{\{(\w+)\}\}/g,(match,key,offset)=>{if(!(key in values))throw Error('Unknown paper-template field: '+key);const prefix=template.slice(template.lastIndexOf('\n',offset)+1,offset).match(/^\s*> ?/)?.[0]||'';return prefix?String(values[key]).replace(/\n/g,'\n'+prefix):values[key];});}
-const template='# {{title}}\n\n{{authors}} · {{edition}}\n\n```research-library\npaper\n```\n\n## Notes\n\n## Annotations\n\n'+managed+'\n\n## Reference details\n\n'+reference('```bibtex\n{{bibtex}}\n```')+'\n';
+const template='# {{title}}\n\n```research-library\npaper\n```\n\n## Notes\n\n## Annotations\n\n'+managed+'\n\n## Reference details\n\n'+reference('```bibtex\n{{bibtex}}\n```')+'\n';
 module.exports={upsertBibtex,bibtexBlocks,bibtex,replaceBibtex,referenceBlocks,withoutReference,sections,compact,renderTemplate,template};

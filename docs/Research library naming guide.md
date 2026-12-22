@@ -4,10 +4,10 @@ The naming rule is **Authors - Year - Title - Version**. Confirm metadata during
 
 ## Papers and versions
 
-A PDF and its paper note share a basename, for example:
+A PDF and its paper note share a basename. Here is a fictional example.
 
-- `Papers/Martin Kassabov - 2003 - Kazhdan Constants for SLn(Z) - arXiv v1.pdf`
-- `References/Martin Kassabov - 2003 - Kazhdan Constants for SLn(Z) - arXiv v1.md`
+- `Papers/Avery Example - 2025 - Paths in Colored Graphs - Preprint v1.pdf`
+- `References/Avery Example - 2025 - Paths in Colored Graphs - Preprint v1.md`
 
 Up to three saved authors are listed. Longer lists usually use the first two followed by et al; very long names may shorten further. Missing authors appear as **Unattributed** and missing years as **Undated**. These labels mean the information remains unknown, not that you should substitute a PDF creation date.
 
@@ -26,7 +26,7 @@ Use **Edit title → Rename note** on an annotation to keep its displayed name, 
 
 ## Correct a paper name
 
-Open the paper note → **More → Update bibliography**. Correct title/authors/year/version, inspect **Proposed filenames**, and **Confirm update**. This uses reviewed metadata rather than asking you to rename each PDF, note and folder separately.
+Open the paper note → **More → Organize → Edit paper details**. Correct title/authors/year/version, inspect **Proposed filenames**, and **Confirm update**. This uses reviewed metadata rather than asking you to rename each PDF, note and folder separately.
 
 For a larger cleanup, use **Home → More → Preview naming changes**. Review old/new paths before applying; applying creates a local backup. A stable library should propose no further changes on the next preview. Avoid bulk manual Finder renaming of linked library files.
 
