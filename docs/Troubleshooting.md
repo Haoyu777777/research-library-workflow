@@ -10,7 +10,7 @@ An item removed from a review sheet remains searchable. The removal notice's **O
 
 ## I do not see Resolve question
 
-Use **More → Add question**, and type in **Questions to check** or an existing **Open questions** section. The control is hidden when that section is empty. Move the editing caret outside the managed block, or use **⌘E** to read the note. Confirm that you opened the annotation/result, rather than its source PDF or paper note.
+Use **More → Add question**, and type in **Questions to check** or an existing **Open questions** section. The control is hidden when that section is empty. Move the editing caret outside the managed block, or use **Ctrl+E or ⌘E** to read the note. Confirm that you opened the annotation/result, rather than its source PDF or paper note.
 
 If text is present but the control is still missing, reopen the note and check that the Research Library helper is enabled. Older working-vault builds may not yet contain features being tested locally. See [[Help/Questions|Questions]].
 
@@ -48,11 +48,11 @@ Use reading mode or Live Preview, and move the caret outside the code block. Che
 
 Use standard LaTeX commands. For custom macros, check the settings of your separate math extension. See [[Help/Math commands|Math commands]].
 
-## AI is unavailable, or another Mac looks out of date
+## AI is unavailable, or another computer looks out of date
 
 For local generation, start Ollama and choose an installed vision model. You can always use [[Help/AI transcription|manual transcription]]. Compare a typed statement with the PDF before using it.
 
-When using a sync service, close the first vault and wait for synchronization to finish on both Macs. Library Health checks only the local copy. See [[Help/Backups and synchronization|Backups and synchronization]].
+When using a sync service, close the first vault and wait for synchronization to finish on both computers. Library Health checks only the local copy. See [[Help/Backups and synchronization|Backups and synchronization]].
 
 ## If you still need help
 

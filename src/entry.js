@@ -1,5 +1,6 @@
 const {Modal,Setting,Notice,PluginSettingTab,parseYaml,apiVersion}=require('obsidian');
 const Core=require('./main');
+const Desktop=require('./desktop');
 const {MARKER,availability,pdfCompatible}=require('./setup-policy');
 const guides=require('./guide-assets');
 const Upgrade=require('./upgrade');
@@ -20,12 +21,12 @@ class SetupModal extends Modal {
    return;
   }
   this.titleEl.setText(status.upgrade?'Upgrade Research Library':'Welcome to Research Library');
-  el.createEl('p',{text:'macOS alpha · Obsidian '+(apiVersion||'desktop')+' · PDF++ '+(status.pdfVersion||'not enabled'),cls:'research-meta'});
+  el.createEl('p',{text:(Desktop.windows?'Windows preview':'macOS alpha')+' · Obsidian '+(apiVersion||'desktop')+' · PDF++ '+(status.pdfVersion||'not enabled'),cls:'research-meta'});
   if(status.upgrade&&status.ok){
    const {target,from}=status.upgrade;
    el.createEl('p',{text:(from==='legacy'?'Earlier installation':from)+' → '+target});
    el.createEl('p',{text:'Close this vault on other devices and finish syncing. Keep it open here until the upgrade finishes.'});
-   el.createEl('p',{text:'First we’ll verify a private ZIP of the vault and settings in this Mac’s Application Support folder. Daily backups stay as configured.'});
+   el.createEl('p',{text:'First we’ll verify a private ZIP of the vault and settings in the local upgrade backup folder. Daily backups stay as configured.'});
    const message=el.createEl('p',{cls:'research-meta'});
    let later;
    new Setting(el).addButton(c=>{later=c;c.setButtonText('Later').onClick(()=>this.close());})
@@ -44,10 +45,10 @@ class SetupModal extends Modal {
    return;
   }
   el.createEl('p',{text:status.reason||(status.ready?'This research vault is configured. Use Home to start reading.':'Start with a new empty vault. Setup creates Home, a project, templates and Help.')});
-  if(status.ok)el.createEl('p',{text:'Manual transcription works offline. Local AI and the PDF compiler are optional. Choose My own draft for private work. Reading sources offer online citation lookups. PDF setup can download LaTeX packages on request.'});
+  if(status.ok)el.createEl('p',{text:'Manual transcription works offline. Local AI is optional. Choose My own draft for private work. Reading sources offer online citation lookups. '+(Desktop.windows?'Export LaTeX to compile in your own editor.':'PDF setup can download LaTeX packages on request.')});
  if(status.blockedFiles?.length){const list=el.createEl('ul',{cls:'research-setup-blockers'});for(const name of status.blockedFiles)list.createEl('li',{text:name});if(status.blockedFileCount>status.blockedFiles.length)el.createEl('p',{text:'And '+(status.blockedFileCount-status.blockedFiles.length)+' more files.',cls:'research-meta'});if(status.blockedFiles.includes('Welcome.md'))el.createEl('p',{text:'Obsidian’s default Welcome.md note also counts as an existing file. Move it outside this vault before trying again.'});}
  if(status.ok&&!status.ready){new Setting(el).setName('Set up this empty vault').setDesc('Create research folders and enable PDF++ deletion confirmations. No existing collection will be migrated.').addToggle(c=>c.setValue(this.accepted).onChange(v=>{this.accepted=v;this.startButton?.setDisabled(!v);}));}
- if(status.ok&&(!status.ready||this.plugin.activeCore))new Setting(el).setName('Local backups').setDesc('Optional: write ZIP backups of this vault to Documents/Research Library Backups, outside the vault.').addToggle(c=>c.setValue(status.ready?status.backupsEnabled:this.backups).onChange(async v=>{this.backups=v;if(status.ready)await this.plugin.setBackups(v);}));
+ if(status.ok&&(!status.ready||this.plugin.activeCore))new Setting(el).setName('Local backups').setDesc('Save verified ZIPs outside this vault. Backups may contain private files.').addToggle(c=>c.setValue(status.ready?status.backupsEnabled:this.backups).onChange(async v=>{this.backups=v;if(status.ready)await this.plugin.setBackups(v);}));
  new Setting(el).addButton(c=>c.setButtonText('Close').onClick(()=>this.close())).addButton(c=>c.setButtonText('Check again').onClick(()=>this.draw()));
  if(status.ok&&!status.ready)new Setting(el).addButton(c=>{this.startButton=c;c.setButtonText('Create my research library').setCta().setDisabled(!this.accepted).onClick(async()=>{c.setDisabled(true);try{await this.plugin.initializeCollection(this.backups);this.close();await this.plugin.open('Home.md');}catch(error){new Notice(error.message,8000);c.setDisabled(!this.accepted);}});});
  if(status.ready&&status.ok)new Setting(el).addButton(c=>c.setButtonText('Open library').setCta().onClick(async()=>{await this.plugin.activate();this.close();await this.plugin.open('Home.md');}));
@@ -60,12 +61,12 @@ class Settings extends PluginSettingTab {
   el.createEl('h2',{text:'Research Library'});
   new Setting(el).setName('Research vault setup').setDesc('Check compatibility, open Home and choose whether to enable local backups.')
    .addButton(c=>c.setButtonText('Open setup').onClick(()=>this.plugin.showSetup()));
-  if(process.platform==='darwin')new Setting(el).setName('Upgrade backups')
+  if(['darwin','win32'].includes(process.platform))new Setting(el).setName('Upgrade backups')
    .setDesc('To roll back, restore a ZIP into a separate folder. Install the previous plugin in that copy before opening it.')
-   .addButton(c=>c.setButtonText('Show in Finder').onClick(async()=>{
+   .addButton(c=>c.setButtonText('Show in '+Desktop.fileManager).onClick(async()=>{
     const folder=new Maintenance(this.plugin).upgradeFolder();
     const error=await require('electron').shell.openPath(folder);
-    if(error)new Notice('No accessible upgrade backup folder on this Mac.');
+    if(error)new Notice('No accessible upgrade backup folder on this computer.');
    }));
  }
 }

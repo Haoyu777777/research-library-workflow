@@ -1,7 +1,7 @@
 const Health=require('./library-health');
 const {Notice,Modal,Setting}=require('obsidian');
-const fs=require('fs').promises,path=require('path'),os=require('os'),crypto=require('crypto'),{execFile}=require('child_process');
-const command=(file,args)=>new Promise((resolve,reject)=>execFile(file,args,{timeout:120000,maxBuffer:1024*1024},(error,stdout)=>error?reject(error):resolve(stdout)));
+const fs=require('fs').promises,path=require('path'),os=require('os'),crypto=require('crypto');
+const Desktop=require('./desktop'),Archive=require('./backup-archive');
 async function hashFile(file){
  const hash=crypto.createHash('sha256');
  for await(const chunk of require('fs').createReadStream(file))hash.update(chunk);
@@ -25,7 +25,7 @@ module.exports=class LibraryMaintenance {
   const config=this.app.vault.configDir||'.obsidian';
   return ['.DS_Store',config+'/workspace.json',config+'/workspace-mobile.json'];
  }
- skipBackupPath(rel){return path.basename(rel)==='.DS_Store'||this.excludedFiles().includes(rel);}
+ skipBackupPath(rel){rel=Desktop.relative(rel);return path.basename(rel)==='.DS_Store'||this.excludedFiles().includes(rel);}
  async inventory(root,exact=false){
   const result=Object.create(null);const visit=async(dir,prefix='')=>{for(const item of await fs.readdir(dir,{withFileTypes:true})){
    const rel=prefix?prefix+'/'+item.name:item.name,absolute=path.join(dir,item.name);
@@ -40,12 +40,12 @@ module.exports=class LibraryMaintenance {
   this.backupTask=this.createBackup(quiet).then(result=>{this.recordBackupFailure(false);return result;},error=>{this.recordBackupFailure(true);throw error;}).finally(()=>this.backupTask=null);return this.backupTask;
  }
  upgradeFolder(){
-  return path.join(os.homedir(),'Library','Application Support','Research Library Workflow','Upgrade Backups');
+  return Desktop.backupFolder(os.homedir(),process.env?.LOCALAPPDATA,true);
  }
  async createBackup(quiet,upgradeTo=null){
   const base=this.app.vault.adapter.getBasePath?.() || this.app.vault.adapter.basePath;
   if(!base)throw new Error('A local vault is required for this backup.');
-  const destination=upgradeTo?this.upgradeFolder():path.join(os.homedir(),'Documents','Research Library Backups');
+  const destination=upgradeTo?this.upgradeFolder():Desktop.backupFolder(os.homedir(),process.env?.LOCALAPPDATA,false);
   const overlap='Choose a backup location and vault outside each other.';
   if(contains(base,destination)||contains(destination,base))throw Error(overlap);
   await fs.mkdir(destination,{recursive:true,mode:0o700});
@@ -68,10 +68,10 @@ module.exports=class LibraryMaintenance {
     if(sameFiles(inventory,await this.inventory(base))){stable=true;break;}
    }
    if(!stable)throw new Error('The library changed during backup. Try again after your edits finish saving.');
-   await command('/usr/bin/ditto',['-c','-k','--keepParent',snapshot,partial]);
+   const restore=await Archive.create(snapshot,partial);
    const archiveSha256=await hashFile(partial);
    await fs.rm(snapshot,{recursive:true});
-   await command('/usr/bin/ditto',['-x','-k',partial,temporary]);
+   await restore();
    if(!sameFiles(inventory,await this.inventory(snapshot,true))||await hashFile(partial)!==archiveSha256)
     throw Error('Backup verification failed. The restored files differ from the snapshot.');
    if(upgradeTo&&!sameFiles(inventory,await this.inventory(base)))
@@ -83,8 +83,8 @@ module.exports=class LibraryMaintenance {
    // Publish the archive last. A failed manifest write must never expose a finished ZIP.
    await fs.rename(partial+'.json',metadata);
    try{await fs.rename(partial,zip);}catch(error){await fs.rm(metadata,{force:true});throw error;}
-   if(upgradeTo)return {zip,revision:inventory[this.plugin.manifest.dir+'/data.json']};
-   localStorage.setItem('research-library-backup:'+base,JSON.stringify({at:Date.now(),zip}));if(!quiet)new Notice('Library backup saved in Documents/Research Library Backups.');return {zip,manifest:zip+'.manifest.json',fileCount:Object.keys(inventory).length};
+   if(upgradeTo)return {zip,revision:inventory[Desktop.relative(this.plugin.manifest.dir)+'/data.json']};
+   localStorage.setItem('research-library-backup:'+base,JSON.stringify({at:Date.now(),zip}));if(!quiet)new Notice('Backup saved in '+destination);return {zip,manifest:zip+'.manifest.json',fileCount:Object.keys(inventory).length};
   }finally{
    for(const file of [partial,partial+'.json'])await fs.rm(file,{force:true}).catch(()=>{});
    await fs.rm(temporary,{recursive:true,force:true});
@@ -98,7 +98,7 @@ module.exports=class LibraryMaintenance {
  async status(){
   const base=this.app.vault.adapter.getBasePath?.() || this.app.vault.adapter.basePath,files=this.app.vault.getFiles(),conflicts=files.filter(f=>/conflicted copy|sync conflict|conflict(ed)? \d{4}[-/]/i.test(f.name)).map(f=>f.path);
   const missing=this.plugin.references().filter(f=>!this.plugin.paperInfo(f).file).map(f=>f.path);let backup;try{backup=JSON.parse(localStorage.getItem('research-library-backup:'+base));}catch{}
-  return {vault:base,insideGoogleDrive:/[\\/]GoogleDrive-[^\\/]+[\\/]/.test(base),conflicts,missingPdfs:missing,lastBackup:backup?.zip || null};
+  return {vault:base,insideGoogleDrive:/\/(?:GoogleDrive-[^/]+|Google Drive|My Drive)\//i.test(Desktop.relative(base||'')),conflicts,missingPdfs:missing,lastBackup:backup?.zip || null};
  }
  startHealth(){
   const plugin=this.plugin,{workspace,vault,metadataCache}=this.app;
@@ -238,8 +238,8 @@ module.exports=class LibraryMaintenance {
      backup.hidden=!p.pdfAnnotations.data.distributionSetup?.backupsEnabled;
      if(backup.hidden)details.createEl('p',{text:'Local backups are off. Enable them in Research Library setup.'});
      details.createEl('p',{text:status.vault});
-     details.createEl('p',{text:status.lastBackup?'Last backup on this Mac · '+status.lastBackup:'No local backup recorded on this Mac.'});
-     details.createEl('p',{text:(status.insideGoogleDrive?'Check Google Drive Desktop before switching Macs. ':'')+'This check cannot verify cloud uploads or receipt on another device.'});
+     details.createEl('p',{text:status.lastBackup?'Last backup on this computer · '+status.lastBackup:'No local backup recorded on this computer.'});
+     details.createEl('p',{text:(status.insideGoogleDrive?'Check Google Drive Desktop before switching computers. ':'')+'This check cannot verify cloud uploads or receipt on another device.'});
      recovery.hidden=!scan.issues.some(i=>i.recovery&&!i.notes);
     }catch(error){if(!stale())summary.setText('Check incomplete. Try again after files finish syncing.');}
     finally{

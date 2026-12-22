@@ -1,6 +1,12 @@
 # Changelog
 
-## Unreleased — 0.2.1
+## Unreleased — 0.3.0
+
+- Add a Windows desktop preview with File Explorer actions, keyboard hints, portable filenames and verified ZIP backups using the system tar utility.
+- Keep LaTeX export and source editing available on Windows. Integrated compilation and preview still require the macOS sandbox.
+- Run checks on Windows, macOS and Linux. Linux is a build and test host only.
+
+### Earlier development changes in 0.2.1
 
 - Recognize existing public vaults and verify a separate local backup before recording the installed version. Block incompatible versions and preserve previous settings.
 

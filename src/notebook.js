@@ -1,10 +1,11 @@
+const Desktop=require('./desktop');
 const {Modal}=require('obsidian');
 const {randomUUID}=require('crypto');
 const kinds={idea:'Research idea',conjecture:'Conjecture',attempt:'Proof attempt',counterexample:'Counterexample',problem:'Open problem'};
 const category=m=>Object.hasOwn(kinds,m.notebook_kind)?m.notebook_kind:'idea';
 function draft(title,kind,project){
  title=title.normalize('NFC').trim().replace(/\s+/g,' ');
- const base=title.replace(/[\\/:*?"<>|#\[\]^\x00-\x1f]/g,' ').replace(/\s+/g,' ').trim().replace(/^\.+|[. ]+$/g,'').trim();
+ const base=Desktop.portable(title.replace(/[\\/:*?"<>|#\[\]^\x00-\x1f]/g,' ').replace(/\s+/g,' ').trim().replace(/^\.+|[. ]+$/g,'').trim());
  if(!base||!Object.hasOwn(kinds,kind)||title.includes('```'))throw Error('Enter a short, readable title.');
  if(Buffer.byteLength(base)>210)throw Error('Shorten the title to fit the filename.');
  const fields={type:'research-note',id:randomUUID(),title,notebook_kind:kind,projects:project?[project]:[],local_processing_only:true};
@@ -80,6 +81,7 @@ class NewNote extends Modal{
    try{
     const d=draft(title.value,kind.value,project.value),vault=this.app.vault;
     if(project.value&&!p.projects.all().some(v=>v.id===project.value))throw Error('Reopen the notebook to refresh projects.');
+    if(d.path.length-'Notes/.md'.length>Desktop.room(vault,'Notes','.md'))throw Error('Shorten the title to fit the vault path.');
     if(vault.getFiles().some(f=>f.path.normalize("NFC").toLowerCase()===d.path.toLowerCase())||await vault.adapter.exists(d.path))throw Error('A note already uses this filename. Choose another title.');
     if(!vault.getAbstractFileByPath('Notes'))await vault.createFolder('Notes');
     file=await vault.create(d.path,d.text);

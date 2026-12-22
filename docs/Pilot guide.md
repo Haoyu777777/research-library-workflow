@@ -13,7 +13,7 @@ Use the PDF reader's find command to search text anywhere in that PDF. Library s
 ## Highlight and write a comment
 
 1. Select the passage in the PDF.
-2. Right-click and choose **Add comment**, click the PDF toolbar's comment icon, or press **⌘⇧M**.
+2. Right-click and choose **Add comment**, click the PDF toolbar's comment icon, or press **Ctrl+Shift+M or ⌘⇧M**.
 3. A standard Markdown annotation opens beside the PDF. Write under **My thoughts**; choose **More → Add question** for open questions. Save a result to develop an adaptation.
 
 The note has a source image and link. The highlight/comment is also stored in the vault PDF. With no selected passage, the PDF toolbar's comment icon creates a page note.
@@ -57,7 +57,7 @@ Your **My thoughts**, **Questions to check**, and **Possible changes / proof ide
 
 To remove an annotation and its linked highlight, use **More → Delete comment and highlight** and review the confirmation. Confirming deletion in the PDF++ highlight popup can also remove the linked note. If a file or highlight goes missing during sync, the library keeps its counterpart and saves available recovery information.
 
-To reverse a deletion, click **Undo** in the notice, use the command palette's **Undo annotation deletion**, or press **⌘Z** while the PDF pane is active. This restores the linked pair when its recovery snapshot and original source version are available. Ordinary text-edit Undo works inside the editor. Saved results and separate proof notes are retained.
+To reverse a deletion, click **Undo** in the notice, use the command palette's **Undo annotation deletion**, or press **Ctrl+Z or ⌘Z** while the PDF pane is active. This restores the linked pair when its recovery snapshot and original source version are available. Ordinary text-edit Undo works inside the editor. Saved results and separate proof notes are retained.
 
 To recover a specific highlight or note, open the command palette and choose **Review annotation recovery**. The list shows the PDF and page for each recoverable item.
 

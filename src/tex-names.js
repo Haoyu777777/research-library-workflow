@@ -1,3 +1,4 @@
+const Desktop=require('./desktop');
 const legacy=/^LaTeX-(\d{4}-\d\d-\d\d)-[a-f0-9]{8}$/;
 function clean(value){
  const raw=value.normalize('NFC').replace(/[\x00-\x1f\x7f\\/:*?"<>|#^[\]]+/g,' ').replace(/\s+/g,' ').trim().replace(/^\.+/,'').trim();
@@ -7,7 +8,7 @@ function clean(value){
   if(size>175)break;
   name+=ch;
  }
- return name.replace(/[. ]+$/,'');
+ return Desktop.portable(name.replace(/[. ]+$/,''));
 }
 function suggest(titles){
  const items=titles.map(clean).filter(Boolean);

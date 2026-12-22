@@ -185,10 +185,10 @@ function install(p,Search){
       const b=button(group,name,()=>{
        if(p.app.vault.getAbstractFileByPath(f.path)!==f)throw Error('The export moved. Reopen Folders.');
        if(bib)return p.citations.openBib(f);
-       require('electron').shell.showItemInFolder(require('path').join(p.app.vault.adapter.getBasePath(),f.path));
+       require('./desktop').reveal(p.app.vault,f);
       });
-      b.createEl('small',{text:bib?'BibTeX':'LaTeX · Show in Finder'});
-      b.addClass('rl-folder-link');b.title=bib?'Open bibliography':'Show LaTeX file in Finder';
+      b.createEl('small',{text:bib?'BibTeX':'LaTeX · Show in '+require('./desktop').fileManager});
+      b.addClass('rl-folder-link');b.title=bib?'Open bibliography':'Show LaTeX file in '+require('./desktop').fileManager;
      }
     }
     tree.scrollTop=q?0:scroll;

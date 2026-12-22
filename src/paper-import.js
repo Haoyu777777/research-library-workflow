@@ -1,3 +1,4 @@
+const Desktop=require('./desktop');
 const {Modal,Setting,ButtonComponent,Notice,requestUrl,loadPdfJs,parseYaml}=require('obsidian');
 const NamingRules=require('./naming-rules');
 const {titlePage}=require('./pdf-metadata');
@@ -95,7 +96,7 @@ class ImportModal extends Modal {
  }
  async onOpen(){
   this.modalEl.addClass('research-dialog','research-import-dialog');this.titleEl.setText(this.reference?'Update bibliography':'Add a paper');const el=this.contentEl.createDiv({cls:'research-import-body'});el.createEl('p',{text:this.reference?'Review citation details and proposed names. Your writing and citation key are preserved.':'Choose a paper, review its details and filename, then save.'});
-  const file=new Setting(el).setName('Local PDF').setDesc('PDF inspection stays on this Mac. Reading-source lookups send title/author or an identifier; drafts stay local.');this.fileInput=file.controlEl.createEl('input',{type:'file',attr:{accept:'.pdf,application/pdf','aria-label':'Local PDF'}});if(this.reference){file.setName('Saved PDF').setDesc(this.existingFile.name);this.fileInput.disabled=true;this.fileInput.style.display='none';}this.fileInput.addEventListener('change',()=>{const f=this.fileInput.files?.[0];if(f)this.service.plugin.run(()=>this.loadFile(f));});
+  const file=new Setting(el).setName('Local PDF').setDesc('PDF inspection stays on this computer. Reading-source lookups send title/author or an identifier; drafts stay local.');this.fileInput=file.controlEl.createEl('input',{type:'file',attr:{accept:'.pdf,application/pdf','aria-label':'Local PDF'}});if(this.reference){file.setName('Saved PDF').setDesc(this.existingFile.name);this.fileInput.disabled=true;this.fileInput.style.display='none';}this.fileInput.addEventListener('change',()=>{const f=this.fileInput.files?.[0];if(f)this.service.plugin.run(()=>this.loadFile(f));});
   new Setting(el).setName('Document type').addDropdown(c=>{this.typeControl=c;c.selectEl.setAttribute('aria-label','Document type');c.setDisabled(!!this.reference);c.addOptions({unclassified:'Choose document type…',reading:'Reading source',draft:'My own draft — local processing only'}).setValue(this.recordKind).onChange(v=>{this.recordKind=v;this.sourceMatched=false;this.touch();this.draw();});});
   if(!this.reference){
    this.destinationRow=new Setting(el).setName('Save PDF in').addDropdown(control=>{
@@ -305,7 +306,7 @@ module.exports=class PaperImport {
  isPaperFolder(folder,kind){
   const root=this.paperRoot(kind);
   return typeof folder==='string'&&folder.startsWith(root+'/')
-   &&folder.slice(root.length+1).split('/').every(part=>part&&!part.startsWith('.')&&!part.includes('\\'))
+   &&folder.slice(root.length+1).split('/').every(part=>part&&(!Desktop.windows||Desktop.portable(part)===part)&&!part.startsWith('.')&&!part.includes('\\'))
    &&Array.isArray(this.app.vault.getAbstractFileByPath(folder)?.children);
  }
  paperFolders(kind){
@@ -330,10 +331,10 @@ module.exports=class PaperImport {
   const folders=this.importFolders(meta),{paperFolder,referenceFolder}=folders,base=storageName(meta);
   let n=1,pdf,reference;
   do{
-   const stem=NamingRules.withNumber(base,n++);
+   const stem=NamingRules.paperStem(this.app.vault,paperFolder,referenceFolder,base,n++);
    pdf=paperFolder+'/'+stem+'.pdf';
    reference=referenceFolder+'/'+stem+'.md';
-  }while((pdf!==existingPath&&this.app.vault.getAbstractFileByPath(pdf))||this.app.vault.getAbstractFileByPath(reference));
+  }while((pdf!==existingPath&&Desktop.lookup(this.app.vault,pdf))||Desktop.lookup(this.app.vault,reference));
   return {...folders,pdf,reference};
  }
  onload(){
@@ -421,7 +422,7 @@ module.exports=class PaperImport {
  async previewUpdate(reference,meta){
   const raw=await this.app.vault.read(reference),m=parseYaml(raw.match(/^---\r?\n([\s\S]*?)\r?\n---/)?.[1]||'')||{},pdf=this.app.vault.getAbstractFileByPath(m.source_pdf);if(!pdf)throw Error('Saved PDF is missing.');
   const pdfFolder=pdf.path.slice(0,pdf.path.lastIndexOf('/')),refFolder=reference.path.slice(0,reference.path.lastIndexOf('/')),base=storageName(meta);let n=1,pdfPath,refPath;
-  do{const stem=NamingRules.withNumber(base,n++);pdfPath=pdfFolder+'/'+stem+'.pdf';refPath=refFolder+'/'+stem+'.md';}while((this.app.vault.getAbstractFileByPath(pdfPath)&&pdfPath!==pdf.path)||(this.app.vault.getAbstractFileByPath(refPath)&&refPath!==reference.path));
+  do{const stem=NamingRules.paperStem(this.app.vault,pdfFolder,refFolder,base,n++);pdfPath=pdfFolder+'/'+stem+'.pdf';refPath=refFolder+'/'+stem+'.md';}while((Desktop.lookup(this.app.vault,pdfPath)&&pdfPath!==pdf.path)||(Desktop.lookup(this.app.vault,refPath)&&refPath!==reference.path));
   return {pdf:pdfPath,reference:refPath,update:true};
  }
  async updateBibliography({reference,meta,expectedRaw,expectedHash}){

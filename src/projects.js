@@ -1,5 +1,6 @@
+const Desktop=require('./desktop');
 const {Modal,Setting,Notice,parseYaml}=require('obsidian');
-const safe=value=>String(value).replace(/[\\/:*?"<>|#\[\]]/g,' ').replace(/\s+/g,' ').trim().slice(0,110);
+const safe=value=>Desktop.portable(Desktop.fit(String(value).replace(/[\\/:*?"<>|#\[\]]/g,' ').replace(/\s+/g,' ').trim(),110));
 const frontmatter=m=>'---\n'+Object.entries(m).map(([k,v])=>k+': '+JSON.stringify(v)).join('\n')+'\n---\n\n';
 
 class NewProjectModal extends Modal {
@@ -101,7 +102,7 @@ module.exports=class Projects {
     const name=safe(title);if(!name)throw new Error('Enter a project name.');
     const projects=this.all(),same=projects.find(p=>p.title.toLowerCase()===name.toLowerCase());if(same)return same;
     const base=this.slug(name);let id=base,n=2;while(projects.some(p=>p.id===id))id=base+'-'+n++;
-    let path='Projects/'+name+'.md';n=2;while(this.app.vault.getAbstractFileByPath(path))path='Projects/'+name+' ('+n+++').md';
+    let path='Projects/'+name+'.md';n=2;while(Desktop.lookup(this.app.vault,path))path='Projects/'+name+' ('+n+++').md';
     if(!this.app.vault.getAbstractFileByPath('Projects'))await this.app.vault.createFolder('Projects');
     const fields={type:'research-project',project_id:id,title:name},file=await this.app.vault.create(path,frontmatter(fields)+'# '+name+'\n\n'+this.layout()+'\n\n## Project notes\n\n');this.known[file.path]=fields;return {id,title:name,path:file.path};
   }
@@ -133,10 +134,11 @@ module.exports=class Projects {
   }
   async createPaperFolder(id,value){
     const name=String(value||'').trim();
-    if(!name||name.startsWith('.')||name.endsWith('.')||/[\\/:*?"<>|#[\]\p{Cc}]/u.test(name)||Buffer.byteLength(name)>120){
+    if(!name||Desktop.reserved(name)||name.startsWith('.')||name.endsWith('.')||/[\\/:*?"<>|#[\]\p{Cc}]/u.test(name)||Buffer.byteLength(name)>120){
       throw Error('Enter a shorter folder name without slashes or special filename characters.');
     }
     const root=this.paperFolderRoot(id);
+    Desktop.room(this.app.vault,root+'/'+name,'.pdf');
     await this.plugin.naming.ensure(root);
     const parent=this.app.vault.getAbstractFileByPath(root);
     if(!Array.isArray(parent?.children))throw Error('The project’s paper folder is unavailable.');

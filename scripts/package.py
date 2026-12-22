@@ -18,6 +18,10 @@ PRIVATE = re.compile(
     r'\b(?:refresh_token|access_token|api_key)["\x27]?\s*[:=]\s*["\x27][^"\x27]{12,}',
     re.I)
 SOURCES = (
+    '.gitattributes',
+    'src/backup-archive.js',
+    'src/desktop.js',
+    'tests/windows.test.cjs',
     '.github/workflows/test.yml',
     '.gitignore',
     'CHANGELOG.md',
@@ -202,7 +206,7 @@ def prepare():
     if dest.is_symlink():
         raise ValueError('Unexpected output link')
     dest.mkdir(exist_ok=True)
-    for suffix, files in [('macos-alpha', assets), ('source', source)]:
+    for suffix, files in [('desktop-alpha', assets), ('source', source)]:
         target = dest / f'{ID}-{version}-{suffix}.zip'
         data = archive(files)
         with tempfile.NamedTemporaryFile(dir=dest, delete=False) as f:

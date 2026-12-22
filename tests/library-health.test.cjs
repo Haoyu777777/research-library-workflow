@@ -65,7 +65,7 @@ test('Operational findings respect successful rollback and normal pending edits'
 function integration(){
  const {input,state,pdf}=fixture();let reads=0;
  const mod={exports:{}};
- vm.runInNewContext(fs.readFileSync(require.resolve('../src/library-maintenance'),'utf8'),{module:mod,require:n=>n==='obsidian'?{}:n==='./library-health'?{inspect}:require(n),setTimeout,clearTimeout,localStorage:{getItem:()=>null,setItem(){},removeItem(){}}});
+ vm.runInNewContext(fs.readFileSync(require.resolve('../src/library-maintenance'),'utf8'),{module:mod,require:n=>n==='obsidian'?{}:n==='./library-health'?{inspect}:require('node:module').createRequire(require.resolve('../src/library-maintenance'))(n),setTimeout,clearTimeout,localStorage:{getItem:()=>null,setItem(){},removeItem(){}}});
  const file={path:pdf},v={getFiles:()=>input.files.map(path=>({path})),getMarkdownFiles:()=>input.records,
  getAbstractFileByPath:p=>p===pdf?file:null,adapter:{exists:async()=>false}};
  const pa={queues:new Map(),data:input.data,deletions:{states:input.states,inspect:async()=>{reads++;return state;},versionForState:()=>state.version}};

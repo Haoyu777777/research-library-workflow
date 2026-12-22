@@ -49,11 +49,11 @@
 >
 > [[Help/Design and navigation#Define a new math command|Define a symbol]] · [[Help/Math commands|Edit commands]] · [[Help/Citations|BibTeX]] · [[Help/Search and review#LaTeX export|LaTeX export]]
 
-> [!info]- Switch Macs, back up or fix a problem
-> Keep the vault available offline. Close it on the first Mac and wait for your sync service to finish on both Macs before opening the second. Enable local backups in Settings before choosing **Home → More → Back up library**.
+> [!info]- Switch computers, back up or fix a problem
+> Keep the vault available offline. Close it on the first computer and wait for your sync service to finish on both computers before opening the second. Enable local backups in Settings before choosing **Home → More → Back up library**.
 >
-> [[Help/Library setup#Open a configured vault|Set up a Mac]] · [[Help/Backups and synchronization|Backups and sync]] · [[Help/Troubleshooting#Find a missing annotation|Missing comment]] · [[Help/Search and review#Library housekeeping|Housekeeping]] · [[Help/AI connection and release checks|AI settings]]
+> [[Help/Library setup#Open a configured vault|Set up a computer]] · [[Help/Backups and synchronization|Backups and sync]] · [[Help/Troubleshooting#Find a missing annotation|Missing comment]] · [[Help/Search and review#Library housekeeping|Housekeeping]] · [[Help/AI connection and release checks|AI settings]]
 >
-> To enable PDF previews, open **Home → More → PDF setup** on each Mac.
+> To enable PDF previews, open **Home → More → PDF setup** on each Mac. On Windows, choose **Save export** and compile the source in a LaTeX editor.
 
 [[Help/Design and navigation|Editing and appearance]] · [[Home|Return home]]

@@ -7,7 +7,7 @@
 
 ## Optional local AI
 
-Run Ollama on this Mac with cloud features disabled and a vision model installed. In **Home → More → AI transcription settings**, choose **Find local models**, then select a vision model. Use **Use manual transcription** to switch off this integration.
+Run Ollama on this computer with cloud features disabled and a vision model installed. In **Home → More → AI transcription settings**, choose **Find local models**, then select a vision model. Use **Use manual transcription** to switch off this integration.
 
 Only the cropped passage and extracted text are sent to the local service when you request generation. Private drafts require manual transcription. Local generation can be inaccurate. Check every draft against the original PDF.
 

@@ -117,7 +117,7 @@ test('Interrupted mirror refresh resumes from the atomic commit without repeatin
  assert.equal(require('node:zlib').gunzipSync(fs.readFileSync(store.copy)).toString(),read());
  await assert.rejects(Upgrade.upgrade(plugin,status,()=>assert.fail()),/changed/);
 });
-test('Real macOS pre-upgrade ZIP restores old data and custom files separately, even with daily backups off',{skip:process.platform!=='darwin'},async t=>{
+test('Real Desktop pre-upgrade ZIP restores old data and custom files separately, even with daily backups off',{skip:!['win32','darwin'].includes(process.platform)},async t=>{
  const {plugin,service,read,records,initial,data,dir,root,home}=fixture(t,'.custom');
  let activated=0;
  plugin.activate=async()=>{assert((await plugin.setupStatus()).ready);activated++;};
@@ -129,7 +129,10 @@ test('Real macOS pre-upgrade ZIP restores old data and custom files separately, 
  assert.equal(files.length,2);
  const zip=path.join(folder,files.find(name=>name.endsWith('.zip')));
  const dest=path.join(home,'Restored');
- execFileSync('/usr/bin/ditto',['-x','-k',zip,dest]);
+ if(process.platform==='win32'){
+  fs.mkdirSync(dest);
+  execFileSync(require('../src/desktop').archiveTool(process.env.SystemRoot),['-xf',zip],{cwd:dest});
+ }else execFileSync('/usr/bin/ditto',['-x','-k',zip,dest]);
  const restored=path.join(dest,'Reading Vault');
  assert.equal(fs.readFileSync(path.join(restored,dir,'data.json'),'utf8'),initial);
  for(const [f,text] of Object.entries(records)){

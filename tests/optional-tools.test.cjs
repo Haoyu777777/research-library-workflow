@@ -82,7 +82,7 @@ test('Opting out also blocks direct and scheduled backup creation',async()=>{
 function backupFixture(t){
  const home=fs.mkdtempSync(path.join(os.tmpdir(),'library-backup-test-'));
  t.after(()=>fs.rmSync(home,{recursive:true,force:true}));
- const root=path.join(home,'Library'),output=path.join(home,'Documents','Research Library Backups');
+ const root=path.join(home,'Library'),output=require('../src/desktop').backupFolder(home,null,false);
  fs.mkdirSync(path.join(root,'.obsidian'),{recursive:true});
  const Maintenance=load('library-maintenance',{
   obsidian:{},os:{homedir:()=>home,tmpdir:()=>home}
@@ -94,9 +94,9 @@ function backupFixture(t){
 test('Backup refuses aliases of the vault and symbolic links in a snapshot',async t=>{
  const {root,output,service}=backupFixture(t);
  fs.mkdirSync(path.dirname(output),{recursive:true});
- fs.symlinkSync(root,output,'dir');
+ fs.symlinkSync(root,output,process.platform==='win32'?'junction':'dir');
  await assert.rejects(service.createBackup(true),/outside each other/);
- fs.symlinkSync(path.join(root,'.obsidian'),path.join(root,'alias'),'dir');
+ fs.symlinkSync(path.join(root,'.obsidian'),path.join(root,'alias'),process.platform==='win32'?'junction':'dir');
  await assert.rejects(service.inventory(root),/symbolic link/);
 });
 test('Large file inventory streams bytes, skips workspace state and detects edits',async t=>{
@@ -110,7 +110,7 @@ test('Large file inventory streams bytes, skips workspace state and detects edit
  fs.appendFileSync(file,'change');
  assert.notEqual((await service.inventory(root))['paper.pdf'],before['paper.pdf']);
 });
-test('macOS creates a verified, restorable ZIP and publishes no partial files',{skip:process.platform!=='darwin'},async t=>{
+test('Desktop creates a verified, restorable ZIP and publishes no partial files',{skip:!['win32','darwin'].includes(process.platform)},async t=>{
  const {root,output,service}=backupFixture(t);
  fs.writeFileSync(path.join(root,'Notes δ.md'),'Example text');
  fs.writeFileSync(path.join(root,'.obsidian','workspace.json'),'{}');
@@ -120,6 +120,9 @@ test('macOS creates a verified, restorable ZIP and publishes no partial files',{
  assert.equal(record.archiveSha256,require('node:crypto').createHash('sha256').update(fs.readFileSync(zip)).digest('hex'));
  assert.equal(fs.readdirSync(output).length,2);
  const restore=path.join(path.dirname(root),'Recovered');
- require('node:child_process').execFileSync('/usr/bin/ditto',['-x','-k',zip,restore]);
+ if(process.platform==='win32'){
+  fs.mkdirSync(restore);
+  require('node:child_process').execFileSync(require('../src/desktop').archiveTool(process.env.SystemRoot),['-xf',zip],{cwd:restore});
+ }else require('node:child_process').execFileSync('/usr/bin/ditto',['-x','-k',zip,restore]);
  assert.equal(fs.readFileSync(path.join(restore,'Library','Notes δ.md'),'utf8'),'Example text');
 });

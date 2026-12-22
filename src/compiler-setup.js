@@ -1,7 +1,14 @@
+const Desktop=require('./desktop');
 const {Modal,Setting}=require('obsidian');
 const Compiler=require('./tex-compile');
 class Setup extends Modal {
  onOpen(){
+  if(Desktop.windows){
+   this.titleEl.setText('PDF options on Windows');
+   this.contentEl.createEl('p',{text:'Choose Save export, then open the saved export and select Edit LaTeX. Save edits with Ctrl+S. Use Show in File Explorer to locate the source and compile it with a trusted local LaTeX editor.'});
+   this.contentEl.createEl('p',{text:'Built-in PDF preview and compilation require the macOS sandbox.'});
+   return;
+  }
   this.titleEl.setText('PDF setup on this Mac');
   const el=this.contentEl;
   const status=el.createEl('p',{attr:{role:'status'}});
@@ -40,6 +47,6 @@ class Setup extends Modal {
 exports.install=p=>{
  let dialog;
  p.openCompilerSetup=()=>{dialog?.close();dialog=new Setup(p.app);dialog.open();};
- p.addCommand({id:'pdf-setup',name:'Check PDF compilation',callback:p.openCompilerSetup});
+ p.addCommand({id:'pdf-setup',name:Desktop.windows?'PDF options':'Check PDF compilation',callback:p.openCompilerSetup});
  p.register(()=>dialog?.close());
 };

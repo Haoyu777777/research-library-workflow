@@ -1,3 +1,4 @@
+const Desktop=require('./desktop');
 const HighlightGeometry=require('./highlight-geometry');
 const HighlightEditing=require('./highlight-editing');
 const {Modal,Setting,Notice,setIcon,loadPdfJs,normalizePath,parseYaml}=require('obsidian');
@@ -265,8 +266,8 @@ module.exports=class AnnotationWorkflow {
         folder=candidates[0]?.path;
       }
       if(!folder){
-        const base=`Annotations/${NamingRules.safe(file.basename,220)}`;folder=base;let n=2;
-        while(registry[folder]||this.app.vault.getAbstractFileByPath(folder))folder=`${base} (${n++})`;
+        const base=`Annotations/${NamingRules.safe(file.basename,Math.min(220,Desktop.room(this.app.vault,'Annotations',52)))}`;folder=base;let n=2;
+        while(registry[folder]||Desktop.lookup(this.app.vault,folder))folder=`${base} (${n++})`;
       }
       if(!this.app.vault.getAbstractFileByPath('Annotations'))await this.app.vault.createFolder('Annotations');
       if(!this.app.vault.getAbstractFileByPath(folder))await this.app.vault.createFolder(folder);
@@ -330,9 +331,9 @@ module.exports=class AnnotationWorkflow {
   kind(text){return text?.normalize('NFKC').match(/^\s*(Definition|Lemma|Theorem|Corollary|Proposition)\b/i)?.[1]?.toLowerCase() || 'comment';}
   async uniquePath(file,title,page,ignore,version,userTitle=false){
     const folder=await this.paperFolder(file,version || await this.plugin.pdfAnnotations.versionFor(file));
-    const base=`${folder}/${NamingRules.annotation({annotation_title:title,source_page:page,...(userTitle?{annotation_title_source:'user'}:{})})}`;
+    const base=`${folder}/${Desktop.fit(NamingRules.annotation({annotation_title:title,source_page:page,...(userTitle?{annotation_title_source:'user'}:{})}),Desktop.room(this.app.vault,folder,12))}`;
     let path=normalizePath(base+'.md'),n=2;
-    while(this.app.vault.getAbstractFileByPath(path)&&path!==ignore)path=normalizePath(`${base} (${n++}).md`);
+    while(Desktop.lookup(this.app.vault,path)&&path!==ignore)path=normalizePath(`${base} (${n++}).md`);
     return path;
   }
   editorLeaf(file){return this.plugin.readingLeaf(file);}
@@ -467,7 +468,7 @@ module.exports=class AnnotationWorkflow {
   attachToolbars(){
     for(const leaf of this.app.workspace.getLeavesOfType('pdf')){
       const toolbar=leaf.view.containerEl.querySelector('.pdf-toolbar-right');if(!toolbar||toolbar.querySelector('.research-comment-button'))continue;
-      const button=toolbar.createEl('button',{cls:'pdf-toolbar-button clickable-icon research-comment-button',attr:{'aria-label':'Add comment','title':'Add comment · ⌘⇧M'}});
+      const button=toolbar.createEl('button',{cls:'pdf-toolbar-button clickable-icon research-comment-button',attr:{'aria-label':'Add comment','title':Desktop.windows?'Add comment · Ctrl+Shift+M':'Add comment · ⌘⇧M'}});
       setIcon(button,'message-square-plus');this.buttons.add(button);
       let selection=null;
       button.addEventListener('mousedown',event=>{
@@ -483,7 +484,7 @@ module.exports=class AnnotationWorkflow {
         if(!cur)throw Error('Wait for the PDF page to load.');
         return this.capture({file:leaf.view.file,page:cur.page,rect:null,text:'',sourceLink:cur.path+'#page='+cur.page});
       }));
-      const title='Save reading place for both Macs';
+      const title=require('./desktop').readingCommand;
       const save=toolbar.createEl('button',{cls:'pdf-toolbar-button clickable-icon rl-share-page',attr:{'aria-label':title,title}});
       setIcon(save,'bookmark-plus');this.buttons.add(save);
       save.addEventListener('click',()=>this.plugin.run(()=>this.plugin.reading.share(leaf)));

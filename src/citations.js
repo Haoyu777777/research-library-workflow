@@ -1,3 +1,4 @@
+const Desktop=require('./desktop');
 const {Modal,Setting,ButtonComponent,Notice,FileView,parseYaml}=require('obsidian');
 const {randomUUID,createHash}=require('crypto');
 const Aliases=require('./citation-aliases');
@@ -5,7 +6,7 @@ const VIEW='research-library-bibtex';
 const fm=m=>'---\n'+Object.entries(m).filter(([,v])=>v!==undefined).map(([k,v])=>k+': '+JSON.stringify(v)).join('\n')+'\n---\n\n';
 const header=raw=>parseYaml(raw.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/)?.[1]||'')||{};
 const sha=text=>createHash('sha256').update(text).digest('hex');
-const safe=value=>{let s=String(value||'').normalize('NFKC').replace(/[\\/:*?"<>|#\[\]\r\n]/g,' ').replace(/\s+/g,' ').replace(/^[. ]+|[. ]+$/g,'');while(Buffer.byteLength(s)>150)s=Array.from(s).slice(0,-1).join('');return s;};
+const safe=value=>{let s=String(value||'').normalize('NFKC').replace(/[\\/:*?"<>|#\[\]\r\n]/g,' ').replace(/\s+/g,' ').replace(/^[. ]+|[. ]+$/g,'');while(Buffer.byteLength(s)>150)s=Array.from(s).slice(0,-1).join('');return Desktop.portable(s);};
 const labelAuthors=m=>(m.author||[]).map(a=>typeof a==='string'?a:a.literal||[a.given,a.family].filter(Boolean).join(' ')).join(' · ');
 const count=(n,word)=>n+' '+word+(n===1?'':'s');
 const normalized=s=>String(s||'').normalize('NFKD').replace(/\p{M}/gu,'').toLowerCase();

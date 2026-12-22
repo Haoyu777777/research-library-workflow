@@ -9,7 +9,7 @@ function request(route,body,signal){
    res.on('error',()=>reject(Error('Incomplete local model response.')));
    res.on('end',()=>{try{resolve(JSON.parse(Buffer.concat(chunks).toString()))}catch{reject(Error('Invalid local model response.'))}});
   });
-  req.on('error',e=>reject(e.name==='AbortError'?e:Error('Start Ollama on this Mac and check the selected vision model.')));
+  req.on('error',e=>reject(e.name==='AbortError'?e:Error('Start Ollama on this computer and check the selected vision model.')));
   req.setTimeout(route==='generate'?120000:8000,()=>req.destroy(Error('Timeout')));
   req.end(body?JSON.stringify(body):undefined);
  });

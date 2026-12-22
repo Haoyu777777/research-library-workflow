@@ -28,7 +28,7 @@ Use **Edit title → Rename note** on an annotation to keep its displayed name, 
 
 Open the paper note → **More → Organize → Edit paper details**. Correct title/authors/year/version, inspect **Proposed filenames**, and **Confirm update**. This uses reviewed metadata rather than asking you to rename each PDF, note and folder separately.
 
-For a larger cleanup, use **Home → More → Preview naming changes**. Review old/new paths before applying; applying creates a local backup. A stable library should propose no further changes on the next preview. Avoid bulk manual Finder renaming of linked library files.
+For a larger cleanup, use **Home → More → Preview naming changes**. Review old/new paths before applying; applying creates a local backup. A stable library should propose no further changes on the next preview. Avoid bulk manual renaming of linked library files.
 
 Keep the metadata evidence you review with each paper. Current importing instructions are in [[Help/Library setup|Adding papers and projects]].
 

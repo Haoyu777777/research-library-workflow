@@ -16,7 +16,7 @@ In **Filters**, set **Search in** to **Notes and passages**. Search your wording
 
 ## Mathematical search
 
-Run **⌘P → Mathematical search** across projects, including private drafts. Try `SL_2(\ZZ)`, `SL₂(ℤ)` or `"product theorem"`. Matching uses local indexed text and common notation. It cannot establish mathematical equivalence or search image-only formulas. Search within the PDF for unmarked text.
+Run **Command palette → Mathematical search** across projects, including private drafts. Try `SL_2(\ZZ)`, `SL₂(ℤ)` or `"product theorem"`. Matching uses local indexed text and common notation. It cannot establish mathematical equivalence or search image-only formulas. Search within the PDF for unmarked text.
 
 In search, paper comments and project results, select a title to expand or collapse it. **Open in new tab** keeps the current page open. Previews show the saved highlight with your writing, or the extracted text if the snapshot is unavailable. Adaptations put the draft first. Choose **Show original** to compare statements.
 
@@ -32,15 +32,15 @@ After **View PDF** or **Open in new tab**, use **← Back to matches** at the to
 
 ## Show support files
 
-**Home → Folders** groups each paper’s PDF, notes, comments and results. Projects and exports are vault-wide shortcuts. The eye button in **Files** reveals templates, original archives, excerpt images, records, indexes and detailed Help pages. You can also run **⌘P → Toggle support files in Files**. This choice stays on this Mac.
+**Home → Folders** groups each paper’s PDF, notes, comments and results. Projects and exports are vault-wide shortcuts. The eye button in **Files** reveals templates, original archives, excerpt images, records, indexes and detailed Help pages. You can also run **Command palette → Toggle support files in Files**. This choice stays on this computer.
 
 ## Reading progress
 
-Leave the active PDF on a page for three seconds to remember it on this Mac. **Resume** continues reading. Opening a source passage pauses tracking. Use **More → Mark as read** when finished. To share your place, click the bookmark with a plus beside **Add comment** in the PDF toolbar, or use **⌘P → Save reading place for both Macs**. Wait for the saved-page notice and let Drive finish syncing. On the other Mac, choose **Resume**. The newer position wins.
+Leave the active PDF on a page for three seconds to remember it on this computer. **Resume** continues reading. Opening a source passage pauses tracking. Use **More → Mark as read** when finished. To share your place, click the bookmark with a plus beside **Add comment** in the PDF toolbar, or use **Command palette → Save reading place for all devices**. Wait for the saved-page notice and let Drive finish syncing. On the other computer, choose **Resume**. The newer position wins.
 
 ## Insert a research link
 
-Place the cursor or select words on one line. Right-click **Insert research link**. Search by title, author, passage or page, such as `Example p9`. Select the comment for its note or **PDF** for the marked passage. **⌘-click** the link while editing to open it beside your writing. **⌘Z** undoes insertion.
+Place the cursor or select words on one line. Right-click **Insert research link**. Search by title, author, passage or page, such as `Example p9`. Select the comment for its note or **PDF** for the marked passage. **Ctrl-click or ⌘-click** the link while editing to open it beside your writing. **Ctrl+Z or ⌘Z** undoes insertion.
 
 ## Research notebook
 
@@ -80,23 +80,25 @@ Use **Pinned** for reminders, a [[Help/Project review|review sheet]] for project
 
 ## LaTeX export
 
+On Windows, use **Save export**. Right-click the saved export, choose **Edit LaTeX**, then press **Ctrl+S** to save edits. Use **Show in File Explorer** and compile the source in a trusted LaTeX editor. Built-in PDF preview and compilation are macOS features.
+
 On each Mac, open **Home → More → PDF setup**. If the compiler is missing, install Tectonic in Terminal with `brew install tectonic` and choose **Check again**. When needed, choose **Prepare packages** while online. Wait for the offline sample to pass. This step uses only a fixed example. Your exports compile offline, so extra packages in edited source must already be cached.
 
 Choose **Home → More → Export LaTeX**, select items in order and choose **Preview LaTeX**. Check the private material and transcription warnings. Notebook entries always include their text.
 
-- **Compile PDF** saves a new folder under **Exports** and opens **main.pdf** in another tab. It uses Tectonic offline on this Mac. Each Mac needs the compiler and cached LaTeX packages.
+- On macOS, **Compile PDF** saves a new folder under **Exports** and opens **main.pdf** in another tab. It uses Tectonic offline on this computer. Each Mac needs the compiler and cached LaTeX packages.
 - **Save export** saves the same source files without compiling. Keep **main.tex** and any excerpt images together. The bibliography is built in. Use **references.bib** to reuse the records in another manuscript.
 
-**Preview PDF** lets you check the pages before saving. Choose **Back to source** to return. Your selections stay checked during this session until you use **Clear selection**.
+On macOS, **Preview PDF** lets you check the pages before saving. Choose **Back to source** to return. Your selections stay checked during this session until you use **Clear selection**.
 
-In **Library folders → Exports**, click a title to open the PDF or edit its source if it has no PDF yet. Choose **Edit** beside a PDF, or right-click an export in **Files → Edit LaTeX**. **Save changes** updates the source alone. **Compile PDF** saves the edits and updates the PDF in that export. Changes here do not edit your original notes.
+In **Library folders → Exports**, click a title to open the PDF or edit its source if it has no PDF yet. Choose **Edit** beside a PDF, or right-click an export in **Files → Edit LaTeX**. **Save changes** updates the source alone. On macOS, **Compile PDF** saves the edits and updates the PDF in that export. Changes here do not edit your original notes.
 
 Edit the suggested export name in the preview if needed. The date and a number for repeated exports are added automatically. Under **Files → Exports**, click a title to open the PDF or preview the saved LaTeX source. Use the arrow to see the files.
 
-Exports in a synced vault sync with the vault. To keep a draft on this Mac, export from a local vault. If a formula fails, check the indicated line and [[Help/Math commands|custom commands]], then preview again.
+Exports in a synced vault sync with the vault. To keep a draft on this computer, export from a local vault. If a formula fails, check the indicated line and [[Help/Math commands|custom commands]], then preview again.
 
 ## Library housekeeping
 
-Choose **Home → More → Library Health → Housekeeping** while the vault is available offline. Inspect flagged copies, blank notes, unregistered PDFs or excerpts. **Keep** hides a finding on this Mac. **Kept → Return to review** reverses that choice. Scanning never deletes files. Check [[Help/Backups and synchronization|backups]] before removing anything.
+Choose **Home → More → Library Health → Housekeeping** while the vault is available offline. Inspect flagged copies, blank notes, unregistered PDFs or excerpts. **Keep** hides a finding on this computer. **Kept → Return to review** reverses that choice. Scanning never deletes files. Check [[Help/Backups and synchronization|backups]] before removing anything.
 
 [[Help/Start here|Help]] · [[Home|Home]]

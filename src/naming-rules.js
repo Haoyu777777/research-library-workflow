@@ -1,3 +1,4 @@
+const Desktop=require('./desktop');
 // One human-readable naming policy; IDs and citation keys belong in metadata.
 const bytes=value=>Buffer.byteLength(value,'utf8');
 function normalCase(value,kind='title'){
@@ -27,7 +28,7 @@ function normalCase(value,kind='title'){
  const restored=out.replace(/Ⓜ(\d+)Ⓜ/g,(_,n)=>math[Number(n)]);
  return kind==='title'?restored.replace(/\(\s*([A-Z])\s*\)/g,'($1)'):restored;
 }
-function safe(value,limit=220){let text=String(value || '').normalize('NFKC').replace(/\\(?:mathbb|mathrm|mathsf|mathcal|mathbf|operatorname|text)\s*/g,'').replace(/[$_{}]/g,'').replace(/\s*[:：]\s*/g,' - ').replace(/[\\/*?"<>|#\[\]]/g,' ').replace(/\s+/g,' ').replace(/^[. ]+|[. ]+$/g,'');while(bytes(text)>limit)text=Array.from(text).slice(0,-1).join('');return text.trim().replace(/[. ]+$/g,'') || 'Untitled';}
+function safe(value,limit=220){let text=String(value || '').normalize('NFKC').replace(/\\(?:mathbb|mathrm|mathsf|mathcal|mathbf|operatorname|text)\s*/g,'').replace(/[$_{}]/g,'').replace(/\s*[:：]\s*/g,' - ').replace(/[\\/*?"<>|#\[\]]/g,' ').replace(/\s+/g,' ').replace(/^[. ]+|[. ]+$/g,'');while(bytes(text)>limit)text=Array.from(text).slice(0,-1).join('');return Desktop.portable(text.trim().replace(/[. ]+$/g,'')) || 'Untitled';}
 function authors(value){const list=Array.isArray(value)?value:value?[value]:[];const names=list.map(a=>{if(typeof a==='string')return a.includes(',')?a.split(',').slice(1).join(',').trim()+' '+a.split(',')[0].trim():a;return a?.literal || [a?.given,a?.family].filter(Boolean).join(' ');}).map(n=>String(n).replace(/\s+/g,' ').trim()).filter(Boolean).map(n=>normalCase(n,'author'));if(!names.length)return 'Unattributed';let label=names.length<=3?names.join(' and '):names.slice(0,2).join(' and ')+' et al';if(bytes(label)>90&&names.length>1)label=names[0]+' et al';return safe(normalCase(label,'author'),90);}
 function year(m){const y=m.year || m.issued?.['date-parts']?.[0]?.[0];return /^\d{4}$/.test(String(y || ''))?String(y):'Undated';}
 function edition(m){let value=String(m.edition || m.pdf_version || 'Local copy').trim();const arxiv=value.match(/^arxiv(?:\s*:|\s|\/).*?v(\d+)$/i);if(arxiv)return 'arXiv v'+arxiv[1];if((m.recordKind || m.record_kind)==='draft'&&/^Draft snapshot\s*[—-]/i.test(value)){const tail=value.replace(/^Draft snapshot\s*[—-]\s*/i,''),key=s=>safe(s).toLowerCase().replace(/[^\p{L}\p{N}]/gu,'');if(key(tail)===key(m.title)||key(tail)===key(String(m.originalRelativePath || m.original_relative_path || '').split('/').at(-1).replace(/\.pdf$/i,'')))value='Draft snapshot';}return safe(value,64);}
@@ -36,5 +37,10 @@ const page=value=>Number.isInteger(Number(value))&&Number(value)>0?'p'+String(Nu
 function annotationTitle(m){let title=String(m.annotation_title || '').replace(/\s+/g,' ').trim();if(!title)return 'Highlighted passage';if(m.annotation_title_source==='user')return title;if(/^(Definition|Lemma|Theorem|Corollary|Proposition|Remark)\s+[\d.A-Za-z′'’-]+\.$/i.test(title))title=title.replace(/\.+$/,'');if(!m.annotation_comment&&(/^[\p{L}\p{N}_+-]{1,5}$/u.test(title)||title.length<24&&!/[\p{L}]{3}/u.test(title)))return 'Highlight — '+title;return title;}
 function annotation(m){return page(m.source_page)+safe(annotationTitle(m),160);}
 function result(m){let title=String(m.title || 'Untitled result').replace(/\s+/g,' ').trim(),kind=({definition:'Definition',lemma:'Lemma',theorem:'Theorem',corollary:'Corollary',proposition:'Proposition',proof:'Proof idea'})[m.kind];if(kind&&!new RegExp('^'+kind+'\\b','i').test(title))title=kind+' - '+title;return page(m.source_page)+safe(title,170);}
-function withNumber(base,n){const suffix=n>1?' ('+n+')':'',budget=220-bytes(suffix),split=base.lastIndexOf(' - ');if(bytes(base)>budget&&/ - (?:\d{4}|Undated) - /.test(base)&&split>0){const edition=base.slice(split);return safe(base.slice(0,split),budget-bytes(edition))+edition+suffix;}return safe(base,budget)+suffix;}
-module.exports={normalCase,safe,authors,year,edition,paper,page,annotationTitle,annotation,result,withNumber};
+function withNumber(base,n,limit=220){const suffix=n>1?' ('+n+')':'',budget=Math.min(220,limit)-bytes(suffix),split=base.lastIndexOf(' - ');if(bytes(base)>budget&&/ - (?:\d{4}|Undated) - /.test(base)&&split>0){const edition=base.slice(split);if(budget-bytes(edition)>=8)return safe(base.slice(0,split),budget-bytes(edition))+edition+suffix;}return safe(base,budget)+suffix;}
+function paperStem(vault,papers,references,base,n){
+ // Leave room for a nested comment, including its disambiguating number.
+ const limit=Math.min(Desktop.room(vault,papers,'.pdf'),Desktop.room(vault,references,'.md'),Desktop.room(vault,'Annotations',52));
+ return withNumber(base,n,limit);
+}
+module.exports={paperStem,normalCase,safe,authors,year,edition,paper,page,annotationTitle,annotation,result,withNumber};

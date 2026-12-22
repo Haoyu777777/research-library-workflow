@@ -2,13 +2,13 @@
 
 ## Report a problem
 
-[Open an issue](https://github.com/Haoyu777777/research-library-workflow/issues/new) with a small, fictional example. Include your macOS, Obsidian, PDF++ and plugin versions, the exact steps, the expected result and what you observed. For example, “I pinned a fictional lemma. After reopening Results, it appeared in Library but was missing from Pinned.”
+[Open an issue](https://github.com/Haoyu777777/research-library-workflow/issues/new) with a small, fictional example. Include your operating system, Obsidian, PDF++ and plugin versions, the exact steps, the expected result and what you observed. For example, “I pinned a fictional lemma. After reopening Results, it appeared in Library but was missing from Pinned.”
 
 Keep private notes, PDFs, settings, backups, access tokens and personal paths out of issues and pull requests. Reproduce the problem in an empty test vault before sharing screenshots. For possible data loss, preserve both copies first.
 
 ## Build from source
 
-Use Node.js 20 or later and Python 3.9 or later. Run these commands at the root of the plugin repository.
+Use Node.js 20 or later and Python 3.10 or later. On Windows, use Node.js 22 or later and run the packaging command with `python` in place of `python3`. Run these commands at the root of the plugin repository.
 
 ```sh
 npm test
@@ -18,7 +18,16 @@ python3 -B scripts/package.py
 
 The build produces `main.js`, `manifest.json` and `styles.css` under `dist/`. Packaging rebuilds from an explicit source list, checks that build against `dist/` and creates separate installation and source archives under `packages/`. GitHub presentation images stay outside both archives.
 
-To test the interface, follow the [installation guide](README.md#install) with the three files from `dist/` in a disposable macOS vault. Install PDF++ separately. Never point a development build at your only research collection.
+To test the interface, follow the [installation guide](README.md#install) with the three files from `dist/` in a disposable desktop vault. Install PDF++ separately. Never point a development build at your only research collection.
+
+## Windows smoke test
+
+Use an empty local vault and a fictional paper. The Windows CI job exercises filesystem and backup operations. Check Obsidian and PDF++ by hand before relying on the preview.
+
+1. Follow the [Windows installation steps](README.md#windows-preview-from-source). Reopen the vault and confirm Home and Help load.
+2. Import two copies with similar names. Check that the second copy cannot overwrite the first. Select a passage, press **Ctrl+Shift+M**, write a comment and follow its link back to the PDF. Reopen the vault to check persistence.
+3. Save a LaTeX export, edit the source, press **Ctrl+S** and choose **Show in File Explorer**. Confirm the saved text changed. The built-in compiler controls should be absent.
+4. Enable local backups, run **Back up library** and extract the ZIP into a separate directory. Check the comment, original PDF and plugin settings. Follow the [upgrade and rollback checks](GUIDE.md#upgrading-a-public-installation) on a disposable copy.
 
 ## Send a change
 

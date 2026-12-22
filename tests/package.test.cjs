@@ -1,7 +1,7 @@
 const test=require('node:test'),assert=require('node:assert/strict');
 const {execFileSync}=require('node:child_process');
 test('Release excludes stray files, private paths, credentials and symlinks',()=>{
-  execFileSync('python3',['-B','-c',`
+  execFileSync(process.platform==='win32'?'python':'python3',['-B','-c',`
 from scripts.package import *
 from io import BytesIO
 assert len(SOURCES)==len(set(SOURCES))
@@ -16,7 +16,8 @@ with tempfile.TemporaryDirectory() as tmp:
         except ValueError: pass
         else: raise AssertionError('unexpected private value')
     sample.write_text('safe')
-    (root/'link').symlink_to(sample)
+    if __import__('os').name=='nt': (root/'link').hardlink_to(sample)
+    else: (root/'link').symlink_to(sample)
     try: read_checked(root,'link')
     except ValueError: pass
     else: raise AssertionError('symlink followed')

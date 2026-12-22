@@ -1,8 +1,8 @@
 # Set up your research library
 
-For first use, create an empty, dedicated macOS vault. Other collections are not imported.
+For first use, create an empty, dedicated vault on macOS or Windows. Other collections are not imported.
 
-**Already using the public plugin?** Finish syncing and close the vault everywhere. Keep the old plugin files, then replace only `main.js`, `manifest.json` and `styles.css`. Open on one Mac and choose **Back up and upgrade**. A verified ZIP is required once per upgrade, even if daily backups are off. Choose **Later** to pause. Return with **Set up research library**. See [[Help/Backups and synchronization|Rollback steps]].
+**Already using the public plugin?** Finish syncing and close the vault everywhere. Keep the old plugin files, then replace only `main.js`, `manifest.json` and `styles.css`. Open on one computer and choose **Back up and upgrade**. A verified ZIP is required once per upgrade, even if daily backups are off. Choose **Later** to pause. Return with **Set up research library**. See [[Help/Backups and synchronization|Rollback steps]].
 
 1. Create a new empty vault in Obsidian.
 2. Install and enable PDF++ through Settings → Community plugins. Version 0.40.31 is the tested integration. Enable native PDF editing through PDF++ if you want standard PDF highlights; Research Library enables deletion confirmations when its integration starts.

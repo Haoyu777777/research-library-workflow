@@ -26,11 +26,13 @@
 
 In **Settings → Research Library Workflow → Open setup**, enable **Local backups** to allow the backup command and daily backups. They are off by default. The plugin writes ZIP archives and hash manifests under `~/Documents/Research Library Backups`. Treat them as private. Check whether another service syncs your Documents folder.
 
-Research Library does not provide synchronization. Keep files available offline on both Macs, use the same plugin release and finish syncing before switching. Avoid editing a shared PDF on both devices at once. To share a reading position, focus the PDF and run **Save reading place for both Macs**.
+Research Library does not provide synchronization. Keep files available offline on both computers, use the same plugin release and finish syncing before switching. Avoid editing a shared PDF on both devices at once. To share a reading position, focus the PDF and run **Save reading place for all devices** (called **Save reading place for both Macs** in 0.2.0).
 
 ## Optional PDF compilation
 
 Choose **Home → More → Export LaTeX** to save the source, selected BibTeX entries and images. Open **Edit LaTeX** on a saved export to revise or recompile it.
+
+Windows preview users can save and edit the exported files, then choose **Show in File Explorer** and compile in an external editor. The following steps apply to macOS.
 
 1. Open **Home → More → PDF setup** on each Mac.
 2. If necessary, install [Tectonic](https://formulae.brew.sh/formula/tectonic) separately. With Homebrew, run `brew install tectonic`. The plugin checks the usual Homebrew locations, `~/.local/bin` and `~/.cargo/bin`.
@@ -47,12 +49,12 @@ Open **Home → More → AI transcription settings → Find local models**. Disc
 
 ## Upgrading a public installation
 
-**Development build 0.2.1 only.** The downloadable 0.2.0 alpha is for new vaults. This procedure applies to an existing public Research Library installation, including the setup format used by 0.1.1 and 0.2.0.
+**Development builds from 0.2.1 onward.** The downloadable 0.2.0 alpha is for new vaults. This procedure applies to an existing public Research Library installation, including the setup format used by 0.1.1 and 0.2.0.
 
 1. Finish syncing, close the vault on every device and keep a copy of your previous plugin files. Replace only `main.js`, `manifest.json` and `styles.css`. Preserve the plugin folder and all user data in it.
-2. Open the vault on one Mac. **Later** leaves the plugin inactive. Run **Set up research library** to return. **Back up and upgrade** creates and verifies a one-time local ZIP before recording the version. Allow space for a temporary copy and the archive. The daily backup preference stays unchanged.
+2. Open the vault on one computer. **Later** leaves the plugin inactive. Run **Set up research library** to return. **Back up and upgrade** creates and verifies a one-time local ZIP before recording the version. Allow space for a temporary copy and the archive. The daily backup preference stays unchanged.
 3. Earlier builds did not record the exact plugin version. If setup reports mismatched Home and settings, an unknown format or a newer recorded version, pause and check your files. After an interruption, reopen setup. Keep all devices on the same version before resuming work.
 
-For rollback, open **Settings → Research Library Workflow → Upgrade backups → Show in Finder** on the Mac that performed the upgrade. Extract the ZIP to a separate folder outside sync. Reinstall the previous three plugin files in that copy before opening it. Later edits remain in the working vault. See [full rollback instructions](docs/Backups%20and%20synchronization.md#roll-back-a-plugin-update).
+For rollback, open **Settings → Research Library Workflow → Upgrade backups → Show in Finder** or **Show in File Explorer** on the computer that performed the upgrade. Extract the ZIP to a separate folder outside sync. Reinstall the previous three plugin files in that copy before opening it. Later edits remain in the working vault. See [full rollback instructions](docs/Backups%20and%20synchronization.md#roll-back-a-plugin-update).
 
 [Back to the walkthrough](README.md#try-a-paper-in-five-minutes)

@@ -74,7 +74,7 @@ module.exports=class Housekeeping extends Modal{
     this.refresh=bar.createEl('button',{text:'Scan again'});
     this.refresh.onclick=()=>this.start();
     this.list=body.createDiv({cls:'rl-tidy-list'});
-    body.createDiv({cls:'research-meta',text:'Review only. Keep hides an item on this Mac until its contents or path change.'});
+    body.createDiv({cls:'research-meta',text:'Review only. Keep hides an item on this computer until its contents or path change.'});
     this.start();
   }
   async start(){

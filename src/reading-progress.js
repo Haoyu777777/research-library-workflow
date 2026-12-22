@@ -24,7 +24,7 @@ class ReadingProgress{
    p.registerInterval(window.setInterval(()=>this.sample(),750));
    p.registerEvent(w.on('active-leaf-change',()=>{this.pending=null;this.refresh();}));
   });
-  p.addCommand({id:'save-reading-place',name:'Save reading place for both Macs',callback:()=>p.run(()=>this.share())});
+  p.addCommand({id:'save-reading-place',name:require('./desktop').readingCommand,callback:()=>p.run(()=>this.share())});
  }
  get(m){return latest(m,this.local[edition(m)]);}
  label(m){
@@ -94,7 +94,7 @@ class ReadingProgress{
      (saved.time!==seen.time||saved.page!==seen.page||saved.total!==seen.total))
     throw Error('The shared reading place changed. Check Resume before saving again.');
    if(valid(saved,id)&&saved.time>pos.time)
-    throw Error('The shared reading place is newer. Check the clocks on both Macs before saving.');
+    throw Error('The shared reading place is newer. Check the clocks on both devices before saving.');
    m.reading_place=pos;
   });
   this.sessions.set(path,{ref,id,start:page});this.pending=null;

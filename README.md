@@ -17,7 +17,15 @@ The published **0.2.0 alpha** requires macOS, Obsidian 1.12.7 or later, [PDF++](
 3. Restart Obsidian and enable **Research Library Workflow** under Community plugins. If the welcome screen stays closed, press **⌘P** and run **Set up research library**.
 4. Check **Set up this empty vault** and choose **Create my research library**. Start on **Home → Papers**.
 
-The plugin is distributed manually. Windows, Linux and mobile are unsupported. The [0.2.1 development build](GUIDE.md#upgrading-a-public-installation) adds upgrade protection for existing public installations. That feature is absent from the 0.2.0 download.
+### Windows preview from source
+
+The **0.3.0 development build** adds Windows desktop support and [upgrade protection](GUIDE.md#upgrading-a-public-installation). The 0.2.0 download above is macOS only. Linux and mobile remain unsupported.
+
+1. [Build from source](CONTRIBUTING.md#build-from-source) or use the installer ZIP from a trusted local build. Create an empty test vault with a short path such as `C:\ResearchTest`. Install and enable PDF++ in Obsidian 1.12.7 or later.
+2. Copy the three files in `dist` into `.obsidian\plugins\research-library-workflow` inside the vault. If using the desktop ZIP, extract the included folder into `.obsidian\plugins` instead.
+3. Restart Obsidian, enable the plugin and use **Ctrl+P → Set up research library**. Move any default Welcome note outside the test vault first.
+
+Use **Ctrl+Shift+M** to comment on selected PDF text. **Save export** and **Edit LaTeX** work on Windows. For PDF output, use **Show in File Explorer** and compile in your own editor. See the [Windows smoke test](CONTRIBUTING.md#windows-smoke-test) before using real papers.
 
 ## Try a paper in five minutes
 
@@ -70,16 +78,16 @@ Open **Dependencies → Proof map**. The map below shows the lemma used directly
 
 ## Privacy
 
-Reading, writing, search and review work offline. No account or AI service is required. Online citation lookup and downloads are explicit actions for reading sources. **My own draft** keeps those actions off. A sync service you configure separately can still copy the vault. [See what stays local and what can leave your Mac](GUIDE.md#files-and-network-access).
+Reading, writing, search and review work offline. No account or AI service is required. Online citation lookup and downloads are explicit actions for reading sources. **My own draft** keeps those actions off. A sync service you configure separately can still copy the vault. [See what stays local and what can leave your computer](GUIDE.md#files-and-network-access).
 
 ## Roadmap
 
 | Stage | Focus |
 | --- | --- |
 | [Available in 0.2.0](https://github.com/Haoyu777777/research-library-workflow/releases/tag/0.2.0) | macOS alpha for new vaults, including results, notebooks, proof maps and LaTeX export |
-| [On main](CHANGELOG.md) | Verified backups before upgrades, version checks and safer PDF writes |
-| Next validation | Independent installation on a second Mac, upgrade and rollback checks, local model testing |
-| Planned | Windows compatibility and preparation for Obsidian Community Plugins review |
+| [On main](CHANGELOG.md) | Windows desktop preview, verified backups before upgrades, version checks and safer PDF writes |
+| Next validation | Hands-on testing in Windows Obsidian and on a second Mac, upgrade and rollback checks, local model testing |
+| Planned | Preparation for Obsidian Community Plugins review |
 
 ## Feedback and contributions
 

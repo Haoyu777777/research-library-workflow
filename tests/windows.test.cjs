@@ -1,0 +1,118 @@
+const test=require('node:test'),assert=require('node:assert/strict');
+const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),vm=require('node:vm');
+const {createRequire}=require('node:module');
+function win(name,mocks={},suffix=''){
+ const file=require.resolve('../src/'+name),native=createRequire(file),module={exports:{}};
+ vm.runInNewContext(fs.readFileSync(file,'utf8')+suffix,{
+  module,Buffer,AbortController,require:id=>mocks[id]||native(id),
+  process:{platform:'win32',env:{SystemRoot:'C:\\Windows'}}
+ });
+ return module.exports;
+}
+const D=win('desktop',{path:path.win32});
+const obsidian={Modal:class{},Notice:class{},FileView:class{}};
+test('Windows setup preserves the empty-vault and PDF++ checks',()=>{
+ const {availability}=require('../src/setup-policy');
+ const opts={platform:'win32',files:[],pdfAvailable:true,pdfCompatible:true};
+ assert(availability(opts).ok);
+ assert.match(availability({...opts,files:['Welcome.md']}).reason,/File Explorer/);
+ assert(!availability({...opts,pdfCompatible:false}).ok);
+ assert(!availability({...opts,pdfAvailable:false}).ok);
+ assert(availability({...opts,files:['Home.md'],ready:true}).ok);
+});
+test('Native directories, hidden workspace state and explorer paths',()=>{
+ assert.equal(D.relative('.obsidian\\workspace.json'),'.obsidian/workspace.json');
+ assert.equal(D.backupFolder('C:\\Work','D:\\Local',false),'D:\\Local\\Research Library Workflow\\Backups');
+ assert.equal(D.backupFolder('C:\\Work',null,true),'C:\\Work\\AppData\\Local\\Research Library Workflow\\Upgrade Backups');
+ assert.throws(()=>D.archiveTool('relative'));
+ assert.equal(D.fileManager,'File Explorer');
+ const file={path:'Exports/Proof/main.tex'},vault={adapter:{getBasePath:()=>'C:\\Work'},getAbstractFileByPath:()=>file};
+ let target;
+ const explorer=win('desktop',{path:path.win32,electron:{shell:{showItemInFolder:p=>target=p}}});
+ explorer.reveal(vault,file);
+ assert.equal(target,'C:\\Work\\Exports\\Proof\\main.tex');
+ assert.throws(()=>explorer.reveal(vault,{...file}),/moved/);
+});
+test('New notebook, export, project and paper names respect Windows devices',async()=>{
+ const rules=win('naming-rules',{'./desktop':D});
+ const {draft}=win('notebook',{obsidian,'./desktop':D}).helpers;
+ const {clean}=require('../src/tex-names');
+ for(const name of ['CON','nul.txt','PRN','aux.tex','COM1','Lpt9','com²','CONOUT$']){
+  assert(!D.reserved(clean(name)));
+  assert(!D.reserved(rules.safe(name)));
+  const note=draft(name,'idea');
+  assert(!D.reserved(note.path.slice(6)));
+  assert(note.text.includes('# '+name+'\n'));
+ }
+ const Projects=win('projects',{obsidian,'./desktop':D});
+ await assert.rejects(Projects.prototype.createPaperFolder.call({},'project','AUX.data'),/folder name/);
+ assert.equal(D.portable('Compute COM10... '),'Compute COM10');
+});
+test('Long Unicode stems leave space for comments, edition and collision suffix',()=>{
+ const rules=win('naming-rules',{'./desktop':D});
+ const root='C:\\Work\\'+'x'.repeat(57);
+ const vault={adapter:{getBasePath:()=>root}};
+ const name='Example - 2026 - '+'𝕏'.repeat(120)+' - v2';
+ const stem=rules.paperStem(vault,'Papers','References',name,2);
+ assert(stem.endsWith(' - v2 (2)'));
+ assert(!stem.includes('\uFFFD')&&Buffer.from(stem).toString()===stem);
+ assert((root+'/Annotations/'+stem+'/'+'A'.repeat(45)+'.md').length<=240);
+ assert.throws(()=>D.room(vault,'p'.repeat(200),'.pdf'),/shorter/);
+ const found={path:'ABC.md'};
+ assert.equal(D.lookup({getAbstractFileByPath:()=>null,getAbstractFileByPathInsensitive:()=>found},'abc.md'),found);
+});
+test('Use the system archive tool with literal arguments and stop on failure',async()=>{
+ const calls=[];
+ const archive=win('backup-archive',{path:path.win32,child_process:{execFile:(...a)=>{calls.push(a);a[3]();}}});
+ const snapshot='D:\\Temp\\-A & B',zip='D:\\Output\\vault.partial';
+ const restore=await archive.create(snapshot,zip);
+ await restore();
+ assert.deepEqual([...calls[0][1]],['--format=zip','-c','-f',zip,'--','-A & B']);
+ assert.deepEqual([...calls[1][1]],['-x','-f',zip]);
+ for(const [exe,,opts] of calls){
+  assert.equal(exe,'C:\\Windows\\System32\\tar.exe');
+  assert(!opts.shell&&opts.windowsHide);
+  assert.equal(opts.cwd,'D:\\Temp');
+ }
+ const missing=win('backup-archive',{child_process:{execFile:(_a,_b,_c,cb)=>cb({code:'ENOENT'})}});
+ await assert.rejects(missing.create(snapshot,zip),/missing/);
+});
+test('ZIP restore preserves hidden settings and Unicode in an isolated workspace',{skip:!['win32','darwin'].includes(process.platform)},async t=>{
+ const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'rl-archive-'));
+ t.after(()=>fs.rmSync(tmp,{recursive:true,force:true}));
+ const folder=path.join(tmp,'-A & B'),zip=path.join(tmp,'verify.partial');
+ const input=path.join(folder,'.obsidian','notes δ.md');
+ fs.mkdirSync(path.dirname(input),{recursive:true});
+ fs.writeFileSync(input,'∆\r\n');
+ const tool=process.platform==='darwin'?'/usr/bin/tar':D.archiveTool(process.env.SystemRoot);
+ const restore=await require('../src/backup-archive').roundTrip(folder,zip,tool);
+ assert.equal(fs.readFileSync(zip).subarray(0,2).toString(),'PK');
+ fs.rmSync(folder,{recursive:true});
+ await restore();
+ assert.equal(fs.readFileSync(input,'utf8'),'∆\r\n');
+});
+test('Windows exports and edits LaTeX without exposing or running a compiler',async()=>{
+ let calls=0;
+ const compiler=win('tex-compile',{child_process:{execFile:()=>calls++}});
+ await assert.rejects(compiler.prepare(),/Save export/);
+ await assert.rejects(compiler.compile({text:'example',images:[]}),/Save export/);
+ assert.equal(calls,0);
+ const buttons={},saved=new Map(),source={path:'Exports/Example/main.tex',name:'main.tex'};
+ const vault={adapter:{list:()=>({folders:[],files:[]})},createFolder(){},create:(f,s)=>saved.set(f,s),
+  getAbstractFileByPath:f=>f===source.path?source:null,read:f=>saved.get(f.path),process:(f,fn)=>saved.set(f.path,fn(saved.get(f.path)))};
+ const el={isConnected:true,addClass(){},setText(){},createEl:()=>({...el}),createDiv:()=>el,createSpan(){}};
+ class Modal{constructor(app){Object.assign(this,{app,contentEl:el,modalEl:el,titleEl:el});}close(){}}
+ const p={app:{vault},button:(_,label,click)=>buttons[label]={click}};
+ const {Preview,SourceEditor}=win('tex-export',{obsidian:{...obsidian,Modal},'./desktop':D},'\nmodule.exports={Preview,SourceEditor};');
+ new Preview({app:p.app,p,close(){}},{name:'Example',count:1,text:'abc',bib:'citation',warnings:[],images:[]}).onOpen();
+ await buttons['Save export'].click();
+ assert.deepEqual([...saved.values()],['citation','abc']);
+ saved.set(source.path,'old');
+ const editor=new SourceEditor(p,{title:'Example'},source,'old',null);
+ editor.onOpen();
+ assert(buttons['Show in File Explorer']&&buttons['PDF options']);
+ assert(!buttons['Preview PDF']&&!buttons['Compile PDF']);
+ editor.area.value='new';editor.area.oninput();
+ await buttons['Save changes'].click();
+ assert.equal(saved.get(source.path),'new');
+});
