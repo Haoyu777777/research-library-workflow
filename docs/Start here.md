@@ -4,6 +4,10 @@
 
 ## Your first reading session
 
+Try **Explore example** in the command palette for a fictional paper. Select a highlighted statement, follow its comment, then explore the proof map and notebook. Close the example to clear it. It never changes your files or counts toward your checklist.
+
+**Home → More → Getting started** shows four steps across all projects. **Dismiss** hides the panel on this computer. To complete the last step, link to a saved result in a notebook note using **Insert research link** or **Dependencies**.
+
 1. On **Home → Papers**, choose **Add paper**, pick a PDF and confirm its details. Choose **Read PDF** on its card.
 2. Select a passage. Right-click and choose **Highlight** to mark it or **Add comment** to write beside it.
 3. Write under **My thoughts**. Choose **Open original passage** to check the source.

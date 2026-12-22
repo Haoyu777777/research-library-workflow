@@ -60,7 +60,7 @@ class Related extends Modal{
      badge.setText(file===state.last?'Last opened':'Viewed');
     }
    };
-   if(!matches.length)list.createEl('p',{text:only.checked?'No private matches with these filters. Clear Private only or try All items.':'No close matches. Try a broader filter or add a specific topic to the note.'});
+   if(!matches.length)list.createEl('p',{text:only.checked?'No private matches with these filters. Clear Private only or try All items.':!items.some(e=>e?.path!==source.path&&Similarity.usable(e))?'Add another paper or write a note on a similar topic to find connections.':'No close matches. Try a broader filter or add a specific topic to the note.'});
    const show=()=>{
     for(const {e,reasons,private:local} of matches.slice(rows.length,state.limit)){
      const file=e.file,row=list.createDiv({cls:'rl-related-row'});

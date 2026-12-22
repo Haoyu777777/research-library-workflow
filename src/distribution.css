@@ -1,3 +1,37 @@
+/* First steps use the active Obsidian theme, including before setup. */
+.rl-start {
+ margin: 16px 0 8px;
+ padding: 14px 16px;
+ border: 1px solid var(--background-modifier-border);
+ border-radius: var(--radius-m);
+ display: grid;
+ gap: 10px;
+ font-size: var(--font-ui-medium);
+ line-height: 1.5;
+}
+.rl-start-line {display:flex;align-items:center;flex-wrap:wrap;gap:6px 10px}
+.rl-start-line strong {flex:1;min-width:12ch}
+.rl-start details {margin:0}
+.rl-start summary {cursor:pointer;color:var(--text-muted);font-size:var(--font-ui-small)}
+.rl-start-task {display:flex;align-items:baseline;gap:10px;margin-top:5px}
+.rl-start-task span:first-child {width:2ch;text-align:center;color:var(--text-accent);font-variant-numeric:tabular-nums}
+.modal.rl-example {width:min(580px,94vw)}
+.rl-example .research-meta {color:var(--text-muted);font-size:var(--font-ui-small)}
+.rl-example .rl-start-line {margin-top:14px}
+.rl-example .rl-start-line button[aria-pressed] {box-shadow:none;background:transparent;padding:4px 7px}
+.rl-example .rl-start-line button[aria-pressed=true] {background:var(--background-modifier-hover);color:var(--text-accent);font-weight:600}
+.rl-example .rl-example-page {border-block:1px solid var(--background-modifier-border);margin-top:12px;padding:16px 0;line-height:1.55}
+.rl-example .rl-example-page .research-meta:not(:first-child) {margin-top:14px}
+.rl-example button.rl-excerpt {
+ display:block;text-align:left;white-space:normal;overflow-wrap:anywhere;
+ width:100%;height:auto;line-height:1.55;padding:9px 6px;margin-top:5px;
+ font-size:var(--font-text-size);font-family:var(--font-text);
+ color:var(--text-normal);box-shadow:none;background:transparent;
+}
+.rl-example button.rl-excerpt:hover {background:var(--background-modifier-hover)}
+.rl-example mark {color:inherit;background:var(--text-highlight-bg)}
+.rl-example .rl-start-line:last-child {justify-content:flex-end}
+
 /* Hide technical property panels only on rendered Research Library pages. */
 body.research-library-ui .markdown-preview-view:has(.block-language-research-library) .metadata-container,
 body.research-library-ui .markdown-preview-view:has(.block-language-research-library) .inline-title {

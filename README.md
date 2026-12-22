@@ -2,7 +2,7 @@
 
 Read a PDF in Obsidian, write mathematics beside a highlight, and trace a proof back to the exact passage you used.
 
-**[Download the macOS alpha](https://github.com/Haoyu777777/research-library-workflow/releases/download/0.2.0/research-library-workflow-0.2.0-macos-alpha.zip)** · [Install](#install) · [15-second demo](https://raw.githubusercontent.com/Haoyu777777/research-library-workflow/main/media/walkthrough.gif) · [Troubleshooting](GUIDE.md#troubleshooting) · [Roadmap](#roadmap)
+**[Download 0.3.0 for Windows and macOS](https://github.com/Haoyu777777/research-library-workflow/releases/download/0.3.0/research-library-workflow-0.3.0-desktop-alpha.zip)** · [Install](#install) · [15-second demo](https://raw.githubusercontent.com/Haoyu777777/research-library-workflow/main/media/walkthrough.gif) · [Troubleshooting](GUIDE.md#troubleshooting) · [Roadmap](#roadmap)
 
 ![A highlighted lemma about tree distances beside its linked Markdown note, a rendered parity formula and an open question](https://raw.githubusercontent.com/Haoyu777777/research-library-workflow/main/media/reading.png)
 
@@ -10,22 +10,18 @@ Read a PDF in Obsidian, write mathematics beside a highlight, and trace a proof 
 
 ## Install
 
-The published **0.2.0 alpha** requires macOS, Obsidian 1.12.7 or later, [PDF++](https://github.com/RyotaUshio/obsidian-pdf-plus) and a **new, empty vault**. Use copies of your papers while testing. Highlights and comments can change the PDF itself.
+Use **Obsidian Desktop 1.12.7 or later** and a **new, empty vault**. Work with copies while testing. Highlights and comments can modify the PDF. Already using a public version? Follow the [upgrade guide](GUIDE.md#upgrading-a-public-installation) instead.
 
-1. Create a vault and move any default Welcome note outside it. In **Settings → Community plugins**, install and enable **PDF++**. The tested version is 0.40.31.
-2. Extract the [macOS plugin ZIP](https://github.com/Haoyu777777/research-library-workflow/releases/download/0.2.0/research-library-workflow-0.2.0-macos-alpha.zip). Copy the entire `research-library-workflow` folder into the vault’s `.obsidian/plugins/` folder. In Finder, press **⌘⇧.** to show hidden folders.
-3. Restart Obsidian and enable **Research Library Workflow** under Community plugins. If the welcome screen stays closed, press **⌘P** and run **Set up research library**.
-4. Check **Set up this empty vault** and choose **Create my research library**. Start on **Home → Papers**.
+1. Create a dedicated vault. Move any default `Welcome.md` outside it. In **Settings → Community plugins**, install and enable [PDF++](https://github.com/RyotaUshio/obsidian-pdf-plus). We tested version 0.40.31.
+2. Extract the [desktop alpha ZIP](https://github.com/Haoyu777777/research-library-workflow/releases/download/0.3.0/research-library-workflow-0.3.0-desktop-alpha.zip). Copy the included `research-library-workflow` folder into `.obsidian/plugins/` inside the vault. In Finder, press **⌘⇧.** to see hidden folders. In File Explorer, enter the vault path followed by `\.obsidian\plugins`.
+3. Restart Obsidian. Enable **Research Library Workflow** under Community plugins. To reopen setup, press **Ctrl+P** or **⌘P** and run **Set up research library**.
+4. Check **Set up this empty vault**, then choose **Create my research library**. Open **Home → Papers → Add paper**.
 
-### Windows preview from source
+**Windows preview.** Automated Windows tests passed. Hands-on Obsidian testing is pending. Use **Save export → Edit LaTeX → Show in File Explorer** to compile externally. Integrated PDF compilation requires macOS. See the [Windows checklist](CONTRIBUTING.md#windows-smoke-test).
 
-The **0.3.0 development build** adds Windows desktop support and [upgrade protection](GUIDE.md#upgrading-a-public-installation). The 0.2.0 download above is macOS only. Linux and mobile remain unsupported.
+### Getting started on the development branch
 
-1. [Build from source](CONTRIBUTING.md#build-from-source) or use the installer ZIP from a trusted local build. Create an empty test vault with a short path such as `C:\ResearchTest`. Install and enable PDF++ in Obsidian 1.12.7 or later.
-2. Copy the three files in `dist` into `.obsidian\plugins\research-library-workflow` inside the vault. If using the desktop ZIP, extract the included folder into `.obsidian\plugins` instead.
-3. Restart Obsidian, enable the plugin and use **Ctrl+P → Set up research library**. Move any default Welcome note outside the test vault first.
-
-Use **Ctrl+Shift+M** to comment on selected PDF text. **Save export** and **Edit LaTeX** work on Windows. For PDF output, use **Show in File Explorer** and compile in your own editor. See the [Windows smoke test](CONTRIBUTING.md#windows-smoke-test) before using real papers.
+The [development build](CONTRIBUTING.md#build-from-source) adds an optional walkthrough. Choose **Explore example** during setup or from the command palette. Follow a fictional paper from a highlighted lemma to a proof and an open question. Close the example to discard it. The 0.3.0 download uses the manual walkthrough below.
 
 ## Try a paper in five minutes
 
@@ -84,8 +80,8 @@ Reading, writing, search and review work offline. No account or AI service is re
 
 | Stage | Focus |
 | --- | --- |
-| [Available in 0.2.0](https://github.com/Haoyu777777/research-library-workflow/releases/tag/0.2.0) | macOS alpha for new vaults, including results, notebooks, proof maps and LaTeX export |
-| [On main](CHANGELOG.md) | Windows desktop preview, verified backups before upgrades, version checks and safer PDF writes |
+| [0.3.0 desktop alpha](https://github.com/Haoyu777777/research-library-workflow/releases/tag/0.3.0) | Windows preview, verified backups before upgrades and safer PDF writes |
+| [On main](CHANGELOG.md) | First steps on Home and a fictional example that stays out of the vault |
 | Next validation | Hands-on testing in Windows Obsidian and on a second Mac, upgrade and rollback checks, local model testing |
 | Planned | Preparation for Obsidian Community Plugins review |
 

@@ -1,3 +1,4 @@
+const Start=require('./onboarding');
 // One project scope, shared by each Home section and the inline search.
 const tabs=['Papers','Comments','Results','Notebook','Review'];
 const paper=e=>e.type==='paper'||e.type==='draft';
@@ -42,7 +43,13 @@ function render(p,el,bar,refs,{Search,Reading,menu}){
  if(selected)button(bar,'Open project',()=>p.open(selected.path));
  button(bar,'Folders',p.openFolders);
  button(bar,'Help',()=>p.openHelp());
- p.actionMenu(bar,menu,'More library actions');
+ p.actionMenu(bar,[
+  {title:'Getting started',icon:'list-checks',action:()=>{
+   Start.setVisible(p,true);state.tab='Papers';state.q='';
+   p.app.workspace.trigger('research-home-filter');
+  }},
+  {separator:true},...menu
+ ],'More library actions');
  p.maintenance.healthButton(el);
  const search=el.createDiv({cls:'rl-h-search'});
  const input=search.createEl('input',{attr:{type:'search','aria-label':'Search library',placeholder:'Search papers, authors, math and notes…'}});
@@ -71,6 +78,19 @@ function render(p,el,bar,refs,{Search,Reading,menu}){
   };next();
  }
  function paperPanel(){
+  const addPaper=()=>p.paperImport.open(undefined,{project,folder:p.libraryFolder==='*'?undefined:p.libraryFolder});
+  const hasAdd=Start.visible(p)&&Start.render(p,body,addPaper);
+  const newFolder=()=>p.projects.newPaperFolderModal(project,async folder=>{
+   p.libraryFolder=folder;p.libraryKind='*';p.app.workspace.trigger('research-home-filter');
+  });
+  if(!sources.length&&!refs.length){
+   if(!hasAdd)info(body,'Choose a PDF to start reading. Confirm its title and authors before saving.');
+   const tools=body.createDiv({cls:'research-actions rl-home-paperbar'});
+   if(!hasAdd)button(tools,'Add paper',addPaper,true);
+   button(tools,'New folder',newFolder);
+   if(p.libraryFolder&&p.libraryFolder!=='*')info(body,'Import folder · '+p.libraryFolder);
+   return;
+  }
   if((!p.libraryKind||p.libraryKind==='*')&&(!p.libraryFolder||p.libraryFolder==='*')){
    const last=sources.map(file=>{const m=p.fields(file);return {file,m,pos:p.reading.get(m)};})
     .filter(x=>x.pos&&Reading.helpers.state(x.m,x.pos)==='progress'&&p.paperInfo(x.file).path)
@@ -90,10 +110,8 @@ function render(p,el,bar,refs,{Search,Reading,menu}){
   const tools=body.createDiv({cls:'research-actions rl-home-paperbar'});
   const drafts=sources.filter(f=>p.fields(f).record_kind==='draft').length;
   tools.createSpan({cls:'rl-home-summary',text:[['paper',sources.length-drafts],['draft',drafts]].map(([word,n])=>n+' '+word+(n===1?'':'s')).join(' · ')});
-  button(tools,'Add paper',()=>p.paperImport.open(undefined,{project,folder:p.libraryFolder==='*'?undefined:p.libraryFolder}),true);
-  button(tools,'New folder',()=>p.projects.newPaperFolderModal(project,async folder=>{
-   p.libraryFolder=folder;p.libraryKind='*';p.app.workspace.trigger('research-home-filter');
-  }));
+  if(!hasAdd)button(tools,'Add paper',addPaper,true);
+  button(tools,'New folder',newFolder);
   const filters=body.createDiv({cls:'rl-h-filters'});
   const kind=dropdown(filters,'Show papers',[['*','All items'],['reading','Reading sources'],['progress','In progress'],['unread','Unread papers'],['read','Read papers'],['draft','Your drafts']],p.libraryKind);
   const folder=dropdown(filters,'Library folder',[['*','All folders'],...p.projects.paperFolders(project,sources).map(f=>[f,f])],p.libraryFolder);
@@ -110,7 +128,7 @@ function render(p,el,bar,refs,{Search,Reading,menu}){
    return path&&!known.has(path)&&p.pdfAnnotations.data.pdfStates[path]?.annotations?.some(a=>a.subtype==='/Highlight');
   });
   label(body,'Comments and highlights by paper');
-  if(!groups.length&&!highlightsOnly.length)info(body,'Highlight a PDF passage or add a comment to see it here.');
+  if(!groups.length&&!highlightsOnly.length)info(body,'Open a PDF and select text. Right-click → Highlight or Add comment to collect passages here.');
   rows(body,groups,group=>row(body,group.title,group.edition,()=>{
    if(group.file)return aw.openPaperIndex(group.file,group.version);
    return aw.openForWriting(group.notes[0]);
@@ -127,7 +145,7 @@ function render(p,el,bar,refs,{Search,Reading,menu}){
   button(tools,'Results library',()=>p.resultsLibrary.open(project),true);
   button(tools,'Save a result',()=>p.resultWorkflow.open(project==='*'?undefined:{project_id:project}));
   label(body,'Mathematical results · '+items.length);
-  if(!items.length)info(body,'Save a statement or classify a passage to include it here.');
+  if(!items.length)info(body,'Keep a definition, lemma or theorem here. Choose Save a result or classify a comment in Review settings.');
   rows(body,items,r=>row(body,r.heading,[subtitle(r.entry),...r.work.labels].filter(Boolean).join(' · '),()=>open(r.entry),undefined,r.entry.pinned));
  }
  function notebook(){
@@ -144,6 +162,7 @@ function render(p,el,bar,refs,{Search,Reading,menu}){
   row(body,'Pinned','Items you marked to revisit',()=>advanced({view:'pinned'}),String(pinned.length));
   row(body,'Suggestions','Result drafts and possible title matches',()=>p.resultsLibrary.open(project,'review'),String(p.resultsLibrary.counts(entries).review));
   if(projects.length)row(body,'Review sheet','Essentials you selected for a project',()=>p.projectReview.open(project));
+  if(!recent.length)info(body,'Pin an item for review or add a question to a note to revisit it here.');
   if(recent.length){
    label(body,'Recently edited');
    for(const e of recent)row(body,e.title,subtitle(e),()=>open(e),e.hasQuestions&&!e.resolved?'Open question':'›',e.pinned);

@@ -4,11 +4,11 @@ For first use, create an empty, dedicated vault on macOS or Windows. Other colle
 
 **Already using the public plugin?** Finish syncing and close the vault everywhere. Keep the old plugin files, then replace only `main.js`, `manifest.json` and `styles.css`. Open on one computer and choose **Back up and upgrade**. A verified ZIP is required once per upgrade, even if daily backups are off. Choose **Later** to pause. Return with **Set up research library**. See [[Help/Backups and synchronization|Rollback steps]].
 
-1. Create a new empty vault in Obsidian.
+1. Create a new empty vault in Obsidian. Move the default Welcome note outside the vault if present.
 2. Install and enable PDF++ through Settings → Community plugins. Version 0.40.31 is the tested integration. Enable native PDF editing through PDF++ if you want standard PDF highlights; Research Library enables deletion confirmations when its integration starts.
-3. Install the Research Library Workflow release, enable it, and open its welcome.
+3. Install the Research Library Workflow release, enable it and open **Set up research library** in the command palette. Choose **Explore example** to try a fictional paper before setup.
 4. Check **Set up this empty vault**, then choose **Create my research library**. Local backups are optional.
-5. Open Home and choose **Add a paper**. After you choose the document type, **Save PDF in** lets you pick an existing folder under **Papers** or **Drafts/PDFs**. Choose projects separately under **More options**.
+5. Open Home and choose **Add paper**. After you choose the document type, **Save PDF in** lets you pick an existing folder under **Papers** or **Drafts/PDFs**. Choose projects separately under **More options**.
 
 Local inspection runs offline. Choose **Reading source** to enable online actions. **Find citation details → Find missing details** can send the title and authors to citation services. For private PDFs, choose **My own draft** and enter details manually.
 

@@ -40,7 +40,7 @@ function fit(stem,limit){
  return stem.slice(0,limit).replace(/[\uD800-\uDBFF]$/,'').replace(/[. ]+$/,'');
 }
 function reveal(vault,file){
- if(vault.getAbstractFileByPath(file.path)!==file)throw Error('The export moved. Reopen the export.');
+ if(vault.getAbstractFileByPath(file.path)!==file)throw Error('The file moved. Reopen it and try again.');
  require('electron').shell.showItemInFolder(path.join(vault.adapter.getBasePath(),file.path));
 }
 module.exports={windows,fileManager,readingCommand,relative,archiveTool,backupFolder,reserved,portable,lookup,room,fit,reveal};

@@ -1,5 +1,6 @@
 const {Modal,Setting,Notice,PluginSettingTab,parseYaml,apiVersion}=require('obsidian');
 const Core=require('./main');
+const Start=require('./onboarding');
 const Desktop=require('./desktop');
 const {MARKER,availability,pdfCompatible}=require('./setup-policy');
 const guides=require('./guide-assets');
@@ -10,11 +11,13 @@ class SetupModal extends Modal {
  constructor(plugin){super(plugin.app);this.plugin=plugin;this.accepted=false;this.backups=false;}
  async onOpen(){this.modalEl.addClass('research-dialog');this.titleEl.setText('Welcome to Research Library');await this.draw();}
  async draw(){
+  const draw=this.drawToken=Symbol();
   const el=this.contentEl;
   el.empty();
   let status;
-  try{status=await this.plugin.setupStatus();}
+  try{status=await this.plugin.setupStatus();if(draw!==this.drawToken)return;}
   catch{
+   if(draw!==this.drawToken)return;
    el.createEl('p',{text:'Could not read Home or the library settings. Finish syncing and check your backup before retrying.'});
    new Setting(el).addButton(c=>c.setButtonText('Close').onClick(()=>this.close()))
     .addButton(c=>c.setButtonText('Check again').onClick(()=>this.draw()));
@@ -44,13 +47,25 @@ class SetupModal extends Modal {
     }));
    return;
   }
-  el.createEl('p',{text:status.reason||(status.ready?'This research vault is configured. Use Home to start reading.':'Start with a new empty vault. Setup creates Home, a project, templates and Help.')});
-  if(status.ok)el.createEl('p',{text:'Manual transcription works offline. Local AI is optional. Choose My own draft for private work. Reading sources offer online citation lookups. '+(Desktop.windows?'Export LaTeX to compile in your own editor.':'PDF setup can download LaTeX packages on request.')});
- if(status.blockedFiles?.length){const list=el.createEl('ul',{cls:'research-setup-blockers'});for(const name of status.blockedFiles)list.createEl('li',{text:name});if(status.blockedFileCount>status.blockedFiles.length)el.createEl('p',{text:'And '+(status.blockedFileCount-status.blockedFiles.length)+' more files.',cls:'research-meta'});if(status.blockedFiles.includes('Welcome.md'))el.createEl('p',{text:'Obsidian’s default Welcome.md note also counts as an existing file. Move it outside this vault before trying again.'});}
+  if(!status.ready&&!status.upgrade){
+   el.createEl('p',{text:'Read PDFs, keep comments beside the source and reuse mathematical results in your notes.'});
+   new Setting(el).setName('Try a fictional paper').setDesc('No files are added.').addButton(c=>c.setButtonText('Explore example').onClick(()=>Start.example(this.plugin)));
+  }
+  const welcomeOnly=status.blockedFileCount===1&&status.blockedFiles?.[0]==='Welcome.md';
+  if(welcomeOnly){
+   new Setting(el).setName('Move Welcome.md outside this vault').setDesc('Obsidian adds this note to new vaults. Keep it somewhere safe, then choose Check again.')
+    .addButton(c=>c.setButtonText('Show in '+Desktop.fileManager).onClick(()=>{
+     const vault=this.plugin.app.vault,file=vault.getAbstractFileByPath('Welcome.md');
+     if(!file){this.draw();return;}
+     try{Desktop.reveal(vault,file);}catch{new Notice('Open the vault folder to locate Welcome.md.');}
+    }));
+  }else el.createEl('p',{text:status.reason||(status.ready?'This research vault is configured. Use Home to start reading.':'Setup creates Home, research folders and Help in this empty vault.')});
+  if(status.ok)el.createEl('p',{text:'AI is optional. Choose My own draft to keep citation lookup off. '+(Desktop.windows?'Export LaTeX to compile in your own editor.':'PDF setup can download LaTeX packages on request.')});
+ if(!welcomeOnly&&status.blockedFiles?.length){const list=el.createEl('ul',{cls:'research-setup-blockers'});for(const name of status.blockedFiles)list.createEl('li',{text:name});if(status.blockedFileCount>status.blockedFiles.length)el.createEl('p',{text:'And '+(status.blockedFileCount-status.blockedFiles.length)+' more files.',cls:'research-meta'});if(status.blockedFiles.includes('Welcome.md'))el.createEl('p',{text:'Obsidian’s default Welcome.md note also counts as an existing file. Move it outside this vault before trying again.'});}
  if(status.ok&&!status.ready){new Setting(el).setName('Set up this empty vault').setDesc('Create research folders and enable PDF++ deletion confirmations. No existing collection will be migrated.').addToggle(c=>c.setValue(this.accepted).onChange(v=>{this.accepted=v;this.startButton?.setDisabled(!v);}));}
  if(status.ok&&(!status.ready||this.plugin.activeCore))new Setting(el).setName('Local backups').setDesc('Save verified ZIPs outside this vault. Backups may contain private files.').addToggle(c=>c.setValue(status.ready?status.backupsEnabled:this.backups).onChange(async v=>{this.backups=v;if(status.ready)await this.plugin.setBackups(v);}));
  new Setting(el).addButton(c=>c.setButtonText('Close').onClick(()=>this.close())).addButton(c=>c.setButtonText('Check again').onClick(()=>this.draw()));
- if(status.ok&&!status.ready)new Setting(el).addButton(c=>{this.startButton=c;c.setButtonText('Create my research library').setCta().setDisabled(!this.accepted).onClick(async()=>{c.setDisabled(true);try{await this.plugin.initializeCollection(this.backups);this.close();await this.plugin.open('Home.md');}catch(error){new Notice(error.message,8000);c.setDisabled(!this.accepted);}});});
+ if(status.ok&&!status.ready)new Setting(el).addButton(c=>{this.startButton=c;c.setButtonText('Create my research library').setCta().setDisabled(!this.accepted).onClick(async()=>{c.setDisabled(true);try{await this.plugin.initializeCollection(this.backups);Start.setVisible(this.plugin,true);this.close();await this.plugin.open('Home.md');}catch(error){new Notice(error.message,8000);c.setDisabled(!this.accepted);}});});
  if(status.ready&&status.ok)new Setting(el).addButton(c=>c.setButtonText('Open library').setCta().onClick(async()=>{await this.plugin.activate();this.close();await this.plugin.open('Home.md');}));
  }
 }
@@ -72,7 +87,7 @@ class Settings extends PluginSettingTab {
 }
 module.exports=class ResearchLibraryDistribution extends Core {
  async open(path){const leaf=await super.open(path);if(path==='Home.md'||path.startsWith('Help/'))await leaf.setViewState({type:'markdown',state:{file:path,mode:'preview'}});return leaf;}
- async onload(){this.addSettingTab(new Settings(this.app,this));this.addCommand({id:'open-setup',name:'Set up research library',callback:()=>this.showSetup()});this.setupIcon=this.addRibbonIcon('library','Research library setup',()=>this.activeCore?this.open('Home.md'):this.showSetup());this.register(()=>{this.disposed=true;this.setupModal?.close();});this.app.workspace.onLayoutReady(()=>{this.startupTask=(async()=>{
+ async onload(){this.addSettingTab(new Settings(this.app,this));this.addCommand({id:'explore-example',name:'Explore example',callback:()=>Start.example(this)});this.addCommand({id:'open-setup',name:'Set up research library',callback:()=>this.showSetup()});this.setupIcon=this.addRibbonIcon('library','Research library setup',()=>this.activeCore?this.open('Home.md'):this.showSetup());this.register(()=>{this.disposed=true;this.exampleModal?.close();this.setupModal?.close();});this.app.workspace.onLayoutReady(()=>{this.startupTask=(async()=>{
    let status;
    try{status=await this.setupStatus();}catch{if(!this.disposed)this.showSetup();return;}
    if(this.disposed)return;
@@ -106,7 +121,7 @@ module.exports=class ResearchLibraryDistribution extends Core {
   data.distributionSetup={...data.distributionSetup,backupsEnabled:enabled};
   await this.pdfAnnotations.deletions.save();
  }
- async initializeCollection(backupsEnabled=false){if(this.initializing)throw Error('Setup is already running.');this.initializing=true;const created=[];let saved=false;try{const status=await this.setupStatus();if(status.upgrade)throw Error('Use Back up and upgrade for this library.');if(status.ready){if(!status.ok)throw Error(status.reason);await this.activate();return;}if(!status.ok)throw Error(status.reason);const files={...guides,'Home.md':'---\ntype: research-home\nresearch_library_distribution: '+MARKER+'\n---\n\n# Research library\n\nIn **Papers**, choose **Add paper**. Choose a PDF, confirm its details, then open it and select a passage to **Add comment**. Save a useful theorem as a result or leave a question for later.\n\n[[Help/Start here|Start here]]\n\n```research-library\nhome\n```\n','Search and review.md':'---\ntype: research-search\n---\n\n# Search and review\n\n```research-library\nsearch-review\n```\n'};
+ async initializeCollection(backupsEnabled=false){if(this.initializing)throw Error('Setup is already running.');this.initializing=true;const created=[];let saved=false;try{const status=await this.setupStatus();if(status.upgrade)throw Error('Use Back up and upgrade for this library.');if(status.ready){if(!status.ok)throw Error(status.reason);await this.activate();return;}if(!status.ok)throw Error(status.reason);const files={...guides,'Home.md':'---\ntype: research-home\nresearch_library_distribution: '+MARKER+'\n---\n\n# Research library\n\n```research-library\nhome\n```\n','Search and review.md':'---\ntype: research-search\n---\n\n# Search and review\n\n```research-library\nsearch-review\n```\n'};
  // Preflight every destination before writing. Never overwrite existing files.
  for(const path of Object.keys(files))if(await this.app.vault.adapter.exists(path))throw Error('Setup stopped: '+path+' already exists. Use an empty vault.');
   const vault=this.app.vault;
@@ -123,7 +138,7 @@ module.exports=class ResearchLibraryDistribution extends Core {
   if(await this.loadData())throw Error('Library settings appeared during setup. Finish syncing and reopen the vault.');
   await this.saveData({distributionSetup:{version:1,pluginVersion:this.manifest.version,backupsEnabled:!!backupsEnabled}});
   saved=true;
-  await this.activate();new Notice('Research library ready. Start with Add paper.');
+  await this.activate();
   }catch(error){
     if(!saved)await this.rollbackSetup(created,error);
     throw error;

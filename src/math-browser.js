@@ -231,7 +231,7 @@ class Browser extends Modal{
     const view=this.state.view,rows=sets[view];
     if(!rows.length){
       const empty=this.list.createDiv({cls:'rl-math-empty'});
-      empty.createEl('p',{text:view==='review'?'No suggestions match these filters.':view==='pinned'?'No pinned results match these filters.':'No results match these filters.'});
+      empty.createEl('p',{text:!this.rows.length&&!this.source&&view==='saved'?'Save a lemma, theorem or definition from a comment with More → Save result…':view==='review'?'No suggestions match these filters.':view==='pinned'?'No pinned results match these filters.':'No results match these filters.'});
       if(view!=='review'&&sets.review.length)empty.createEl('button',{text:'See suggestions'}).onclick=()=>this.buttons.review.b.click();
       if(this.state.work!=='*'||this.state.kind!=='*'||this.state.query||this.state.topic!=='*'||this.state.project!=='*')
         empty.createEl('button',{text:'Clear filters'}).onclick=()=>{

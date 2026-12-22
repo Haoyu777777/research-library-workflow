@@ -24,7 +24,7 @@ To test the interface, follow the [installation guide](README.md#install) with t
 
 Use an empty local vault and a fictional paper. The Windows CI job exercises filesystem and backup operations. Check Obsidian and PDF++ by hand before relying on the preview.
 
-1. Follow the [Windows installation steps](README.md#windows-preview-from-source). Reopen the vault and confirm Home and Help load.
+1. Follow the [installation steps](README.md#install). Reopen the vault and confirm Home and Help load.
 2. Import two copies with similar names. Check that the second copy cannot overwrite the first. Select a passage, press **Ctrl+Shift+M**, write a comment and follow its link back to the PDF. Reopen the vault to check persistence.
 3. Save a LaTeX export, edit the source, press **Ctrl+S** and choose **Show in File Explorer**. Confirm the saved text changed. The built-in compiler controls should be absent.
 4. Enable local backups, run **Back up library** and extract the ZIP into a separate directory. Check the comment, original PDF and plugin settings. Follow the [upgrade and rollback checks](GUIDE.md#upgrading-a-public-installation) on a disposable copy.

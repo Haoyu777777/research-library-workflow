@@ -1,6 +1,12 @@
 # Changelog
 
-## Unreleased — 0.3.0
+## Unreleased — 0.4.0
+
+- Explore a fictional paper, comments, an adaptation, a proof dependency and a notebook question without creating example files.
+- Follow four first steps on Home in new vaults. Dismiss the panel or bring it back through More → Getting started.
+- Clarify empty library views and point installation instructions to the 0.3.0 desktop ZIP.
+
+## 0.3.0 — Windows and macOS alpha
 
 - Add a Windows desktop preview with File Explorer actions, keyboard hints, portable filenames and verified ZIP backups using the system tar utility.
 - Keep LaTeX export and source editing available on Windows. Integrated compilation and preview still require the macOS sandbox.
