@@ -94,10 +94,11 @@ test('Unloading Research Library cancels queued PDF operations',async()=>{
 });
 test('A reload or a rename during the final binary read cancels the write and clears the old version',async()=>{
   for(const change of ['disable','rename','reload','success']){
-    const {o}=harness(),file={path:'paper.pdf'},bytes=new Uint8Array([1,2,3]);
+    const {o}=harness(),file={path:'Papers/paper.pdf'},bytes=new Uint8Array([1,2,3]);
     const currentHash=Buffer.from(await crypto.subtle.digest('SHA-256',bytes)).toString('hex');
     const io={process(){},read:async(_,callback)=>callback({save:async()=>bytes})};
     const plus={settings:{warnEveryAnnotationDelete:true},lib:{highlight:{writeFile:{getPdfIo:()=>io}}}};
+    o.plugin.register=()=>{};
     o.app.plugins={plugins:{'pdf-plus':plus}};
     let writes=0;
     o.app.vault={

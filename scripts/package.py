@@ -154,6 +154,7 @@ SOURCES = (
     'tests/advanced-related-similarity.test.cjs',
     'tests/advanced-tex-format.test.cjs',
     'tests/comment-sync.test.cjs',
+    'tests/pdf-isolation.test.cjs',
     'tests/deferred-workflows.test.cjs',
     'tests/github-docs.test.cjs',
     'tests/highlight-geometry.test.cjs',

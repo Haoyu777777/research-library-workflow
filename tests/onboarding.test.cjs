@@ -177,7 +177,7 @@ test('PDF menu explains read-only selections and uses the supported writer for e
  const selection={file:reader.file,page:1,rects:[[1,2,3,4]]};
  const flow=Object.assign(Object.create(Workflow.prototype),{
   app:{workspace:{getLeavesOfType:()=>[{view:{file:reader.file,viewer:{child:reader}}}]}},
-  plugin:{pdfAnnotations:owner,run:fn=>fn()},readSelection:()=>selection,
+  plugin:{app:{vault:{getAbstractFileByPath:()=>reader.file}},pdfAnnotations:owner,run:fn=>fn()},readSelection:()=>selection,
   saveHighlight:()=>events.push('highlight'),capture:()=>events.push('comment')
  });
  function actions(){

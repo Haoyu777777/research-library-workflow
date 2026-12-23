@@ -2,6 +2,7 @@
 
 ## Unreleased — 0.4.1
 
+- Keep PDF++ controls, saves and recovery scoped to library papers. Ask before deleting a library mark when PDF++ warnings are off. Leave vault and PDF++ preferences unchanged.
 - Guard file creation, moves and edits against unsafe paths and collisions. Keep changed notes and citation files during failed saves, and recheck annotation contents before moving a note to trash.
 - Limit search, catalogs, health scans and new PDF detection to library paths. Moving files out of scope clears queued indexing and PDF notices. Shared-vault setup remains disabled.
 - Centralize library paths and paper ownership checks. Continue to require a dedicated vault.

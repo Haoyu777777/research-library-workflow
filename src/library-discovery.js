@@ -4,7 +4,8 @@ const {dedicated,forConfig}=require('./library-scope');
 const instances=new WeakMap();
 const indexAreas=['references','annotations','results','projects','notes','proofs'];
 class Discovery {
- constructor(vault,scope){
+ constructor(vault,scope,plugin){
+  this.plugin=plugin;
   this.vault=vault;
   this.scope=scope;
  }
@@ -18,6 +19,24 @@ class Discovery {
   return !!name&&/\.md$/i.test(name)&&indexAreas.some(area=>path.startsWith(this.scope.paths[area]+'/'));
  }
  pdf(file){return file?.extension?.toLowerCase()==='pdf'&&this.scope.importablePDF(file.path);}
+ // Discovery includes inbox PDFs. Annotation editing has a narrower boundary.
+ annotationPDF(name){
+  const s=this.scope;
+  if(!s.importablePDF(name))return false;
+  const paper=s.under(name,'papers')||s.under(name,'drafts');
+  if(!s.root&&paper)return true;
+  if(s.root&&!paper||s.under(name,'inbox'))return false;
+  const refs=this.markdown('references').map(file=>({file,path:file.path,m:this.plugin.fields(file)}));
+  if(!s.root)return refs.some(row=>row.m?.source_pdf===name);
+  const owner=s.pdfOwner(name,refs);
+  return !!owner&&this.validSources(owner.m)&&this.current(owner.file,owner.path);
+ }
+ annotationPath(name){return this.scope.under(name,'annotations')&&/\.md$/i.test(name);}
+ annotationLink(link){return this.annotationPath(link?.note)&&this.annotationPDF(link.pdf);}
+ manages(file){return this.annotationPDF(file?.path)&&this.current(file,file.path);}
+ requirePDF(file,path=file?.path){
+  if(!this.annotationPDF(path)||!this.current(file,path))throw Error('The PDF moved or is outside the library. Open the saved paper again.');
+ }
  editors(workspace){
   return (workspace?.getLeavesOfType?.('markdown')||[]).filter(leaf=>this.scope.contains(leaf.view.file?.path));
  }
@@ -68,7 +87,7 @@ module.exports=function discovery(plugin){
  // Production setup still uses the dedicated layout. Folder scopes are injected
  // by isolated tests, never inferred from settings or a folder name.
  const scope=plugin.libraryScope??(config==='.obsidian'?dedicated:forConfig(config));
- const value=Object.freeze(Object.assign(new Discovery(vault,scope),{config,override:plugin.libraryScope}));
+ const value=Object.freeze(Object.assign(new Discovery(vault,scope,plugin),{config,override:plugin.libraryScope}));
  instances.set(plugin,value);
  return value;
 };

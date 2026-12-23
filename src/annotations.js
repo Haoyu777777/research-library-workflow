@@ -49,6 +49,8 @@ module.exports=class AnnotationWorkflow {
     this.plugin.registerDomEvent(document,'selectionchange',()=>{const selected=this.readSelection();if(selected)this.lastSelection={...selected,at:Date.now()};});
     const schedule=()=>{if(this.frame)return;this.frame=requestAnimationFrame(()=>{this.frame=null;this.attachToolbars();});};
     this.plugin.registerEvent(this.app.workspace.on('layout-change',schedule));
+    this.plugin.registerEvent(this.app.workspace.on('file-open',schedule));
+    this.plugin.registerEvent(this.app.vault.on('rename',schedule));
     this.plugin.registerEvent(this.app.workspace.on('active-leaf-change',schedule));
     this.plugin.registerEvent(this.app.vault.on('rename',(file,oldPath)=>{if(!discover(this.plugin).scope.contains(oldPath))return;for(const [key,path] of this.created)if(path===oldPath){if(discover(this.plugin).scope.contains(file.path))this.created.set(key,file.path);else this.created.delete(key);}}));
     const observer=new MutationObserver(records=>{if(records.some(r=>[...r.addedNodes].some(n=>n.nodeType===1&&(n.matches?.('.pdf-toolbar,.pdf-toolbar-right')||n.querySelector?.('.pdf-toolbar')))))schedule();});
@@ -67,6 +69,7 @@ module.exports=class AnnotationWorkflow {
     return 'PDF editing is unavailable. Check that PDF++ is enabled and compatible, then reopen the PDF.';
   }
   pdfMenu(menu,data){
+    if(!discover(this.plugin).manages(menu.child?.file))return;
     const selected=this.readSelection(),annotation=this.fromAnnotationMenu(menu,data);
     const selection=selected?.file===menu.child?.file&&selected?.page===data.pageNumber?selected:null;
     if(!annotation&&!selection)return;
@@ -136,7 +139,7 @@ module.exports=class AnnotationWorkflow {
       return m.source_page===source.page&&(name?name===marker.nm:m.annotation_id===marker.id);
     });
   }
-  isAnnotation(file){return ['imported-annotation','research-annotation'].includes(this.plugin.fields(file).type);}
+  isAnnotation(file){return discover(this.plugin).annotationPath(file?.path)&&['imported-annotation','research-annotation'].includes(this.plugin.fields(file).type);}
   annotations(){
     const lib=discover(this.plugin);
     return lib.markdown('annotations').filter(f=>this.isAnnotation(f)&&(!lib.scope.root||lib.validSources(this.plugin.fields(f))));
@@ -169,6 +172,7 @@ module.exports=class AnnotationWorkflow {
   }
   async readPdf(file){
     await loadPdfJs();
+    discover(this.plugin).requirePDF(file);
     const bytes=new Uint8Array(await this.app.vault.readBinary(file));
     const pdf=await window.pdfjsLib.getDocument({data:bytes,cMapPacked:true,cMapUrl:'/lib/pdfjs/cmaps/',standardFontDataUrl:'/lib/pdfjs/standard_fonts/'}).promise;
     return pdf;
@@ -208,6 +212,7 @@ module.exports=class AnnotationWorkflow {
   async highlightRows(file,version,notes,readOnly=false){
     const owner=this.plugin.pdfAnnotations;
     if(!file)return;
+    if(!discover(this.plugin).manages(file))return;
     const bytes=await this.app.vault.readBinary(file),revision=await sha(bytes);
     let state=owner.data.pdfStates[file.path];
     if(readOnly&&state?.currentHash!==revision)return;
@@ -420,7 +425,7 @@ module.exports=class AnnotationWorkflow {
     if(event.button!==0||event.metaKey||event.ctrlKey||event.altKey||event.shiftKey||event.detail>1)return;
     const target=event.target instanceof Element?event.target:event.target?.parentElement,page=target?.closest('.page[data-page-number]');
     if(!page||target.closest('a,button,input,textarea,.popupWrapper,.annotationEditorLayer'))return;
-    const leaf=this.app.workspace.getLeavesOfType('pdf').find(l=>l.view.containerEl.contains(page));if(!leaf?.view.file)return;
+    const leaf=this.app.workspace.getLeavesOfType('pdf').find(l=>l.view.containerEl.contains(page));if(!discover(this.plugin).manages(leaf?.view.file))return;
     const selection=window.getSelection();if(selection&&!selection.isCollapsed&&selection.toString().trim())return;
     const number=Number(page.dataset.pageNumber),state=this.plugin.pdfAnnotations.data.pdfStates[leaf.view.file.path];
     const notes=this.annotations().filter(f=>{const m=this.plugin.fields(f);return m.source_pdf===leaf.view.file.path&&m.source_page===number&&m.source_sha256===state?.version;});
@@ -455,8 +460,8 @@ module.exports=class AnnotationWorkflow {
   }
   activePdf(){
     const active=this.app.workspace.activeLeaf;
-    if(active?.view?.getViewType()==='pdf')return active;
-    return this.app.workspace.getLeavesOfType('pdf').find(l=>l.view.containerEl.contains(document.activeElement));
+    if(active?.view?.getViewType()==='pdf')return discover(this.plugin).manages(active.view.file)?active:null;
+    return this.app.workspace.getLeavesOfType('pdf').find(l=>l.view.containerEl.contains(document.activeElement)&&discover(this.plugin).manages(l.view.file));
   }
   selectionRects(pageView,coordinates,range){
     const layer=pageView.textLayer?.textLayer||pageView.textLayer;
@@ -480,7 +485,7 @@ module.exports=class AnnotationWorkflow {
   readSelection(expectedLeaf){
     const selected=window.getSelection();if(!selected||selected.isCollapsed||!selected.toString().trim())return null;
     const anchor=selected.anchorNode?.parentElement,pageEl=anchor?.closest('.page[data-page-number]');if(!pageEl)return null;
-    const leaf=this.app.workspace.getLeavesOfType('pdf').find(l=>l.view.containerEl.contains(pageEl));if(!leaf?.view.file||(expectedLeaf&&leaf!==expectedLeaf))return null;
+    const leaf=this.app.workspace.getLeavesOfType('pdf').find(l=>l.view.containerEl.contains(pageEl));if(!discover(this.plugin).manages(leaf?.view.file)||(expectedLeaf&&leaf!==expectedLeaf))return null;
     const page=Number(pageEl.dataset.pageNumber),range=selected.getRangeAt(0);
     const end=(selected.focusNode?.nodeType===1?selected.focusNode:selected.focusNode?.parentElement)?.closest?.('.page[data-page-number]');
     if(end!==pageEl)return null;
@@ -500,7 +505,13 @@ module.exports=class AnnotationWorkflow {
   }
   attachToolbars(){
     for(const leaf of this.app.workspace.getLeavesOfType('pdf')){
-      const toolbar=leaf.view.containerEl.querySelector('.pdf-toolbar-right');if(!toolbar||toolbar.querySelector('.research-comment-button'))continue;
+      const toolbar=leaf.view.containerEl.querySelector('.pdf-toolbar-right');
+      if(!toolbar)continue;
+      if(!discover(this.plugin).manages(leaf.view.file)){
+        for(const button of this.buttons)if(toolbar.contains(button)){button.remove();this.buttons.delete(button);}
+        continue;
+      }
+      if(toolbar.querySelector('.research-comment-button'))continue;
       const button=toolbar.createEl('button',{cls:'pdf-toolbar-button clickable-icon research-comment-button',attr:{'aria-label':'Add comment','title':Desktop.windows?'Add comment · Ctrl+Shift+M':'Add comment · ⌘⇧M'}});
       setIcon(button,'message-square-plus');this.buttons.add(button);
       let selection=null;
@@ -535,6 +546,7 @@ module.exports=class AnnotationWorkflow {
       else if(leaf?.view.file){const page=leaf.view.viewer.child.pdfViewer.pdfViewer.currentPageNumber;source={file:leaf.view.file,page,rect:null,text:'',sourceLink:`${leaf.view.file.path}#page=${page}`};}
     }
     if(!source?.file)throw new Error('Select a passage in the PDF first, then choose Add comment.');
+    discover(this.plugin).requirePDF(source.file);
     if(!source.annotationId&&source.rects?.length){
       const leaf=this.app.workspace.getLeavesOfType('pdf').find(l=>l.view.file===source.file);
       const reader=leaf?.view.viewer?.child;
@@ -584,6 +596,7 @@ module.exports=class AnnotationWorkflow {
     const host=panel.createDiv();
     let task;
     try{
+      discover(this.plugin).requirePDF(mark.file);
       const bytes=await this.app.vault.readBinary(mark.file);
       if(await sha(bytes)!==mark.revision){host.setText('The PDF changed. Refresh the list to see this passage.');return;}
       if(!host.isConnected)return;
@@ -652,7 +665,7 @@ module.exports=class AnnotationWorkflow {
       for(const file of notes){
         const m={...this.plugin.fields(file)};if(m.annotation_format===2)continue;
         const pdfFile=this.app.vault.getAbstractFileByPath(m.source_pdf);if(!pdfFile||!m.annotation_rect)continue;
-        if(!documents.has(pdfFile.path)){await loadPdfJs();const bytes=await this.app.vault.readBinary(pdfFile);documents.set(pdfFile.path,await window.pdfjsLib.getDocument({data:new Uint8Array(bytes),cMapPacked:true,cMapUrl:'/lib/pdfjs/cmaps/',standardFontDataUrl:'/lib/pdfjs/standard_fonts/'}).promise);}
+        if(!documents.has(pdfFile.path)){await loadPdfJs();discover(this.plugin).requirePDF(pdfFile);const bytes=await this.app.vault.readBinary(pdfFile);documents.set(pdfFile.path,await window.pdfjsLib.getDocument({data:new Uint8Array(bytes),cMapPacked:true,cMapUrl:'/lib/pdfjs/cmaps/',standardFontDataUrl:'/lib/pdfjs/standard_fonts/'}).promise);}
         const doc=documents.get(pdfFile.path),page=await doc.getPage(m.source_page),raw=await this.app.vault.read(file);
         const extracted=raw.match(/## Highlighted passage\s*\n([\s\S]*?)(?=\n## )/)?.[1]?.split('\n').filter(l=>l.startsWith('>')).map(l=>l.replace(/^> ?/,'')).join('\n') || '';
         const title=overrides[m.source_page] || this.title(m.annotation_comment,extracted,m.source_page),asset=await this.excerpt(page,m.annotation_rect,(await sha(new TextEncoder().encode(m.source_sha256+':'+m.annotation_id))).slice(0,20));
@@ -670,6 +683,7 @@ module.exports=class AnnotationWorkflow {
     return changed;
   }
   async importAnnotation(file,version,pageNumber,annotation,page,text){
+    discover(this.plugin).requirePDF(file);
     const existing=this.annotations().find(f=>{const m=this.plugin.fields(f);return m.source_pdf===file.path&&m.source_sha256===version&&m.annotation_id===annotation.id;});if(existing)return false;
     const comment=annotation.contentsObj?.str || annotation.contents || '',title=this.title(comment,text,pageNumber);
     const key=await sha(new TextEncoder().encode(`${file.path}:${version}:${annotation.id}`)),asset=await this.excerpt(page,annotation.rect,key.slice(0,20)),path=await this.uniquePath(file,title,pageNumber,undefined,version);
