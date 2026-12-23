@@ -130,20 +130,46 @@ test('Setup allows the demo but keeps the default welcome file and waits for exp
  const file={path:'Welcome.md'};
  app.vault={getAbstractFileByPath:()=>file};
  const start=load('onboarding');
+ let release;
  const Plugin=load('entry',{obsidian:{Setting,Modal,PluginSettingTab:class{}},
+  './folder-setup':{preview:async(vault,root)=>{
+   if(root==='Slow')return new Promise(resolve=>{release=resolve;});
+   return root==='Taken'?{error:'Choose another name'}:{root,folders:[root+'/Papers'],notes:[root+'/Home.md']};
+  }},
   './desktop':{fileManager:'Finder',reveal:(_,f)=>calls.push(f)},
   './onboarding':start,'./main':class{},'./library-maintenance':class{}});
  const p=new Plugin();p.app=app;
- p.setupStatus=async()=>({ok:false,blockedFiles:['Welcome.md'],blockedFileCount:1});
+ p.setupStatus=async()=>({ok:false,canPreview:true,blockedFiles:['Welcome.md'],blockedFileCount:1});
  p.initializeCollection=async b=>calls.push(b);p.open=async dest=>calls.push(dest);
  // A second check during the initial read must not duplicate setup controls.
  p.showSetup();await p.setupModal.draw();
  const el=p.setupModal.contentEl;
  assert(!el.read().includes('Create my research library'));
  el.click('Explore example');p.exampleModal.close();assert.deepEqual(calls,[]);
+ await el.click('Preview folder');
+ assert.match(el.read(),/Research Library is available/);
+ assert(!el.read().includes('Create my research library'));
+ const input=el.all().find(x=>x.tag==='input');
+ input.value='Slow';input.oninput();
+ const pending=el.click('Check folder');
+ input.value='Taken';input.oninput();
+ assert(!el.read().includes('available'));
+ await el.click('Check folder');
+ release({error:'Stale result'});await pending;
+ assert.match(el.read(),/Choose another name/);
+ assert(!el.read().includes('Stale result'));
+ input.value='Work/New';input.oninput();
+ await input.onkeydown({key:'Enter',preventDefault(){}});
+ assert.match(el.read(),/Work\/New\/Home.md/);
+ await el.click('Back');
+ assert.deepEqual(calls,[]);
  el.click('Show in Finder');assert.deepEqual(calls,[file]);
- p.setupStatus=async()=>({ok:true,ready:false});
+ p.setupStatus=async()=>({ok:true,ready:false,canPreview:true});
  await el.click('Check again');
+ assert(p.setupModal.startButton.disabled);
+ toggles['Set up this empty vault'](true);
+ await el.click('Preview folder');
+ await el.click('Back');
  assert(p.setupModal.startButton.disabled);
  toggles['Set up this empty vault'](true);
  await el.click('Create my research library');

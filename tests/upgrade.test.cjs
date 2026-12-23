@@ -158,3 +158,19 @@ test('Rechecking the version at commit protects a sync edit after the backup',as
  await assert.rejects(store.save(before.value,before.revision),/changed/);
  assert.equal(read(),changed);
 });
+test('unconfigured vault previews leave unrelated Home and plugin storage alone',async t=>{
+ const {plugin}=fixture(t),vault=plugin.app.vault;
+ plugin.storage=()=>({inspect:async()=>({value:null})});
+ vault.getFiles=()=>[{path:'Home.md'}];
+ vault.read=()=>assert.fail('unrelated note read');
+ vault.create=()=>assert.fail('unexpected creation');
+ const status=await plugin.setupStatus();
+ assert(status.canPreview&&!status.ok&&!status.ready);
+ await assert.rejects(plugin.initializeCollection(),/separate empty vault/);
+ await assert.rejects(plugin.initializeCollection({mode:'folder'}),/preview only/);
+ vault.getFiles=()=>[];
+ vault.getRoot=()=>({children:[{path:'Other project',children:[]}]});
+ assert(!(await plugin.setupStatus()).ok);
+ plugin.libraryScope=require('../src/library-scope').inFolder('Work/New');
+ await assert.rejects(plugin.initializeCollection(),/preview only/);
+});

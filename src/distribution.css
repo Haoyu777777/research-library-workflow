@@ -42,3 +42,15 @@ body.research-library-ui .markdown-preview-view:has(.block-language-research-lib
 body.research-library-ui .markdown-source-view.is-live-preview:has(.research-shell) .metadata-container {
  display:none;
 }
+
+.research-dialog input.rl-folder-input {
+ width: 100%;
+ margin-top: 4px;
+}
+.research-dialog .research-setup-blockers {
+ max-height: 24vh;
+ overflow: auto;
+ overflow-wrap: anywhere;
+ font-size: var(--font-ui-small);
+ color: var(--text-muted);
+}

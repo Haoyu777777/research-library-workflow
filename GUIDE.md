@@ -2,6 +2,12 @@
 
 [Install the public alpha](README.md#install) · [Troubleshooting](#troubleshooting) · [Files and network access](#files-and-network-access) · [Upgrade](#upgrading-a-public-installation)
 
+## Preview a folder in an existing vault
+
+Available in the development build after 0.4.0. Open **Set up research library → Preview folder**. Enter a new folder name, or a path such as `Work/Research Library` if `Work` already exists. Choose **Check folder** and expand **View proposed files and folders**. Use **Back** to return to setup.
+
+This preview checks local folder names and path compatibility. It creates no files, saves no settings and does not import your notes. Shared-vault installation remains disabled while PDF writes, exports and backups require a dedicated vault. Use **Explore example** to try a fictional paper, or create a separate empty vault for a working library.
+
 ## Troubleshooting
 
 | Symptom | What to check |
