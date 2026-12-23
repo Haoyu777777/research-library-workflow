@@ -44,10 +44,25 @@ module.exports=class LibraryMaintenance {
  upgradeFolder(){
   return Desktop.backupFolder(os.homedir(),process.env?.LOCALAPPDATA,true);
  }
- async createBackup(quiet,upgradeTo=null){
+ async folderUpgrade({folder,revision,upgrade}){
+  // Core has not started. Bind an isolated reader to the reviewed folder only.
+  const {app,manifest}=this.plugin;
+  const state=await this.plugin.storage().inspect();
+  const setup=state.value?.distributionSetup;
+  if(!revision||revision!==state.revision||state.recovering||!folder.scope.root||
+     folder.identity.root!==folder.scope.root||setup?.mode!=='folder'||setup.libraryRoot!==folder.scope.root||
+     setup.libraryId!==folder.identity.id||upgrade.target!==manifest.version||upgrade.from!==setup.pluginVersion)
+   throw Error('Folder settings changed. Reopen setup before upgrading.');
+  const reader={app,manifest,libraryScope:folder.scope,pdfAnnotations:{data:state.value}};
+  const service=new LibraryMaintenance(reader);
+  service.upgradeFolder=()=>this.upgradeFolder();
+  return service.createBackup(true,upgrade.target,revision);
+ }
+ async createBackup(quiet,upgradeTo=null,folderRevision=null){
   const lib=discover(this.plugin),{scope}=lib;
   Folder.check(this.plugin,scope);
-  if(scope.root&&upgradeTo)throw Error('Folder library upgrades are not enabled yet.');
+  if(scope.root&&upgradeTo&&!folderRevision)throw Error('Folder upgrade is not enabled without reviewed settings.');
+  if(folderRevision&&(!scope.root||!upgradeTo))throw Error('Missing upgrade folder.');
   const base=this.app.vault.adapter.getBasePath?.() || this.app.vault.adapter.basePath;
   if(!base)throw new Error('A local vault is required for this backup.');
   const destination=upgradeTo?this.upgradeFolder():Desktop.backupFolder(os.homedir(),process.env?.LOCALAPPDATA,false);
@@ -55,6 +70,7 @@ module.exports=class LibraryMaintenance {
   if(contains(base,destination)||contains(destination,base))throw Error(overlap);
   await fs.mkdir(destination,{recursive:true,mode:0o700});
   const root=await fs.realpath(base),output=await fs.realpath(destination);
+  const collect=snapshot=>Folder.collect(this.plugin,scope,root,snapshot,!!folderRevision);
   if(contains(root,output)||contains(output,root)||contains(root,await fs.realpath(os.tmpdir())))throw Error(overlap);
   if(!upgradeTo){
    await this.plugin.projectReady;
@@ -73,9 +89,9 @@ module.exports=class LibraryMaintenance {
     await fs.rm(snapshot,{recursive:true,force:true});
     Folder.check(this.plugin,scope);
     if(scope.root){
-     inventory=await Folder.collect(this.plugin,scope,root,snapshot);
+     inventory=await collect(snapshot);
      if(!sameFiles(inventory,await this.inventory(snapshot,true)))throw Error('Incomplete folder snapshot.');
-     stable=sameFiles(inventory,await Folder.collect(this.plugin,scope,root));
+     stable=sameFiles(inventory,await collect());
     }else{
      await fs.cp(base,snapshot,{recursive:true,filter:src=>!this.skipBackupPath(path.relative(base,src))});
      inventory=await this.inventory(snapshot,true);
@@ -90,11 +106,11 @@ module.exports=class LibraryMaintenance {
    await restore();
    if(!sameFiles(inventory,await this.inventory(snapshot,true))||await hashFile(partial)!==archiveSha256)
     throw Error('Backup verification failed. The restored files differ from the snapshot.');
-   if(upgradeTo&&!sameFiles(inventory,await this.inventory(base)))
+   if(upgradeTo&&!sameFiles(inventory,scope.root?await collect():await this.inventory(base)))
     throw Error('The library changed during backup. Finish syncing and retry the upgrade.');
    Folder.check(this.plugin,scope);
    const manifest={created:new Date().toISOString(),vault:name,files:inventory,archiveSha256,
-    ...(scope.root?{format:'library-folder-v1'}:{excludedVolatileFiles:this.excludedFiles()})};
+    ...(scope.root?{format:folderRevision?'folder-upgrade-v1':'library-folder-v1'}:{excludedVolatileFiles:this.excludedFiles()})};
    const text=JSON.stringify(manifest,null,2)+'\n';
    await fs.writeFile(partial+'.json',text,{flag:'wx',mode:0o600});
    if(await fs.readFile(partial+'.json','utf8')!==text)throw Error('Backup manifest could not be verified.');
@@ -102,7 +118,7 @@ module.exports=class LibraryMaintenance {
    Folder.check(this.plugin,scope);
    await fs.rename(partial+'.json',metadata);
    try{await fs.rename(partial,zip);}catch(error){await fs.rm(metadata,{force:true});throw error;}
-   if(upgradeTo)return {zip,revision:inventory[Desktop.relative(this.plugin.manifest.dir)+'/data.json']};
+   if(upgradeTo)return {zip,revision:folderRevision||inventory[Desktop.relative(this.plugin.manifest.dir)+'/data.json']};
    localStorage.setItem(this.backupKey(false),JSON.stringify({at:Date.now(),zip}));if(!quiet)new Notice('Backup saved in '+destination);return {zip,manifest:zip+'.manifest.json',fileCount:Object.keys(inventory).length};
   }finally{
    for(const file of [partial,partial+'.json'])await fs.rm(file,{force:true}).catch(()=>{});

@@ -55,7 +55,7 @@ async function transfer(file,dest,home=false){
   return hash.digest('hex');
  }finally{await handle.close();}
 }
-async function collect(plugin,scope,base,snapshot){
+async function collect(plugin,scope,base,snapshot,upgrade=false){
  check(plugin,scope);
  if(!scope.root)throw Error(changed);
  let source=base;
@@ -65,7 +65,8 @@ async function collect(plugin,scope,base,snapshot){
  }
  const allowed=new Set(Object.values(scope.paths).map(p=>scope.relative(p).split('/')[0]));
  const inventory=Object.create(null);
- inventory['files/Home.md']=await transfer(path.join(source,'Home.md'),snapshot&&path.join(snapshot,'files','Home.md'),plugin.pdfAnnotations.data.distributionSetup.libraryId??true);
+ const outputRoot=upgrade?scope.root:'files';
+ inventory[outputRoot+'/Home.md']=await transfer(path.join(source,'Home.md'),snapshot&&path.join(snapshot,outputRoot,'Home.md'),plugin.pdfAnnotations.data.distributionSetup.libraryId??true);
  async function visit(dir,prefix=''){
   for(const entry of await fs.readdir(dir,{withFileTypes:true})){
    if(entry.name.startsWith('.')||!prefix&&!allowed.has(entry.name))continue;
@@ -77,18 +78,35 @@ async function collect(plugin,scope,base,snapshot){
     await directory(file);
     await visit(file,rel);
    }else if(included(scope,full)){
-    const key='files/'+rel;
+    const key=outputRoot+'/'+rel;
     inventory[key]=await transfer(file,snapshot&&path.join(snapshot,key));
    }
   }
  }
  await visit(source);
  check(plugin,scope);
- const data=plugin.pdfAnnotations.data,batch=Recovery.batchFor(scope,data,plugin.pdfAnnotations.deletions.journal);
+ const data=plugin.pdfAnnotations.data;
+ let journalState=plugin.pdfAnnotations.deletions?.journal,history=data;
+ if(upgrade){
+  // Re-read passive history on every verification pass, without mutating live settings.
+  journalState=new Recovery.Journal(plugin);
+  history={...data,annotationDeletionHistory:structuredClone(data.annotationDeletionHistory||[])};
+  await journalState.read(history);
+ }
+ check(plugin,scope);
+ const batch=Recovery.batchFor(scope,history,journalState);
  const raw=JSON.stringify(batch),journal=Recovery.namespace(scope)+'/'+digest(raw)+'.json';
- // Restore as an inert collection. Settings, credentials and write queues stay out.
+ // Regular backups remain passive. Upgrade copies get only a minimal setup record.
  const settings=JSON.stringify({format:1,libraryRoot:scope.root,pluginVersion:plugin.manifest.version,recovery:journal});
- for(const [key,text] of [[journal,raw],['library.json',settings]]){
+ const files=[[journal,raw],['library.json',settings]];
+ if(upgrade){
+  const dir='.obsidian/plugins/research-library-workflow/';
+  const {libraryId,pluginVersion}=data.distributionSetup;
+  const distributionSetup={version:1,mode:'folder',libraryRoot:scope.root,libraryId,pluginVersion,backupsEnabled:false};
+  files[0]=[dir+journal,raw];
+  files[1]=[dir+'data.json',JSON.stringify({distributionSetup})];
+ }
+ for(const [key,text] of files){
   inventory[key]=digest(text);
   if(snapshot){
    const target=path.join(snapshot,key);

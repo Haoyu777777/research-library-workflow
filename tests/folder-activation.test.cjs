@@ -63,7 +63,8 @@ test('activate once, reopen and reject a replacement Home or moved folder',async
  assert.deepEqual(vault.getFiles().filter(f=>!f.path.startsWith(root+'/')).map(f=>f.path),['Home.md','Work/Other.md']);
  const newer=make();
  newer.manifest={...newer.manifest,version:'0.5.0'};
- await assert.rejects(newer.activate(),/matching plugin version/);
+ assert.equal((await newer.setupStatus()).upgrade.from,'0.4.1');
+ await assert.rejects(newer.activate(),/setup/);
  assert.equal(newer.starts,undefined);
  const next=make();
  await next.activate();await next.activate();
@@ -99,4 +100,28 @@ test('interrupted setup preserves concurrent edits and removes only intact seed 
  assert.equal(fs.readFileSync(disk(first),'utf8'),'Edited');
  assert.equal(vault.getFiles().length,3);
  assert.equal((await p.storage().inspect()).value,null);
+});
+test('folder upgrades recheck Home after backup and never allow an older build to reopen upgraded data',async t=>{
+ const {make,disk}=await fixture(t);
+ await Folder.install(make(),root,guides);
+ const next=make(),upgrade=require('../src/upgrade').upgrade;
+ next.manifest={...next.manifest,version:'0.5.0'};
+ const consent=await next.setupStatus(),store=next.storage(),before=await store.inspect();
+ const text=fs.readFileSync(disk(home),'utf8');
+ const result={zip:'fictional.zip',revision:before.revision};
+ await assert.rejects(upgrade(next,consent,async()=>{
+  fs.writeFileSync(disk(home),'Unrelated');
+  return result;
+ }),/changed/);
+ assert.equal((await store.inspect()).revision,before.revision);
+ fs.writeFileSync(disk(home),text);
+ await upgrade(next,consent,async(target,status)=>{
+  assert.equal(target,'0.5.0');
+  assert.equal(status.folder.identity.id,before.value.distributionSetup.libraryId);
+  return result;
+ });
+ before.value.distributionSetup.pluginVersion='0.5.0';
+ assert.deepEqual((await store.inspect()).value,before.value);
+ assert.match((await make().setupStatus()).reason,/newer/);
+ assert.equal((await next.setupStatus()).ready,true);
 });

@@ -15,10 +15,8 @@ function plan(data,marked,target,folder){
   if(!folder||setup.mode!=='folder'||!folder.root||setup.libraryRoot!==folder.root||
      !/^rl-[a-f0-9]{32}$/.test(folder.id)||setup.libraryId!==folder.id||setup.version!==1)
     return blocked('The library folder and its settings do not match. Restore the original folder and reopen setup.');
-  if(setup.pluginVersion!==target)return blocked('Use the matching plugin version for this folder library. Folder upgrades are not enabled yet.');
-  return {kind:'current'};
- }
- if(Object.hasOwn(setup,'libraryId')||(Object.hasOwn(setup,'libraryRoot')&&setup.libraryRoot!=='')||
+  if(!version(setup.pluginVersion))return blocked('The saved folder version is missing or invalid. Check your backup.');
+ }else if(Object.hasOwn(setup,'libraryId')||(Object.hasOwn(setup,'libraryRoot')&&setup.libraryRoot!=='')||
     (Object.hasOwn(setup,'mode')&&setup.mode!=='dedicated'))
   return blocked('This plugin version requires a dedicated library vault.');
  if(setup.version!==1)return blocked('Unsupported library format. Check for a compatible plugin release before opening this library.');
@@ -43,10 +41,11 @@ async function upgrade(plugin,consent,backup){
    if(plugin.disposed||!consent?.revision||!status.ok||!status.upgrade||
       status.revision!==consent.revision||status.upgrade.target!==consent.upgrade?.target)
     throw Error('The library changed. Reopen setup to review the upgrade.');
+   return status;
   };
-  await recheck();
+  const checked=await recheck();
   const target=consent.upgrade.target;
-  const snapshot=await backup(target);
+  const snapshot=await backup(target,checked);
   if(snapshot.revision!==consent.revision)throw Error('The backup does not match the selected library. Check sync before retrying.');
   await recheck();
   const store=plugin.storage(),{value,revision,recovering}=await store.inspect();

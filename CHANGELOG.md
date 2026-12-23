@@ -2,6 +2,8 @@
 
 ## Unreleased — 0.4.1
 
+- Verify a separate recovery vault before upgrading a shared folder library. Keep unrelated vault files out of the archive and preserve the original library path.
+
 - Omit macOS metadata sidecars from shared library ZIPs so they extract cleanly on other platforms.
 
 - Create one library in a new folder of an existing vault. Recheck the folder and Home identity on reopening. Preserve the workspace layout and existing filenames when editing paper details.

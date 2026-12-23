@@ -133,3 +133,52 @@ test('an unrelated Home replacing the library marker prevents publication',async
  await assert.rejects(service.createBackup(true),/verified library Home/);
  assert.deepEqual(fs.readdirSync(destination),[]);
 });
+function upgradeFixture(t){
+ const f=fixture(t),{plugin,data,put}=f;
+ const id='rl-'+'a'.repeat(32);
+ Object.assign(data.distributionSetup,{version:1,pluginVersion:'0.4.1',libraryId:id,backupsEnabled:false});
+ put(scope.paths.home,'---\ntype: research-home\nresearch_library_distribution: research-library-workflow\nresearch_library_id: '+id+'\n---\n');
+ plugin.manifest.version='0.5.0';
+ plugin.storage=()=>({inspect:async()=>({value:data,revision:'approved'})});
+ const status={folder:{scope,identity:{root:scope.root,id}},revision:'approved',upgrade:{from:'0.4.1',target:'0.5.0'}};
+ // Simulate the pre-activation state. No core services or active folder yet.
+ delete plugin.libraryScope;
+ delete plugin.pdfAnnotations;
+ return {...f,status};
+}
+test('stale folder consent and corrupt recovery history stop before publishing',async t=>{
+ const {service,status,put,plugin,destination}=upgradeFixture(t);
+ await assert.rejects(service.folderUpgrade({...status,revision:'other'}),/changed/);
+ put(plugin.manifest.dir+'/'+namespace(scope)+'/'+'a'.repeat(64)+'.json','broken');
+ await assert.rejects(service.folderUpgrade(status),/Incomplete recovery/);
+ assert(!fs.existsSync(destination)||!fs.readdirSync(destination).length);
+});
+test('folder upgrade produces an isolated rollback vault for the previous version',
+ {skip:!['darwin','win32'].includes(process.platform)},async t=>{
+ const {service,status,home,data,plugin,saved}=upgradeFixture(t);
+ const before=JSON.stringify(data);
+ const {zip,revision}=await service.folderUpgrade(status);
+ assert.equal(revision,status.revision);
+ assert.equal(JSON.stringify(data),before);
+ assert.deepEqual(saved,[note]);
+ assert.equal(plugin.libraryScope,undefined);
+ const dest=path.join(home,'Rollback');
+ fs.mkdirSync(dest);
+ if(process.platform==='win32')execFileSync(Desktop.archiveTool(process.env.SystemRoot),['-xf',zip],{cwd:dest});
+ else execFileSync('/usr/bin/ditto',['-x','-k',zip,dest]);
+ const root=path.join(dest,fs.readdirSync(dest)[0]);
+ const restored=p=>fs.readFileSync(path.join(root,p),'utf8');
+ const dir='.obsidian/plugins/research-library-workflow/';
+ const info=JSON.parse(fs.readFileSync(zip+'.manifest.json'));
+ assert.equal(info.format,'folder-upgrade-v1');
+ for(const file of Object.keys(info.files)){
+  assert(file.startsWith(scope.root+'/')||file.startsWith(dir));
+  assert(!restored(file).includes('FOREIGN'));
+ }
+ assert.equal(restored(note),'fictional '+note);
+ assert.equal(restored(pdf),'fictional '+pdf);
+ assert.deepEqual(JSON.parse(restored(dir+'data.json')),{distributionSetup:data.distributionSetup});
+ const history=Object.keys(info.files).find(n=>n.startsWith(dir+namespace(scope)+'/'));
+ assert.deepEqual(JSON.parse(restored(history)).records.map(r=>r.key),['one']);
+ assert(!fs.existsSync(path.join(root,'Home.md')));
+});

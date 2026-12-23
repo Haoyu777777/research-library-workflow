@@ -10,7 +10,7 @@ Use a test copy on macOS or Windows. This feature is in the development build on
 2. Enter a new folder name or a path such as `Work/Research Library` under an existing parent. Choose **Check folder** and review the proposed files. **Back** leaves everything unchanged.
 3. Choose **Create library**. Start at the new folder’s **Home → Add paper**. Your other notes stay in place. First launch adds the Research project and a paper template.
 
-Use one library per vault. Keep its path, Home properties and plugin settings together. If setup stops, check for leftover folders and edits before retrying with a fresh name. If reopening fails, check sync and restore the original folder and Home. A replacement folder at the same path needs the matching Home ID. Keep the same plugin version on both computers. Folder upgrades, bulk renaming, paper moves and housekeeping are unavailable. Editing paper details keeps filenames unchanged.
+Use one library per vault. Keep its path, Home properties and plugin settings together. If setup stops, check for leftover folders and edits before retrying with a fresh name. If reopening fails, check sync and restore the original folder and Home. A replacement folder at the same path needs the matching Home ID. Keep the same plugin version on both computers. For updates, follow [the upgrade steps](#upgrading-a-public-installation). Bulk renaming, paper moves and housekeeping are unavailable. Editing paper details keeps filenames unchanged.
 
 ## Troubleshooting
 
@@ -70,6 +70,8 @@ Open **Home → More → AI transcription settings → Find local models**. Disc
 2. Open the vault on one computer. **Later** leaves the plugin inactive. Run **Set up research library** to return. **Back up and upgrade** creates and verifies a one-time local ZIP before recording the version. Allow space for a temporary copy and the archive. The daily backup preference stays unchanged.
 3. Earlier builds did not record the exact plugin version. If setup reports mismatched Home and settings, an unknown format or a newer recorded version, pause and check your files. After an interruption, reopen setup. Keep all devices on the same version before resuming work.
 
-For rollback, open **Settings → Research Library Workflow → Upgrade backups → Show in Finder** or **Show in File Explorer** on the computer that performed the upgrade. Extract the ZIP to a separate folder outside sync. Reinstall the previous three plugin files in that copy before opening it. Later edits remain in the working vault. See [full rollback instructions](docs/Backups%20and%20synchronization.md#roll-back-a-plugin-update).
+**Folder upgrade recovery.** The one-time upgrade ZIP contains a standalone recovery vault with the original folder path, supported library files, a minimal setup record for the previous version and passive recovery history. It excludes unrelated vault files, unimported PDFs, executable plugins, credentials and pending operations. Local backups are off in the recovery copy. Keep your previous plugin files separately. Follow the [rollback steps](docs/Backups%20and%20synchronization.md#roll-back-a-plugin-update) outside sync. Regular folder backups use a different layout.
+
+**Dedicated vault rollback.** Open **Settings → Research Library Workflow → Upgrade backups → Show in Finder** or **Show in File Explorer** on the computer that performed the upgrade. Extract the ZIP to a separate folder outside sync. Reinstall the previous three plugin files in that copy before opening it. Later edits remain in the working vault. See [full rollback instructions](docs/Backups%20and%20synchronization.md#roll-back-a-plugin-update).
 
 [Back to the walkthrough](README.md#try-a-paper-in-five-minutes)

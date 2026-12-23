@@ -92,7 +92,9 @@ class SetupModal extends Modal {
    const {target,from}=status.upgrade;
    el.createEl('p',{text:(from==='legacy'?'Earlier installation':from)+' → '+target});
    el.createEl('p',{text:'Close this vault on other devices and finish syncing. Keep it open here until the upgrade finishes.'});
-   el.createEl('p',{text:'First we’ll verify a private ZIP of the vault and settings in the local upgrade backup folder. Daily backups stay as configured.'});
+   el.createEl('p',{text:status.folder?
+    'A private recovery ZIP will include the library in '+status.folder.scope.root+', including drafts and recovery history. Other vault notes stay out. Keep the previous plugin files for rollback.':
+    'First we’ll verify a private ZIP of the vault and settings in the local upgrade backup folder. Daily backups stay as configured.'});
    const message=el.createEl('p',{cls:'research-meta'});
    let later;
    new Setting(el).addButton(c=>{later=c;c.setButtonText('Later').onClick(()=>this.close());})
@@ -141,7 +143,7 @@ class Settings extends PluginSettingTab {
   el.createEl('h2',{text:'Research Library'});
   new Setting(el).setName('Research vault setup').setDesc('Check compatibility, open Home and choose whether to enable local backups.')
    .addButton(c=>c.setButtonText('Open setup').onClick(()=>this.plugin.showSetup()));
-  if(!this.plugin.libraryScope?.root&&['darwin','win32'].includes(process.platform))new Setting(el).setName('Upgrade backups')
+  if(['darwin','win32'].includes(process.platform))new Setting(el).setName('Upgrade backups')
    .setDesc('To roll back, restore a ZIP into a separate folder. Install the previous plugin in that copy before opening it.')
    .addButton(c=>c.setButtonText('Show in '+Desktop.fileManager).onClick(async()=>{
     const folder=new Maintenance(this.plugin).upgradeFolder();
@@ -191,12 +193,12 @@ module.exports=class ResearchLibraryDistribution extends Core {
   if(canPreview&&status.ok&&vault.getRoot?.().children?.length)
    return {ok:false,canPreview,canCreateFolder,pdfCheck,reason:'Choose Preview folder to add a library here.'};
   if(canCreateFolder&&!status.ok)status.reason='Choose Preview folder to add a library here, or open a separate empty vault for dedicated setup.';
-  if(folder&&status.ok)status.reason='Your library is in '+folder.scope.root+'.';
+  if(folder&&status.ok&&ready)status.reason='Your library is in '+folder.scope.root+'.';
   return {...status,folder,canPreview,canCreateFolder,pdfCheck,ready,upgrade,revision,pdfVersion:plus?.manifest?.version||null,backupsEnabled:!!data?.distributionSetup?.backupsEnabled};
  }
  async upgradeLibrary(status){
   const maintenance=new Maintenance(this);
-  await Upgrade.upgrade(this,status,target=>maintenance.createBackup(true,target));
+  await Upgrade.upgrade(this,status,(target,checked)=>checked.folder?maintenance.folderUpgrade(checked):maintenance.createBackup(true,target));
   if(!this.disposed)await this.activate();
  }
  async setBackups(enabled){
