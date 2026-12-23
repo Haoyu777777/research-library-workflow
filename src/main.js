@@ -70,7 +70,7 @@ module.exports=class ResearchLibrary extends Plugin {
     try{return await this.storage().load(data=>{
       if(this.initializing&&!this.requireCurrentSetup&&data)
         throw Error('Settings appeared during setup. Finish syncing and reopen the vault.');
-      if(this.requireCurrentSetup&&require('./upgrade').plan(data,true,this.manifest.version).kind!=='current')
+      if(this.requireCurrentSetup&&require('./upgrade').plan(data,true,this.manifest.version,this.folderIdentity).kind!=='current')
         throw Error('Library settings changed. Reopen setup before continuing.');
     });}
     catch(error){new Notice('Research Library paused. Check sync and the library backup before reopening.',12000);throw error;}
@@ -85,7 +85,7 @@ module.exports=class ResearchLibrary extends Plugin {
     this.pageLayout=PageLayout;
     try{PageLayout.install(this);}catch(error){new Notice('Compact view unavailable. Existing sections remain visible.');}
     this.reading=new ReadingProgress(this);
-    this.keepReadingSession();
+    if(!discover(this).scope.root)this.keepReadingSession();
     require('./compiler-setup').install(this);
     this.pdfAnnotations=new PdfAnnotations(this);
     await this.pdfAnnotations.onload();
@@ -120,7 +120,7 @@ module.exports=class ResearchLibrary extends Plugin {
     ])this.addCommand({id,name,callback:()=>this.run(fn)});
     this.openHousekeeping=()=>{this.tidy?.close();this.tidy=new Housekeeping(this);this.tidy.open();};
     this.register(()=>this.tidy?.close());
-    this.addCommand({id:'library-housekeeping',name:'Library housekeeping',callback:()=>this.openHousekeeping()});
+    if(!discover(this).scope.root)this.addCommand({id:'library-housekeeping',name:'Library housekeeping',callback:()=>this.openHousekeeping()});
     this.addRibbonIcon('library','Open research library',()=>this.open(discover(this).scope.paths.home));
     this.referenceFoldState=new Map();this.referenceControls=new WeakSet();
     this.registerMarkdownPostProcessor((el,ctx)=>{
@@ -354,7 +354,7 @@ module.exports=class ResearchLibrary extends Plugin {
     return {title:'Organize',icon:'folder',items:[
       {title:'Edit paper details',icon:'file-pen',action:()=>this.paperImport.edit(file)},
       {title:'Assign to projects',icon:'folder',action:()=>this.projects.paperModal(file)},
-      {title:'Move to folder',icon:'folder-input',action:()=>this.paperImport.moveModal(file)},
+      ...(!discover(this).scope.root?[{title:'Move to folder',icon:'folder-input',action:()=>this.paperImport.moveModal(file)}]:[]),
       {separator:true},
       {title:checked?'Mark metadata unchecked':'Mark metadata checked',icon:'check',action:()=>this.update(file,{metadata_status:checked?'needs-review':'checked'})},
     ]};
@@ -642,7 +642,7 @@ module.exports=class ResearchLibrary extends Plugin {
     if(['home','home-overview','home-papers'].includes(mode)){
       if(mode==='home-papers'){actions.remove();return;}
       const project=this.projects.active();
-      const menu=[{title:'New project',icon:'folder-plus',action:()=>this.projects.newModal()},{title:'Review new PDFs',icon:'inbox',action:()=>this.paperImport.openInbox()},{title:'Import PDF annotations',icon:'highlighter',action:()=>new PdfModal(this).open()},{title:'Export citations',icon:'quote',action:()=>this.citations.open({project})},{title:'Export LaTeX',icon:'file-output',action:()=>TexExport(this)},{separator:true},{title:require('./desktop').windows?'PDF options':'PDF setup',icon:'printer',action:()=>this.openCompilerSetup()},{title:'AI transcription settings',icon:'scan-text',action:()=>this.transcription.settings()},{title:'Preview naming changes',icon:'text-cursor-input',action:()=>this.naming.preview()},{separator:true},{title:'Recover annotations',icon:'rotate-ccw',action:()=>this.pdfAnnotations.deletions.showRecovery()},{title:'Back up library',icon:'archive',action:()=>this.maintenance.backup()},{title:'Library Health',icon:'heart-pulse',action:()=>this.maintenance.showStatus()}];
+      const menu=[{title:'New project',icon:'folder-plus',action:()=>this.projects.newModal()},{title:'Review new PDFs',icon:'inbox',action:()=>this.paperImport.openInbox()},{title:'Import PDF annotations',icon:'highlighter',action:()=>new PdfModal(this).open()},{title:'Export citations',icon:'quote',action:()=>this.citations.open({project})},{title:'Export LaTeX',icon:'file-output',action:()=>TexExport(this)},{separator:true},{title:require('./desktop').windows?'PDF options':'PDF setup',icon:'printer',action:()=>this.openCompilerSetup()},{title:'AI transcription settings',icon:'scan-text',action:()=>this.transcription.settings()},...(!discover(this).scope.root?[{title:'Preview naming changes',icon:'text-cursor-input',action:()=>this.naming.preview()}]:[]),{separator:true},{title:'Recover annotations',icon:'rotate-ccw',action:()=>this.pdfAnnotations.deletions.showRecovery()},{title:'Back up library',icon:'archive',action:()=>this.maintenance.backup()},{title:'Library Health',icon:'heart-pulse',action:()=>this.maintenance.showStatus()}];
       return Home.render(this,el,actions,refs,{Search:SearchReview,Reading:ReadingProgress,menu});
     }
     if(mode==='paper'){

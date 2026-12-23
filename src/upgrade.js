@@ -5,13 +5,20 @@ function version(text){
  const parts=text.split('.').map(Number);
  return parts.every(Number.isSafeInteger)?parts:null;
 }
-function plan(data,marked,target){
+function plan(data,marked,target,folder){
  const next=version(target),setup=data?.distributionSetup;
  const blocked=reason=>({kind:'blocked',reason});
  if(!next)return blocked('Check the installed plugin version and reopen the vault.');
  if(!data&&!marked)return {kind:'new'};
  if(!setup||!marked)return blocked('Home and the library settings do not match. Finish syncing or restore a backup before continuing.');
- if((Object.hasOwn(setup,'libraryRoot')&&setup.libraryRoot!=='')||
+ if(setup.mode==='folder'||folder){
+  if(!folder||setup.mode!=='folder'||!folder.root||setup.libraryRoot!==folder.root||
+     !/^rl-[a-f0-9]{32}$/.test(folder.id)||setup.libraryId!==folder.id||setup.version!==1)
+    return blocked('The library folder and its settings do not match. Restore the original folder and reopen setup.');
+  if(setup.pluginVersion!==target)return blocked('Use the matching plugin version for this folder library. Folder upgrades are not enabled yet.');
+  return {kind:'current'};
+ }
+ if(Object.hasOwn(setup,'libraryId')||(Object.hasOwn(setup,'libraryRoot')&&setup.libraryRoot!=='')||
     (Object.hasOwn(setup,'mode')&&setup.mode!=='dedicated'))
   return blocked('This plugin version requires a dedicated library vault.');
  if(setup.version!==1)return blocked('Unsupported library format. Check for a compatible plugin release before opening this library.');

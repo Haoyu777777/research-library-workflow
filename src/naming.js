@@ -19,7 +19,7 @@ function rewriteSourceFields(fields,convert){
 }
 module.exports=class Naming {
  constructor(plugin){this.plugin=plugin;this.app=plugin.app;this.resultQueue=Promise.resolve();}
- onload(){this.plugin.addCommand({id:'preview-library-names',name:'Preview consistent paper and note names',callback:()=>this.plugin.run(()=>this.preview())});}
+ onload(){if(discover(this.plugin).scope.root)return;this.plugin.addCommand({id:'preview-library-names',name:'Preview consistent paper and note names',callback:()=>this.plugin.run(()=>this.preview())});}
  async cleanupEmptyAnnotationFolders(completed){
   const removed=[],retained=[];
   if(discover(this.plugin).scope.root)return {removed,retained};

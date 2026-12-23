@@ -171,6 +171,7 @@ SOURCES = (
     'tests/setup.test.cjs',
     'tests/folder-setup.test.cjs',
     'tests/folder-workflows.test.cjs',
+    'tests/folder-activation.test.cjs',
     'tests/folder-backup.test.cjs',
     'tests/source-links.test.cjs',
     'tests/source-marker-capture.test.cjs',

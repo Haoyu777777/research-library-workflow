@@ -11,7 +11,7 @@ const unsafe='Backup paused. A library path is linked, missing or unsafe.';
 const areas=['references','annotations','results','notes','proofs','projects','citations'];
 function check(plugin,scope){
  const setup=plugin.pdfAnnotations?.data?.distributionSetup;
- if(discover(plugin).scope!==scope||(setup?.libraryRoot??'')!==scope.root||
+ if(!scope.active()||discover(plugin).scope!==scope||(setup?.libraryRoot??'')!==scope.root||
     (setup?.mode&&setup.mode!==(scope.root?'folder':'dedicated')))throw Error(changed);
 }
 function included(scope,full){
@@ -40,7 +40,8 @@ async function transfer(file,dest,home=false){
    const lines=header.toString('utf8',0,bytesRead).replace(/^\uFEFF/,'').split(/\r?\n/);
    const end=lines.indexOf('---',1);
    const field=key=>lines.slice(1,end).find(s=>s.startsWith(key+':'))?.slice(key.length+1).trim().replace(/^(['"])(.*)\1$/,'$2');
-   if(lines[0]!=='---'||end<0||field('type')!=='research-home'||field('research_library_distribution')!==MARKER)
+   if(lines[0]!=='---'||end<0||field('type')!=='research-home'||field('research_library_distribution')!==MARKER||
+      (home!==true&&field('research_library_id')!==home))
     throw Error('The selected folder has no verified library Home. Check the location before backing up.');
   }
   const hash=crypto.createHash('sha256');
@@ -64,7 +65,7 @@ async function collect(plugin,scope,base,snapshot){
  }
  const allowed=new Set(Object.values(scope.paths).map(p=>scope.relative(p).split('/')[0]));
  const inventory=Object.create(null);
- inventory['files/Home.md']=await transfer(path.join(source,'Home.md'),snapshot&&path.join(snapshot,'files','Home.md'),true);
+ inventory['files/Home.md']=await transfer(path.join(source,'Home.md'),snapshot&&path.join(snapshot,'files','Home.md'),plugin.pdfAnnotations.data.distributionSetup.libraryId??true);
  async function visit(dir,prefix=''){
   for(const entry of await fs.readdir(dir,{withFileTypes:true})){
    if(entry.name.startsWith('.')||!prefix&&!allowed.has(entry.name))continue;

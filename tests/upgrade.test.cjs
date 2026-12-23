@@ -167,10 +167,10 @@ test('unconfigured vault previews leave unrelated Home and plugin storage alone'
  const status=await plugin.setupStatus();
  assert(status.canPreview&&!status.ok&&!status.ready);
  await assert.rejects(plugin.initializeCollection(),/separate empty vault/);
- await assert.rejects(plugin.initializeCollection({mode:'folder'}),/preview only/);
+ await assert.rejects(plugin.initializeCollection({mode:'folder'}),/Preview folder/);
  vault.getFiles=()=>[];
  vault.getRoot=()=>({children:[{path:'Other project',children:[]}]});
  assert(!(await plugin.setupStatus()).ok);
  plugin.libraryScope=require('../src/library-scope').inFolder('Work/New');
- await assert.rejects(plugin.initializeCollection(),/preview only/);
+ await assert.rejects(plugin.initializeCollection(),/Preview folder/);
 });

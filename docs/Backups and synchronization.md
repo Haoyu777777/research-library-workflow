@@ -1,5 +1,7 @@
 # Backups and synchronization
 
+**Folder libraries** Backups include supported library files, private drafts and a recovery journal. Back up unrelated notes, unimported files and vault settings separately. Inspect the ZIP in an empty location outside sync. Keep `library.json` and `files/` together. The dedicated vault rollback steps do not apply to folder libraries.
+
 Local backups are off by default. To enable them, open Settings → Research Library Workflow → Open setup and turn on Local backups. The backup command creates a ZIP and hash manifest outside the vault, and can run daily while enabled. Keep these files private. Each backup is extracted and checked against the snapshot before the ZIP is published.
 
 - Windows uses the system tar.exe and saves to `%LOCALAPPDATA%\Research Library Workflow\Backups`. Paste the path into File Explorer. If tar.exe is missing, backup and upgrade will stop.

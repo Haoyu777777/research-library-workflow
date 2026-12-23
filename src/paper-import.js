@@ -242,7 +242,7 @@ class ImportModal extends Modal {
     :await this.service.save({meta,bytes,projects,separate,existingPath,expectedHash,allowIncompleteMetadata:!meta.author.length});
    this.close();
    await this.service.plugin.open(result.reference.path);
-   new Notice(this.reference?'Bibliography and names updated. Your citation key and writing were preserved.':result.duplicate?'Opened the existing paper. Its metadata and filenames were preserved.':'Paper saved with the confirmed metadata and filenames.');
+   new Notice(this.reference?'Paper details saved. Your citation key and writing were preserved.':result.duplicate?'Opened the existing paper. Its metadata and filenames were preserved.':'Paper saved with the confirmed metadata and filenames.');
   }catch(error){
    this.status.setText(error.message);
    this.touch();
@@ -477,6 +477,10 @@ module.exports=class PaperImport {
  }
  async previewUpdate(reference,meta){
   const raw=await this.app.vault.read(reference),m=parseYaml(raw.match(/^---\r?\n([\s\S]*?)\r?\n---/)?.[1]||'')||{},pdf=this.app.vault.getAbstractFileByPath(m.source_pdf);if(!pdf)throw Error('Saved PDF is missing.');
+  if(discover(this.plugin).scope.root){
+   discover(this.plugin).requirePDF(pdf);
+   return {pdf:pdf.path,reference:reference.path,update:true,message:'Folder libraries keep the current filenames.'};
+  }
   const pdfFolder=pdf.path.slice(0,pdf.path.lastIndexOf('/')),refFolder=reference.path.slice(0,reference.path.lastIndexOf('/')),base=storageName(meta);let n=1,pdfPath,refPath;
   do{const stem=NamingRules.paperStem(this.app.vault,pdfFolder,refFolder,base,n++);pdfPath=pdfFolder+'/'+stem+'.pdf';refPath=refFolder+'/'+stem+'.md';}while((Desktop.lookup(this.app.vault,pdfPath)&&pdfPath!==pdf.path)||(Desktop.lookup(this.app.vault,refPath)&&refPath!==reference.path));
   return {pdf:pdfPath,reference:refPath,update:true};
@@ -487,7 +491,7 @@ module.exports=class PaperImport {
   try{
    for(const leaf of discover(this.plugin).editors(this.app.workspace))await leaf.view.save?.();
    original=await this.app.vault.read(reference);if(original!==expectedRaw)throw Error('Your paper note changed. Reopen Update bibliography to preserve the latest writing.');
-   const old=parseYaml(original.match(/^---\r?\n([\s\S]*?)\r?\n---/)?.[1]||'')||{},pdf=this.app.vault.getAbstractFileByPath(old.source_pdf);if(!pdf||await sha(await this.app.vault.readBinary(pdf))!==expectedHash)throw Error('The PDF changed. Reopen Update bibliography.');
+   const old=parseYaml(original.match(/^---\r?\n([\s\S]*?)\r?\n---/)?.[1]||'')||{},pdf=this.app.vault.getAbstractFileByPath(old.source_pdf);if(!pdf||!discover(this.plugin).scope.importablePDF(pdf.path)||await sha(await this.app.vault.readBinary(pdf))!==expectedHash)throw Error('The PDF changed. Reopen Update bibliography.');
    if(!meta.importReview?.confirmed||meta.importReview.fileHash!==expectedHash)throw Error('Confirm the current metadata and attached PDF.');
    if(meta.importReview.identifier&&!meta.importReview.sourceMatchConfirmed)throw Error('Confirm the identifier matches your PDF version.');
    for(const key of Review.keys)if(meta.importReview.fields[key]?.value!==Review.evidence(meta,'')[key].value)throw Error('Metadata changed after confirmation.');
@@ -505,6 +509,10 @@ module.exports=class PaperImport {
    }
    body=PaperLayout.upsertBibtex(body,generated);
    written=fm(next)+body.replace(/^\n/,'');await libraryWrites(this.plugin).replace(reference,original,written);changed=true;for(let i=0;i<80;i++){const cached=this.plugin.fields(reference);if(Object.entries(next).every(([k,v])=>JSON.stringify(cached[k])===JSON.stringify(v)))break;await new Promise(r=>setTimeout(r,50));}
+   if(discover(this.plugin).scope.root){
+    await this.plugin.searchReview.indexFile(reference);
+    return {reference,pdf,updated:true};
+   }
    const plan=await this.plugin.naming.plan(),related=new Set(plan.records.filter(r=>r.path===reference.path||r.m.source_pdf===old.source_pdf).map(r=>r.path));
    plan.moves=plan.moves.filter(move=>move.from===old.source_pdf||related.has(move.from));plan.titles=[];plan.groups=plan.groups.filter(g=>g.pdf===old.source_pdf);
    const movedPdf=plan.moves.find(m=>m.from===old.source_pdf)?.to||old.source_pdf,movedRef=plan.moves.find(m=>m.from===reference.path)?.to||reference.path;if(movedPdf!==expected.pdf||movedRef!==expected.reference)throw Error('A naming conflict changed the preview. Reopen the review.');

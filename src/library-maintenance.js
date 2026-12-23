@@ -272,7 +272,7 @@ module.exports=class LibraryMaintenance {
     }
    };
    const quick=button(controls,'Refresh',()=>refresh(false)),full=button(controls,'Check PDFs',()=>refresh(true));
-   button(controls,'Housekeeping',()=>{modal.close();p.openHousekeeping();});
+   if(!discover(p).scope.root)button(controls,'Housekeeping',()=>{modal.close();p.openHousekeeping();});
    const recovery=button(footer,'Review recovery',()=>{modal.close();p.pdfAnnotations.deletions.showRecovery();});
    recovery.hidden=true;
    const backup=button(footer,'Create local backup',async()=>{

@@ -2,13 +2,15 @@
 
 ## Unreleased — 0.4.1
 
+- Create one library in a new folder of an existing vault. Recheck the folder and Home identity on reopening. Preserve the workspace layout and existing filenames when editing paper details.
+
 - Isolate folder backup contents, recovery journals and backup status in shared-vault tests. Keep the existing dedicated-vault backup format.
-- Resolve paper imports, templates, excerpts, exports and navigation inside the selected library during isolated tests. Shared-vault installation remains disabled.
-- Preview an available library folder and its planned contents in an existing vault. The preview is read-only. Installation still requires an empty dedicated vault.
+- Resolve paper imports, templates, excerpts, exports and navigation inside the selected library during isolated tests.
+- Preview an available library folder and its planned contents in an existing vault. The preview is read-only.
 - Keep PDF++ controls, saves and recovery scoped to library papers. Ask before deleting a library mark when PDF++ warnings are off. Leave vault and PDF++ preferences unchanged.
 - Guard file creation, moves and edits against unsafe paths and collisions. Keep changed notes and citation files during failed saves, and recheck annotation contents before moving a note to trash.
-- Limit search, catalogs, health scans and new PDF detection to library paths. Moving files out of scope clears queued indexing and PDF notices. Shared-vault setup remains disabled.
-- Centralize library paths and paper ownership checks. Continue to require a dedicated vault.
+- Limit search, catalogs, health scans and new PDF detection to library paths. Moving files out of scope clears queued indexing and PDF notices.
+- Centralize library paths and paper ownership checks.
 - Keep linked comments and results private when a draft syncs out of order or has conflicting metadata.
 
 ## 0.4.0 — Windows and macOS alpha

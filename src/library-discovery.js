@@ -84,8 +84,7 @@ module.exports=function discovery(plugin){
  const config=vault?.configDir||'.obsidian';
  const old=instances.get(plugin);
  if(old&&old.vault===vault&&old.config===config&&old.override===plugin.libraryScope)return old;
- // Production setup still uses the dedicated layout. Folder scopes are injected
- // by isolated tests, never inferred from settings or a folder name.
+ // Folder scopes are installed only after matching the saved settings and Home.
  const scope=plugin.libraryScope??(config==='.obsidian'?dedicated:forConfig(config));
  const value=Object.freeze(Object.assign(new Discovery(vault,scope,plugin),{config,override:plugin.libraryScope}));
  instances.set(plugin,value);

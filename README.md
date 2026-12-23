@@ -81,7 +81,7 @@ Reading, writing, search and review work offline. No account or AI service is re
 | Stage | Focus |
 | --- | --- |
 | [0.4.0 desktop alpha](https://github.com/Haoyu777777/research-library-workflow/releases/tag/0.4.0) | Guided setup, a fictional example and clearer search and review controls |
-| [On main](CHANGELOG.md) | Consistent checks for draft privacy and library file ownership in dedicated vaults |
+| [On main](CHANGELOG.md) | [Create a library folder in a test copy of an existing vault](GUIDE.md#create-a-folder-in-an-existing-vault) · development only |
 | Next validation | Hands-on testing in Windows Obsidian and on a second Mac, upgrade and rollback checks, local model testing |
 | Planned | Preparation for Obsidian Community Plugins review |
 

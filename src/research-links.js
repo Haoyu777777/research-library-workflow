@@ -187,7 +187,7 @@ function installCrossReferences(plugin){
        typeof link!=='string'||newLeaf==='window'||newLeaf==='split')return normal();
     const [name,fragment='']=link.split('#');
     const dest=name&&metadataCache.getFirstLinkpathDest(name,source);
-    if(!dest||dest.path===source)return normal();
+    if(!dest||dest.path===source||plugin.libraryScope&&(!plugin.libraryScope.contains(source)||!plugin.libraryScope.contains(dest.path)))return normal();
     const isPage=dest.extension==='pdf'&&(new URLSearchParams(fragment).has('page')||/^(Papers|Drafts)\//.test(dest.path));
     const record=plugin.searchReview?.records.get(dest.path);
     if(!isPage&&(!record||!kinds[record.type]||fragment))return normal();
@@ -215,7 +215,8 @@ function installCrossReferences(plugin){
   plugin.register(()=>{enabled=false;clearTimeout(expiry);if(w.openLinkText===wrapped)w.openLinkText=original;});
 }
 function register(plugin){
-  const start=(editor,view)=>plugin.run(()=>open(plugin,editor,view));
+  const allowed=view=>!plugin.libraryScope||plugin.libraryScope.contains(view?.file?.path);
+  const start=(editor,view)=>{if(allowed(view))return plugin.run(()=>open(plugin,editor,view));};
   installCrossReferences(plugin);
   plugin.addCommand({id:'insert-research-link',name:'Insert research link',editorCallback:start});
   let clickedLine=null;
@@ -226,7 +227,7 @@ function register(plugin){
   },true);
   plugin.registerEvent(plugin.app.workspace.on('editor-menu',(menu,editor,view)=>{
     const line=clickedLine;clickedLine=null;
-    if(view?.file?.extension!=='md')return;
+    if(view?.file?.extension!=='md'||!allowed(view))return;
     let blank=null;
     if(line&&view.containerEl?.contains(line)&&editor.cm?.posAtDOM&&editor.listSelections().length===1){
       const pos=editor.offsetToPos(editor.cm.posAtDOM(line,0));

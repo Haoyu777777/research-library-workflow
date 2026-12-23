@@ -2,11 +2,15 @@
 
 [Install the public alpha](README.md#install) · [Troubleshooting](#troubleshooting) · [Files and network access](#files-and-network-access) · [Upgrade](#upgrading-a-public-installation)
 
-## Preview a folder in an existing vault
+## Create a folder in an existing vault
 
-Available in the development build after 0.4.0. Open **Set up research library → Preview folder**. Enter a new folder name, or a path such as `Work/Research Library` if `Work` already exists. Choose **Check folder** and expand **View proposed files and folders**. Use **Back** to return to setup.
+Use a test copy on macOS or Windows. This feature is in the development build only. The 0.4.0 download still requires a dedicated vault.
 
-This preview checks local folder names and path compatibility. It creates no files, saves no settings and does not import your notes. Shared-vault installation remains disabled pending activation and live testing. Use **Explore example** to try a fictional paper, or create a separate empty vault for a working library.
+1. Enable PDF++ and open **Set up research library → Preview folder**.
+2. Enter a new folder name or a path such as `Work/Research Library` under an existing parent. Choose **Check folder** and review the proposed files. **Back** leaves everything unchanged.
+3. Choose **Create library**. Start at the new folder’s **Home → Add paper**. Your other notes stay in place. First launch adds the Research project and a paper template.
+
+Use one library per vault. Keep its path, Home properties and plugin settings together. If setup stops, check for leftover folders and edits before retrying with a fresh name. If reopening fails, check sync and restore the original folder and Home. A replacement folder at the same path needs the matching Home ID. Keep the same plugin version on both computers. Folder upgrades, bulk renaming, paper moves and housekeeping are unavailable. Editing paper details keeps filenames unchanged.
 
 ## Troubleshooting
 
@@ -33,7 +37,7 @@ This preview checks local folder names and path compatibility. It creates no fil
 
 In **Settings → Research Library Workflow → Open setup**, enable **Local backups** to allow the backup command and daily backups. They are off by default. Dedicated-vault backups include the vault and plugin settings. ZIP archives and hash manifests go to `~/Documents/Research Library Backups` on macOS or `%LOCALAPPDATA%\Research Library Workflow\Backups` on Windows. Treat them as private. Check whether another service syncs your Documents folder.
 
-**Folder backups in development.** The isolated test format stores research in `files/`, a folder descriptor in `library.json` and a separate recovery journal. It includes private draft PDFs, Markdown in the designated research folders, supported excerpts, templates, Help, protected originals and recognized exports. Keep unrelated material outside those folders. Inbox files, unrelated vault settings and pending operations are excluded. Back up unimported files separately.
+**Folder backups in development.** The folder backup format stores research in `files/`, a folder descriptor in `library.json` and a separate recovery journal. It includes private draft PDFs, Markdown in the designated research folders, supported excerpts, templates, Help, protected originals and recognized exports. Keep unrelated material outside those folders. Inbox files, unrelated vault settings and pending operations are excluded. Back up unimported files separately.
 
 For a recovery check, extract the ZIP into a new empty location outside sync. Keep the whole extracted directory together. Use the folder path in `library.json` when reconstructing links from `files/`. The journal preserves deleted comments and PDF editions for recovery review. There is no automatic restore into an existing vault.
 

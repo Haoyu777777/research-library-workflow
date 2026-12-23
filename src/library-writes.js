@@ -59,11 +59,23 @@ function writes(plugin){
    }
   }
  }
+ async function setupRoot(){
+  if(!scope.root||vault.getAbstractFileByPath(scope.root)||vault.getAbstractFileByPathInsensitive?.(scope.root))
+   stop('Choose a new library folder.');
+  physical(vault,scope.root,true);
+  const folder=await vault.createFolder(scope.root);
+  if(!folder||folder.path!==scope.root||vault.getAbstractFileByPath(scope.root)!==folder||folder.children?.length!==0)
+   stop('The new folder changed during setup.');
+  physical(vault,scope.root,false,true);
+  return folder;
+ }
  async function create(method,name,data,kind){
   check(name,true);
   if(scope.root){
    const folder=method==='createFolder';
-   const allowed=Object.values(scope.paths).some(dir=>!dir.endsWith('.md')&&
+   const seed=kind==='setup'&&method==='create'&&
+    (name===scope.paths.home||name===scope.paths.review||Object.hasOwn(require('./guide-assets'),scope.relative(name)));
+   const allowed=seed||Object.values(scope.paths).some(dir=>!dir.endsWith('.md')&&
     (name.startsWith(dir+'/')||folder&&(name===dir||dir.startsWith(name+'/'))));
    if(!allowed)stop('Choose a managed library folder.');
    if(!folder){
@@ -72,7 +84,7 @@ function writes(plugin){
       ['pdf','image'].includes(scope.exportKind(name))||
       /^Assets\/Excerpts\/(?:[a-f0-9]{20}|[a-f0-9]{32})\.png$/.test(scope.relative(name));
      if(!allowedBinary)stop('Unclassified binary writes require a dedicated vault.');
-    }else if(!generatedText(name)&&name!==scope.paths.templates+'/Paper note.md'){
+    }else if(!seed&&!generatedText(name)&&name!==scope.paths.templates+'/Paper note.md'){
      owned({path:name},metadata(data));
     }
    }
@@ -177,7 +189,7 @@ function writes(plugin){
    return text;
   });
  }
- return {checkFile:live,editorTarget,ensureFolder,moveIncoming,createPaper:(n,data)=>create('createBinary',n,data,'paper'),create:(n,data)=>create('create',n,data),createBinary:(n,data)=>create('createBinary',n,data),
+ return {setupRoot,seed:(name,text)=>create('create',name,text,'setup'),checkFile:live,editorTarget,ensureFolder,moveIncoming,createPaper:(n,data)=>create('createBinary',n,data,'paper'),create:(n,data)=>create('create',n,data),createBinary:(n,data)=>create('createBinary',n,data),
   createFolder:n=>create('createFolder',n),process,processFrontMatter,modifyBinary,replace,renameFile,trash,rollback,removeStaging};
 }
 module.exports=writes;

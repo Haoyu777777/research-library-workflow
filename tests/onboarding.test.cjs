@@ -132,7 +132,7 @@ test('Setup allows the demo but keeps the default welcome file and waits for exp
  const start=load('onboarding');
  let release;
  const Plugin=load('entry',{obsidian:{Setting,Modal,PluginSettingTab:class{}},
-  './folder-setup':{preview:async(vault,root)=>{
+  './folder-setup':{install:async(p,root)=>{calls.push(root);p.libraryScope={paths:{home:root+'/Home.md'}};},preview:async(vault,root)=>{
    if(root==='Slow')return new Promise(resolve=>{release=resolve;});
    return root==='Taken'?{error:'Choose another name'}:{root,folders:[root+'/Papers'],notes:[root+'/Home.md']};
   }},
@@ -175,6 +175,18 @@ test('Setup allows the demo but keeps the default welcome file and waits for exp
  await el.click('Create my research library');
  assert.deepEqual(calls,[file,false,'Home.md']);
  assert(start.visible(p));
+ calls.length=0;
+ p.setupStatus=async()=>({ok:false,canPreview:true,canCreateFolder:true,blockedFiles:['Welcome.md'],blockedFileCount:1});
+ p.showSetup();await p.setupModal.draw();
+ const setup=p.setupModal.contentEl;
+ await setup.click('Preview folder');
+ assert(setup.read().includes('Create library'));
+ const name=setup.all().find(x=>x.tag==='input');
+ name.value='Work/New';name.oninput();
+ assert(!setup.read().includes('Create library'));
+ await setup.click('Check folder');
+ await setup.click('Create library');
+ assert.deepEqual(calls,['Work/New','Work/New/Home.md']);
 });
 
 test('Paper filter changes keep keyboard focus on the replacement control',async()=>{

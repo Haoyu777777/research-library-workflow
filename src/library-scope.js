@@ -27,7 +27,7 @@ function linkPath(value){
  if(/(?:^|\/)drafts\//i.test(target))return null;
  return target.split('#')[0];
 }
-function create(root,configDir){
+function create(root,configDir,active=()=>true){
  if(root!==''&&(!valid(root)||/[#\[\]]/.test(root)))throw Error('Invalid library folder.');
  if(typeof configDir!=='string'||!configDir||configDir.includes('\\')||configDir.split('/').some(s=>!s||s==='.'||s==='..'))throw Error('Invalid configuration folder.');
  const config=configDir.normalize('NFC').toLowerCase();
@@ -43,7 +43,7 @@ function create(root,configDir){
   return full;
  }
  function relative(full){
-  if(!safe(full)||root&&!below(full,root))return null;
+  if(!safe(full)||root&&(!below(full,root)||!active()))return null;
   return root?full.slice(root.length+1):full;
  }
  const paths=Object.freeze(Object.fromEntries(Object.entries(locations).map(([k,v])=>[k,path(v)])));
@@ -116,12 +116,12 @@ function create(root,configDir){
  }
  const paperRoot=kind=>draftLayout(kind)?paths.drafts:paths.papers;
  const referenceRoot=kind=>draftLayout(kind)?paths.draftReferences:paths.references;
- return Object.freeze({root,paths,initialFolders:Object.freeze(initial.map(k=>paths[k])),
+ return Object.freeze({root,paths,active,initialFolders:Object.freeze(initial.map(k=>paths[k])),
   path,relative,contains,under,exportKind,paperPDF,isReference,ownsNote,isPrivatePath,isPrivate,importablePDF,pdfOwner,paperRoot,referenceRoot});
 }
-// The public plugin activates only the dedicated layout. No fallback from an invalid folder.
-function inFolder(root,configDir='.obsidian'){
+// Never fall back to the vault root when a folder disappears.
+function inFolder(root,configDir='.obsidian',active){
  if(!root)throw Error('A library folder is required.');
- return create(root,configDir);
+ return create(root,configDir,active);
 }
 module.exports={dedicated:create('','.obsidian'),inFolder,forConfig:dir=>create('',dir)};
