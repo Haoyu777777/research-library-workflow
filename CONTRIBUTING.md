@@ -20,6 +20,15 @@ The build produces `main.js`, `manifest.json` and `styles.css` under `dist/`. Pa
 
 To test the interface, follow the [installation guide](README.md#install) with the three files from `dist/` in a disposable desktop vault. Install PDF++ separately. Never point a development build at your only research collection.
 
+## Shared vault smoke test
+
+Use a disposable vault with fictional root files such as `Home.md`, `Projects/Research.md` and `Papers/Outside.pdf`. Record the paths and hashes of all ordinary files outside the proposed library. Exclude Obsidian’s configuration directory.
+
+1. Create the parent folder `Work`. Choose **Preview folder**, check `Work/Study` and create it. Confirm the nested Home opens.
+2. Import a fictional PDF, save a result and add a comment to a passage. Create a notebook entry. Verify library search excludes the unrelated files and links resolve inside the library.
+3. Disable and enable the plugin, then restart Obsidian. Follow the comment back to the original PDF highlight. Check for duplicate projects, marks and notes.
+4. Run **Library Health → Check PDFs**. Create a local backup and inspect its entries with a ZIP reader. Confirm the unrelated files are absent and their original paths and hashes still match.
+
 ## Windows smoke test
 
 Use an empty local vault and a fictional paper. The Windows CI job exercises filesystem and backup operations. Check Obsidian and PDF++ by hand before relying on the preview.

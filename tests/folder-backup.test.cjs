@@ -108,7 +108,11 @@ test('real ZIP restores only the chosen library and loads passive history on a c
  const extracted=path.join(home,'Recovered');
  fs.mkdirSync(extracted);
  if(process.platform==='win32')execFileSync(Desktop.archiveTool(process.env.SystemRoot),['-xf',zip],{cwd:extracted});
- else execFileSync('/usr/bin/ditto',['-x','-k',zip,extracted]);
+ else{
+  const names=execFileSync('/usr/bin/unzip',['-Z1',zip],{encoding:'utf8'}).split('\n');
+  assert(!names.some(n=>n.split('/').some(part=>part.startsWith('._')||part==='__MACOSX')));
+  execFileSync('/usr/bin/ditto',['-x','-k',zip,extracted]);
+ }
  const root=path.join(extracted,info.vault);
  assert.deepEqual({...await service.inventory(root,true)},info.files);
  assert.deepEqual(fs.readdirSync(root).sort(),['files','library.json',namespace(scope)].sort());

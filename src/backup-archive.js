@@ -13,18 +13,21 @@ function command(file,args,cwd){
 }
 // Use the same partial ZIP for the restore check. A vault
 // name is always a literal argument, including names beginning with a dash.
-async function roundTrip(snapshot,partial,windowsTar){
+async function roundTrip(snapshot,partial,windowsTar,folder=false){
  const temp=path.dirname(snapshot);
  if(!windowsTar){
-  await command('/usr/bin/ditto',['-c','-k','--keepParent',snapshot,partial],temp);
+  // Shared snapshots contain only the verified file bytes. Extra AppleDouble
+  // entries otherwise appear as stray files when unzipped on Windows.
+  const options=folder?['--norsrc','--noextattr']:[];
+  await command('/usr/bin/ditto',['-c','-k','--keepParent',...options,snapshot,partial],temp);
   return async()=>command('/usr/bin/ditto',['-x','-k',partial,temp],temp);
  }
  await command(windowsTar,['--format=zip','-c','-f',partial,'--',path.basename(snapshot)],temp);
  return async()=>command(windowsTar,['-x','-f',partial],temp);
 }
-function create(snapshot,partial){
+function create(snapshot,partial,folder=false){
  if(process.platform==='win32')return roundTrip(snapshot,partial,archiveTool(process.env.SystemRoot));
- if(process.platform==='darwin')return roundTrip(snapshot,partial);
+ if(process.platform==='darwin')return roundTrip(snapshot,partial,null,folder);
  throw Error('Backups are available on Windows and macOS.');
 }
 module.exports={create,roundTrip};

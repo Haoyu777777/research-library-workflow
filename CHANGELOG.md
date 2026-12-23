@@ -2,6 +2,8 @@
 
 ## Unreleased — 0.4.1
 
+- Omit macOS metadata sidecars from shared library ZIPs so they extract cleanly on other platforms.
+
 - Create one library in a new folder of an existing vault. Recheck the folder and Home identity on reopening. Preserve the workspace layout and existing filenames when editing paper details.
 
 - Isolate folder backup contents, recovery journals and backup status in shared-vault tests. Keep the existing dedicated-vault backup format.
