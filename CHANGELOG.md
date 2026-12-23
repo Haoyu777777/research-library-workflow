@@ -2,6 +2,10 @@
 
 ## Unreleased — 0.4.0
 
+- Keep search order consistent with the selected sort, separate saved statements from suggestions and preserve transcription checks on statements with diagrams.
+- Preserve keyboard focus on paper filters and confine research typography to library pages.
+- Explain unavailable PDF marking and distinguish classified comments from editable results in the first steps checklist.
+
 - Explore a fictional paper, comments, an adaptation, a proof dependency and a notebook question without creating example files.
 - Follow four first steps on Home in new vaults. Dismiss the panel or bring it back through More → Getting started.
 - Clarify empty library views and point installation instructions to the 0.3.0 desktop ZIP.

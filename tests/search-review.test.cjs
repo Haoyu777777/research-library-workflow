@@ -68,3 +68,35 @@ test('Every question section contributes to review in heading order',()=>{
   assert.equal(combined.resolved,false);
  }
 });
+
+test('A checked statement with an embedded diagram stays checked until the statement changes',()=>{
+ const statement='Neighbors have opposite colors.\n![[tree.png]]';
+ const m={type:'research-result',selection:'accepted',...require('../src/result-status').checkUpdates(statement,true)};
+ for(const heading of ['Statement','Published statement']){
+  const review=text=>enrich(entry('Results/Color.md',m,'## '+heading+'\n'+text+'\n## My work\nOther work'),null,[]);
+  assert.equal(review(statement).needsReview,false);
+  assert.equal(review(statement.replace('tree.png','cycle.png')).needsReview,true);
+ }
+});
+
+test('Saved results and suggestions are distinct even when dismissed drafts are visible',()=>{
+ const rows=['accepted','suggested','dismissed'].map(selection=>enrich(entry('Results/'+selection+'.md',
+  {type:'research-result',selection,title:'Coloring'}),null,[]));
+ const show=(scope,includeDismissed=false)=>Array.from(SearchReview.queryEntries(rows,{q:'coloring',scope,includeDismissed}),e=>e.m.selection);
+ assert.deepEqual(show('result',true),['accepted']);
+ assert.deepEqual(show('suggestion'),['suggested']);
+ assert.deepEqual(show('suggestion',true),['suggested','dismissed']);
+ assert.deepEqual(show('*').sort(),['accepted','suggested']);
+});
+
+test('Search respects explicit sort order with keywords and still ranks by default',()=>{
+ const rows=[['Graph coloring',5,4],['New note',3,9],['Early note',1,1]].map(([title,source_page,modified])=>
+  ({...enrich(entry('Annotations/'+title+'.md',{type:'research-annotation',title,source_page},'## My thoughts\nColoring'),
+    {title:'Trees',m:{title:'Trees'}},[]),modified}));
+ const pages=(sort,q='coloring')=>Array.from(SearchReview.queryEntries(rows,{q,sort}),e=>e.m.source_page);
+ assert.deepEqual(pages('recent'),[3,5,1]);
+ assert.deepEqual(pages('source'),[1,3,5]);
+ assert.equal(pages('relevance')[0],5);
+ assert.equal(pages(undefined)[0],5);
+ assert.deepEqual(pages('relevance',''),[1,3,5]);
+});

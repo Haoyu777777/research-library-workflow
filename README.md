@@ -12,7 +12,7 @@ Read a PDF in Obsidian, write mathematics beside a highlight, and trace a proof 
 
 Use **Obsidian Desktop 1.12.7 or later** and a **new, empty vault**. Work with copies while testing. Highlights and comments can modify the PDF. Already using a public version? Follow the [upgrade guide](GUIDE.md#upgrading-a-public-installation) instead.
 
-1. Create a dedicated vault. Move any default `Welcome.md` outside it. In **Settings → Community plugins**, install and enable [PDF++](https://github.com/RyotaUshio/obsidian-pdf-plus). We tested version 0.40.31.
+1. Create a dedicated vault. Move any default `Welcome.md` outside it. In **Settings → Community plugins**, install and enable [PDF++](https://github.com/RyotaUshio/obsidian-pdf-plus). We tested version 0.40.31. For highlights and comments, enable native PDF editing in PDF++ and open an editable local copy.
 2. Extract the [desktop alpha ZIP](https://github.com/Haoyu777777/research-library-workflow/releases/download/0.3.0/research-library-workflow-0.3.0-desktop-alpha.zip). Copy the included `research-library-workflow` folder into `.obsidian/plugins/` inside the vault. In Finder, press **⌘⇧.** to see hidden folders. In File Explorer, enter the vault path followed by `\.obsidian\plugins`.
 3. Restart Obsidian. Enable **Research Library Workflow** under Community plugins. To reopen setup, press **Ctrl+P** or **⌘P** and run **Set up research library**.
 4. Check **Set up this empty vault**, then choose **Create my research library**. Open **Home → Papers → Add paper**.

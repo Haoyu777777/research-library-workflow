@@ -38,3 +38,17 @@ test('Rendering a legacy blank question section never edits the note, but enteri
   assert.match(Questions.addSection(raw),/question-status/);
  }
 });
+
+test('Library typography belongs to managed views, independent of theme and filename',()=>{
+ const managed=(path,frontmatter)=>View.managedPage({path},{frontmatter});
+ for(const path of ['Home.md','Help/Start here.md','Search and review.md'])assert(managed(path));
+ assert(managed('References/Trees.md',{source_pdf:'Papers/Trees.pdf'}));
+ assert(managed('Notes/Parity.md',{type:'research-note'}));
+ for(const path of ['Book.md','Notes/Shopping.md','References/Personal.md'])assert(!managed(path,{type:'other'}));
+ const css=require('node:fs').readFileSync(require.resolve('../src/research-library.css'),'utf8');
+ for(const [,selector,body] of css.matchAll(/([^{}]+)\{([^{}]+)\}/g)){
+  if(/--h[123]-/.test(body)||/\.markdown-preview-sizer|\.HyperMD-header|\[data-type=outline\]|\.markdown-rendered a\.|\.markdown-preview-view h[123]/.test(selector)){
+   assert.match(selector,/\.rl-library-page|\.rl-help/,selector);
+  }
+ }
+});

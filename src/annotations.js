@@ -46,6 +46,15 @@ module.exports=class AnnotationWorkflow {
     this.app.workspace.onLayoutReady(schedule);
     this.app.workspace.onLayoutReady(()=>{this.organizationReady=this.plugin.run(async()=>{await this.plugin.pdfAnnotations.deletions.ready;await this.plugin.projectReady;await this.organizeAll();});});
   }
+  editingIssue(child){
+    const owner=this.plugin.pdfAnnotations;
+    try{
+      if(!owner.plus.lib.isEditable(child))return 'PDF++ reports this PDF is read-only. Check native PDF editing in PDF++ and use an editable local copy.';
+      // ensure() writes both comments and highlights with addAnnotation.
+      if(typeof owner.install().addAnnotation==='function')return '';
+    }catch{}
+    return 'PDF editing is unavailable. Check that PDF++ is enabled and compatible, then reopen the PDF.';
+  }
   pdfMenu(menu,data){
     const selected=this.readSelection(),annotation=this.fromAnnotationMenu(menu,data);
     const selection=selected?.file===menu.child?.file&&selected?.page===data.pageNumber?selected:null;
@@ -70,20 +79,26 @@ module.exports=class AnnotationWorkflow {
     const original=Array.isArray(menu.items)?[...menu.items]:[];
     const canGroup=Array.isArray(menu.items)&&Array.isArray(menu.sections)&&
       (!original.length||original.some(item=>typeof item.setSubmenu==='function'));
-    if(!canGroup){
-      menu.addSeparator();
+    if(canGroup)menu.items.length=0;
+    else menu.addSeparator();
+    // A selection on an existing annotation must never create a second mark.
+    if(selection&&!annotation){
+      const reason=this.editingIssue(menu.child);
+      if(reason)add('Why can’t I mark this PDF?','help-circle',()=>new Notice(reason,9000));
+      else{
+        add('Highlight','highlighter',()=>{
+          const issue=this.editingIssue(menu.child);
+          if(issue)throw Error(issue);
+          return this.saveHighlight(selection);
+        });
+        comment();
+        if(canAdjust)adjust();
+      }
+    }else{
       comment();
       if(canAdjust)adjust();
-      return;
     }
-    menu.items.length=0;
-    // An incidental word selection must not create another mark on top of
-    // the annotation the user clicked.
-    if(selection&&!annotation&&owner.plus.lib.isEditable(menu.child)&&typeof owner.install().addHighlightAnnotation==='function'){
-      add('Highlight','highlighter',()=>this.saveHighlight(selection));
-    }
-    comment();
-    if(canAdjust)adjust();
+    if(!canGroup)return;
     if(selection)menu.addItem(item=>{
       const copy=item.setTitle('Copy').setIcon('copy').setSubmenu();
       copy.setUseNativeMenu(false);
@@ -502,6 +517,14 @@ module.exports=class AnnotationWorkflow {
       else if(leaf?.view.file){const page=leaf.view.viewer.child.pdfViewer.pdfViewer.currentPageNumber;source={file:leaf.view.file,page,rect:null,text:'',sourceLink:`${leaf.view.file.path}#page=${page}`};}
     }
     if(!source?.file)throw new Error('Select a passage in the PDF first, then choose Add comment.');
+    if(!source.annotationId&&source.rects?.length){
+      const leaf=this.app.workspace.getLeavesOfType('pdf').find(l=>l.view.file===source.file);
+      const reader=leaf?.view.viewer?.child;
+      if(reader){
+        const issue=this.editingIssue(reader);
+        if(issue)throw Error(issue);
+      }
+    }
     const owner=this.plugin.pdfAnnotations,version=await owner.versionFor(source.file);
     const state=source.annotationId?await owner.deletions.inspect(source.file):null;
     if(source.revision&&source.revision!==state?.currentHash)throw Error('The PDF changed. Reopen the highlights list and choose the passage again.');

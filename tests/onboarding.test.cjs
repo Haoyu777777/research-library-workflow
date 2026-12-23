@@ -14,7 +14,7 @@ class Element{
  setAttribute(k,v){this.attrs[k]=v;}
  empty(){this.children=[];}
  addClass(){}
- focus(){}
+ focus(){this.focused=true;}
  all(){return [this,...this.children.flatMap(x=>x.all())];}
  read(){return this.all().map(el=>el.text).join(' ');}
  click(label){
@@ -72,8 +72,8 @@ test('Progress reflects actual comments, saved results and notebook links across
  n.m.notebook_archived=true;check([true,true,true,false],links);
  n.m.notebook_archived=false;r.m.selection='dismissed';
  check([true,true,false,false],links);
- a.m.annotation_kind='lemma';check([true,true,true,true],{[n.path]:{[a.path]:1}});
- n.m.proof_dependencies='invalid';check([true,true,true,false]);
+ a.m.annotation_kind='lemma';check([true,true,false,false],{[n.path]:{[a.path]:1}});
+ n.m.proof_dependencies='invalid';check([true,true,false,false]);
  records.delete(a.path);check([true,false,false,false],links);
 });
 test('Papers first steps survive reopening, hide on dismissal and return from More',async()=>{
@@ -149,4 +149,56 @@ test('Setup allows the demo but keeps the default welcome file and waits for exp
  await el.click('Create my research library');
  assert.deepEqual(calls,[file,false,'Home.md']);
  assert(start.visible(p));
+});
+
+test('Paper filter changes keep keyboard focus on the replacement control',async()=>{
+ const jobs=[],file={path:'References/Trees.md'},el=new Element();
+ const p={app:{},projects:{active:()=>'*',all:()=>[],contains:()=>true,paperFolders:()=>['Papers/Trees']},
+  searchReview:{records:new Map(),failures:new Map(),search:()=>[]},reading:{get:()=>null},
+  fields:()=>({}),renderPaperCards(){},maintenance:{healthButton(){}},actionMenu(){},
+  button:(host,text,onclick)=>Object.assign(host.createEl('button',{text}),{onclick}),
+  run:fn=>jobs.push(fn())};
+ Home.render(p,el,el.createDiv(),[file],{menu:[]});
+ await Promise.all(jobs);
+ const filter=name=>el.all().find(e=>e.attrs['aria-label']===name);
+ for(const [name,value] of [['Show papers','read'],['Library folder','Papers/Trees']]){
+  const before=filter(name);before.value=value;before.onchange();
+  assert.equal(filter(name).value,value);
+  assert(filter(name).focused);
+ }
+});
+
+test('PDF menu explains read-only selections and uses the supported writer for editable ones',async()=>{
+ const events=[],reader={file:{path:'Papers/Tree.pdf'}};
+ const Workflow=load('annotations',{'./highlight-editing':class{},
+  obsidian:{Modal,Notice:class{constructor(message){events.push(message);}}}});
+ let editable=false;
+ const owner={data:{pdfStates:{}},plus:{lib:{isEditable:child=>child===reader&&editable}},install:()=>({addAnnotation(){}})};
+ const selection={file:reader.file,page:1,rects:[[1,2,3,4]]};
+ const flow=Object.assign(Object.create(Workflow.prototype),{
+  app:{workspace:{getLeavesOfType:()=>[{view:{file:reader.file,viewer:{child:reader}}}]}},
+  plugin:{pdfAnnotations:owner,run:fn=>fn()},readSelection:()=>selection,
+  saveHighlight:()=>events.push('highlight'),capture:()=>events.push('comment')
+ });
+ function actions(){
+  const buttons={};
+  const menu={child:reader,items:[],sections:[],setUseNativeMenu(){},addItem(fn){
+   fn({setTitle(t){this.title=t;return this;},setIcon(){return this;},setSubmenu(){return menu;},onClick(f){buttons[this.title]=f;}});
+  }};
+  flow.pdfMenu(menu,{pageNumber:1});return buttons;
+ }
+ const unavailable=actions();
+ assert(!unavailable.Highlight&&!unavailable['Add comment']);
+ unavailable['Why can’t I mark this PDF?']();
+ assert.match(events.pop(),/native PDF editing/);
+ await assert.rejects(flow.createFromSelection(selection),/read-only/);
+ editable=true;
+ const available=actions();
+ available.Highlight();available['Add comment']();
+ assert.deepEqual(events,['highlight','comment']);
+ editable=false;
+ assert.throws(()=>available.Highlight(),/read-only/);
+ owner.plus.lib.isEditable=()=>{throw Error('unsupported API');};
+ actions()['Why can’t I mark this PDF?']();
+ assert.match(events.pop(),/compatible/);
 });

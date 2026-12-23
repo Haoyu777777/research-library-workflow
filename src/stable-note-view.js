@@ -1,6 +1,13 @@
 // Prepare asynchronous note controls offscreen. Ordinary autosave/index events
 // must not remove focused buttons, reopen menus or resize the editor widget.
 module.exports=class StableNoteView {
+  static managedPage(file,cache){
+    if(!file)return false;
+    const m=cache?.frontmatter;
+    return file.path==='Home.md'||file.path==='Search and review.md'||file.path.startsWith('Help/')||
+      (file.path.startsWith('References/')&&!!m?.source_pdf)||
+      /^(?:research-(?:annotation|citation-list|draft|home|note|project|result|search)|annotation-catalog|imported-annotation|paper-annotation-index|project-review-sheet)$/.test(m?.type);
+  }
   static hasPageTitle(file,cache){
     if(!file||!cache)return false;
     const heading=cache.headings?.[0],first=cache.sections?.find(s=>s.type!=='yaml'&&s.type!=='frontmatter');
@@ -13,10 +20,11 @@ module.exports=class StableNoteView {
     const update=changed=>{
       for(const {view} of workspace.getLeavesOfType('markdown')){
         if(!view?.containerEl||changed&&changed!==view.file)continue;
-        const file=view.file;
+        const file=view.file,cache=file&&metadataCache.getFileCache(file);
+        view.containerEl.classList.toggle('rl-library-page',this.managedPage(file,cache));
         view.containerEl.classList.toggle('rl-help',!!file?.path?.startsWith('Help/'));
         view.containerEl.classList.toggle('rl-help-index',file?.path==='Help/Start here.md');
-        view.containerEl.classList.toggle('rl-page-title',!!file&&this.hasPageTitle(file,metadataCache.getFileCache(file)));
+        view.containerEl.classList.toggle('rl-page-title',!!file&&this.hasPageTitle(file,cache));
       }
     };
     const refresh=()=>update();
@@ -29,7 +37,7 @@ module.exports=class StableNoteView {
     workspace.onLayoutReady(()=>{if(active)refresh();});
     plugin.register(()=>{
       active=false;
-      for(const {view} of workspace.getLeavesOfType('markdown'))view?.containerEl?.classList.remove('rl-page-title','rl-help','rl-help-index');
+      for(const {view} of workspace.getLeavesOfType('markdown'))view?.containerEl?.classList.remove('rl-library-page','rl-page-title','rl-help','rl-help-index');
     });
   }
   constructor(el){this.el=el;this.generation=0;this.signature=null;}

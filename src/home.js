@@ -77,7 +77,7 @@ function render(p,el,bar,refs,{Search,Reading,menu}){
    if(i<items.length){const more=button(host,'Show more ('+(items.length-i)+')',()=>{more.remove();next();});more.addClass('rl-home-all');}
   };next();
  }
- function paperPanel(){
+ function paperPanel(restoreFocus){
   const addPaper=()=>p.paperImport.open(undefined,{project,folder:p.libraryFolder==='*'?undefined:p.libraryFolder});
   const hasAdd=Start.visible(p)&&Start.render(p,body,addPaper);
   const newFolder=()=>p.projects.newPaperFolderModal(project,async folder=>{
@@ -116,9 +116,10 @@ function render(p,el,bar,refs,{Search,Reading,menu}){
   const kind=dropdown(filters,'Show papers',[['*','All items'],['reading','Reading sources'],['progress','In progress'],['unread','Unread papers'],['read','Read papers'],['draft','Your drafts']],p.libraryKind);
   const folder=dropdown(filters,'Library folder',[['*','All folders'],...p.projects.paperFolders(project,sources).map(f=>[f,f])],p.libraryFolder);
   p.libraryFolder=folder.value;
-  kind.onchange=()=>{p.libraryKind=kind.value;draw();};
-  folder.onchange=()=>{p.libraryFolder=folder.value;draw();};
+  kind.onchange=()=>{p.libraryKind=kind.value;draw('kind');};
+  folder.onchange=()=>{p.libraryFolder=folder.value;draw('folder');};
   p.renderPaperCards(body.createDiv({cls:'research-paper-list'}),sources,{query:''});
+  if(restoreFocus)(restoreFocus==='kind'?kind:folder).focus({preventScroll:true});
  }
  function comments(){
   const files=entries.filter(e=>e.type==='annotation').map(e=>e.file);
@@ -221,13 +222,13 @@ function render(p,el,bar,refs,{Search,Reading,menu}){
   showHighlights();
  }
  const controls=tabs.map(t=>button(nav,t,()=>{state.tab=t;input.value=state.q='';draw();}));
- function draw(){
+ function draw(restoreFocus){
   clearTimeout(timer);showHighlights=null;body.empty();
   for(const [i,b] of controls.entries())b.setAttribute('aria-pressed',String(!input.value.trim()&&tabs[i]===state.tab));
   if(!ready){info(body,'Loading library…');return;}
   if(s.failures.size)info(body,s.failures.size+' notes could not be indexed.');
   if(input.value.trim()){p.run(loadHighlights);matches(input.value.trim());return;}
-  ({Papers:paperPanel,Comments:comments,Results:results,Notebook:notebook,Review:review})[state.tab]();
+  ({Papers:paperPanel,Comments:comments,Results:results,Notebook:notebook,Review:review})[state.tab](restoreFocus);
  }
  input.oninput=()=>{state.q=input.value;clearTimeout(timer);timer=setTimeout(()=>{if(active())p.run(draw);},160);};
  input.onkeydown=e=>{if(e.key==='Escape'&&input.value){e.stopPropagation();e.preventDefault();state.q=input.value='';draw();}};

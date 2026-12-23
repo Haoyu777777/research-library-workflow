@@ -1,7 +1,6 @@
 // The checklist reads the existing vault index. Only its visibility is stored,
 // locally per vault. The worked example never creates files or index records.
 const Graph=require('./proof-graph');
-const {labels}=require('./math-library');
 const preference='research-library-getting-started-v1';
 function visible(p){
  if(p.showGettingStarted!==undefined)return p.showGettingStarted;
@@ -20,7 +19,8 @@ function progress(records,resolved={}){
   if(e.type==='paper'||e.type==='draft')paper=true;
   if(e.type==='annotation'&&(e.originalComment?.trim()||e.parts?.['my thoughts']?.trim()||e.questionSection?.trim()))comment=true;
   if(m.type==='research-note'&&!m.notebook_archived)notes.push(e);
-  if(e.type==='result'&&m.selection==='accepted'||e.type==='annotation'&&Object.hasOwn(labels,m.annotation_kind)){
+  // A passage can be classified automatically when the PDF selection begins with Lemma.
+  if(e.type==='result'&&m.selection==='accepted'){
    results.add(e.path);
    const key=Graph.key(m);
    if(key)keys.set(key,(keys.get(key)||0)+1);
@@ -36,7 +36,7 @@ function progress(records,resolved={}){
 const tasks=[
  ['Add a paper','Choose Add paper, select a local PDF and confirm its details. Use a copy while learning.'],
  ['Comment on a passage','Open a PDF, select a passage and right-click → Add comment. Write under My thoughts.'],
- ['Save a result','In a comment, choose More → Save result… → Write statement. Save a lemma, theorem or definition.'],
+ ['Save an editable result','In a comment, choose More → Save result… → Write statement. A classified highlight is a shortcut to the passage. Save the statement separately to edit it.'],
  ['Link a result to a notebook note','Choose Notebook → New note. Right-click in the editor, choose Insert research link and select your result.']
 ];
 function render(p,body,addPaper){

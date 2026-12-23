@@ -9,8 +9,9 @@ Try **Explore example** in the command palette for a fictional paper. Select a h
 **Home → More → Getting started** shows four steps across all projects. **Dismiss** hides the panel on this computer. To complete the last step, link to a saved result in a notebook note using **Insert research link** or **Dependencies**.
 
 1. On **Home → Papers**, choose **Add paper**, pick a PDF and confirm its details. Choose **Read PDF** on its card.
-2. Select a passage. Right-click and choose **Highlight** to mark it or **Add comment** to write beside it.
-3. Write under **My thoughts**. Choose **Open original passage** to check the source.
+2. Select a passage. For an editable PDF, right-click and choose **Highlight** to mark it or **Add comment** to write beside it.
+3. If marking is unavailable, check native PDF editing in PDF++ and open an editable copy.
+4. Write under **My thoughts**. Choose **Open original passage** to check the source.
 
 ## What would you like to do?
 
@@ -29,7 +30,7 @@ Try **Explore example** in the command palette for a fictional paper. Select a h
 > [[Help/Pilot guide|Reading and annotations]] · [[Help/Pilot guide#Delete or undo|Undo deletion]] · [[Help/Search and review#Reading progress|Resume reading]]
 
 > [!info]- Save a theorem or adapt a proof
-> For a useful passage, choose **More → Review → Review settings** and set its mathematical type. For an editable statement, choose **More → Save result… → Write statement**. Choose **Adapt it** to work on changed assumptions separately.
+> For a useful passage, choose **More → Review → Review settings** and set its mathematical type. A passage labeled Lemma or Theorem can appear automatically. To complete the checklist with an editable statement, choose **More → Save result… → Write statement**. Choose **Adapt it** to work on changed assumptions separately.
 >
 > [[Help/Result reuse|Save and adapt]] · [[Help/Search and review#Compare results|Compare]] · [[Help/Search and review#Proof dependencies|Dependencies]] · [[Help/Search and review#Proof map|Proof map]] · [[Help/AI transcription|Transcribe a passage]]
 

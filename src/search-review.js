@@ -45,7 +45,7 @@ function makeEntry(file,raw,m){
  const body=raw.replace(/^---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/,''),parts=sections(body);
  const excluded=new Set(['source passage','your original comment','bibliography','reference details','your annotations','annotations','published statement','statement','source']);
  const ownText=Object.entries(parts).filter(([name])=>!excluded.has(name)).map(([,value])=>value).join('\n').trim();
- return {file,path:file.path,type,m,title:m.annotation_title || m.title || file.basename,parts,ownText,statement:parts['published statement'] || parts.statement || '',proposedStatement:m.result_usage==='adaptation'?ResultLayout.proposed(raw):'',originalComment:m.annotation_comment || '',passage:m.source_text || '',questionSection:questionSections(body),modified:file.stat?.mtime || 0};
+ return {file,path:file.path,type,m,title:m.annotation_title || m.title || file.basename,parts,ownText,statement:type==='result'?ResultLayout.published(raw):parts['published statement'] || parts.statement || '',proposedStatement:m.result_usage==='adaptation'?ResultLayout.proposed(raw):'',originalComment:m.annotation_comment || '',passage:m.source_text || '',questionSection:questionSections(body),modified:file.stat?.mtime || 0};
 }
 function enrich(entry,parent,projectIDs){
  const m=entry.m,kind=entry.type==='annotation'?(m.annotation_kind || 'comment'):entry.type==='result'?(m.kind || 'theorem'):(m.review_kind || ''),questionText=entry.questionSection || (kind==='question'?[entry.ownText,entry.originalComment,entry.passage].filter(Boolean).join('\n'):'');
@@ -61,7 +61,11 @@ function queryEntries(entries,state){
   if(!state.includeDismissed&&entry.dismissed)return [];
   const paper=['paper','draft'].includes(entry.type);if(state.target==='papers'&&!paper||state.target==='notes'&&paper)return [];
   if(state.project&&state.project!=='*'&&!entry.projectIDs.includes(state.project))return [];
-  if(state.scope&&state.scope!=='*'&&entry.type!==state.scope)return [];
+  if(state.scope==='suggestion'){
+   if(entry.type!=='result'||entry.m.selection==='accepted')return [];
+  }else if(state.scope==='result'){
+   if(entry.type!=='result'||entry.m.selection!=='accepted')return [];
+  }else if(state.scope&&state.scope!=='*'&&entry.type!==state.scope)return [];
   if(state.kind&&state.kind!=='*'&&entry.kind!==state.kind)return [];
   if(state.view==='pinned'&&!entry.pinned)return [];
   if(state.view==='definitions'&&(!mathematical.has(entry.kind)||entry.type==='result'&&entry.m.selection!=='accepted'))return [];
@@ -73,7 +77,13 @@ function queryEntries(entries,state){
   for(const token of tokens){let found=false;for(const [field,text] of Object.entries(entry.fields)){if(field==='noteTitle'&&entry.fields.title.includes(token))continue;if(state.match==='author'&&field!=='author'||state.match==='title'&&field!=='paperTitle')continue;if(state.target==='papers'&&!['paperTitle','author','filename'].includes(field))continue;const needle=['paperTitle','author','filename','noteTitle'].includes(field)?folded.get(token):token;if(needle&&text.includes(needle)){score+=weights[field];matched.add(field);found=true;}}if(!found)return [];}
   if(paper&&tokens.length)score+=20;
   return [{...entry,score,matched:[...matched]}];
- }).sort((a,b)=>tokens.length?b.score-a.score||a.title.localeCompare(b.title):state.sort==='recent'?b.modified-a.modified:sourceOrder.compare(String(a.parent?.title || a.title),String(b.parent?.title || b.title))||(a.m.source_page || 0)-(b.m.source_page || 0)||a.title.localeCompare(b.title));
+ }).sort((a,b)=>{
+  if(state.sort==='recent'&&a.modified!==b.modified)return (b.modified||0)-(a.modified||0);
+  if(tokens.length&&state.sort!=='recent'&&state.sort!=='source')
+   return b.score-a.score||a.title.localeCompare(b.title);
+  return sourceOrder.compare(a.parent?.title||a.title,b.parent?.title||b.title)
+   ||(a.m.source_page||0)-(b.m.source_page||0)||a.title.localeCompare(b.title);
+ });
 }
 
 const MathSearch=require('./math-search');
@@ -157,7 +167,7 @@ class SearchPanel extends Modal{
 }
 
 module.exports=class SearchReview {
- constructor(plugin){this.plugin=plugin;this.app=plugin.app;this.records=new Map();this.lookups=new WeakMap();this.timers=new Map();this.reads=new WeakMap();this.failures=new Map();this.state={q:'',target:'all',match:'any',view:'all',project:'*',scope:'*',kind:'*',questionState:'any',sort:'source',page:1,includeDismissed:false};}
+ constructor(plugin){this.plugin=plugin;this.app=plugin.app;this.records=new Map();this.lookups=new WeakMap();this.timers=new Map();this.reads=new WeakMap();this.failures=new Map();this.state={q:'',target:'all',match:'any',view:'all',project:'*',scope:'*',kind:'*',questionState:'any',sort:'relevance',page:1,includeDismissed:false};}
  onload(){
   this.plugin.register(()=>this.panel?.close());
   this.storageKey='research-library-search:'+this.app.vault.getName();try{Object.assign(this.state,JSON.parse(localStorage.getItem(this.storageKey) || '{}'));}catch{}
@@ -269,11 +279,11 @@ module.exports=class SearchReview {
   const input=field('Search notes and sources','input');input.type='search';input.placeholder='Words, "exact phrases", author names, or LaTeX';input.value=this.state.q || '';
   const select=(label,options,key,parent=controls)=>{const element=field(label,'select',parent);element.addClass('dropdown');for(const [value,text]of Object.entries(options))element.createEl('option',{value,text});element.value=this.state[key];if(!element.value){element.value=Object.keys(options)[0];this.state[key]=element.value;}return element;};
   const target=select('Search in',{papers:'Papers and drafts',notes:'Notes and passages',all:'Everything'},'target'),match=select('Match',{any:'Any words',title:'Paper title',author:'Author'},'match'),view=select('Review view',{all:'All research',pinned:'Pinned',definitions:'Definitions and results',questions:'Questions','needs-review':'Source checks'},'view');
-  const project=select('Project',{'*':'All projects',...Object.fromEntries(this.plugin.projects.all().map(p=>[p.id,p.title]))},'project',extra),scope=select('Item type',{'*':'All item types',paper:'Reading sources',draft:'My draft records',annotation:'Annotations',result:'Saved results',note:'Project and research notes'},'scope',extra),kind=select('Mathematical type',{'*':'All types',...kinds},'kind',extra),status=select('Question state',{any:'All states',open:'Open',resolved:'Resolved'},'questionState',extra),sort=select('Sort by',{source:'Paper and page',recent:'Recently edited'},'sort',extra);
+  const project=select('Project',{'*':'All projects',...Object.fromEntries(this.plugin.projects.all().map(p=>[p.id,p.title]))},'project',extra),scope=select('Item type',{'*':'All item types',paper:'Reading sources',draft:'My draft records',annotation:'Annotations',result:'Saved results',suggestion:'Result suggestions',note:'Project and research notes'},'scope',extra),kind=select('Mathematical type',{'*':'All types',...kinds},'kind',extra),status=select('Question state',{any:'All states',open:'Open',resolved:'Resolved'},'questionState',extra),sort=select('Sort by',{relevance:'Relevance',source:'Paper and page',recent:'Recently edited'},'sort',extra);
   const reset=el.createDiv({cls:'research-actions research-page-primary'});
-  this.plugin.button(reset,'Mathematical search',()=>new MathSearchModal(this,input.value,panel).open());this.plugin.button(reset,'Clear filters',()=>{Object.assign(this.state,{target:'all',match:'any',view:'all',scope:'*',kind:'*',questionState:'any',sort:'source',page:1,includeDismissed:false});advanced.open=false;this.emit();});
+  this.plugin.button(reset,'Mathematical search',()=>new MathSearchModal(this,input.value,panel).open());this.plugin.button(reset,'Clear filters',()=>{Object.assign(this.state,{target:'all',match:'any',view:'all',scope:'*',kind:'*',questionState:'any',sort:'relevance',page:1,includeDismissed:false});advanced.open=false;this.emit();});
   el.append(advanced);const include=extra.createEl('label'),checkbox=include.createEl('input',{type:'checkbox'});checkbox.checked=this.state.includeDismissed;include.createSpan({text:' Include dismissed result drafts'});
-  const activeCount=()=>[this.state.scope!=='*',this.state.kind!=='*',this.state.questionState!=='any',this.state.sort!=='source',this.state.includeDismissed].filter(Boolean).length,updateSummary=()=>{const n=activeCount();summary.setText([project.selectedOptions[0]?.textContent||'All projects',n?'Filters · '+n+' active':'Filters'].join(' · '));};updateSummary();advanced.open=!panel&&activeCount()>0;
+  const activeCount=()=>[this.state.scope!=='*',this.state.kind!=='*',this.state.questionState!=='any',this.state.sort!=='relevance',this.state.includeDismissed].filter(Boolean).length,updateSummary=()=>{const n=activeCount();summary.setText([project.selectedOptions[0]?.textContent||'All projects',n?'Filters · '+n+' active':'Filters'].join(' · '));};updateSummary();advanced.open=!panel&&activeCount()>0;
   if(this.failures.size)el.createEl('p',{text:this.failures.size+' files could not be indexed. Their contents were kept unchanged.',cls:'research-meta'});
   const results=el.createDiv({cls:'research-search-results'}),navigation=el.createDiv({cls:'research-actions research-page-navigation research-pagination'});let renderChild,timer,generation=0;
   const draw=async()=>{

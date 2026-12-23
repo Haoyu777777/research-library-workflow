@@ -14,6 +14,8 @@ Choose **Papers** to filter by folder or reading status. A typed search covers t
 
 In **Filters**, set **Search in** to **Notes and passages**. Search your wording, a title or a passage. Select a title to preview it. **View PDF** opens the marked passage. **Clear filters** keeps your keywords and project. Clear the search field separately.
 
+Under **Item type**, choose **Saved results** for accepted statements or **Result suggestions** for drafts. Enable **Include dismissed result drafts** to find dismissed suggestions too. **Sort by** applies even with keywords. **Relevance** ranks matches and uses paper and page order when the search is blank.
+
 ## Mathematical search
 
 Run **Command palette → Mathematical search** across projects, including private drafts. Try `SL_2(\ZZ)`, `SL₂(ℤ)` or `"product theorem"`. Matching uses local indexed text and common notation. It cannot establish mathematical equivalence or search image-only formulas. Search within the PDF for unmarked text.
