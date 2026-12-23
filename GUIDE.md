@@ -4,9 +4,9 @@
 
 ## Create a folder in an existing vault
 
-Use a test copy on macOS or Windows. This feature is in the development build only. The 0.4.0 download still requires a dedicated vault.
+Use a test copy on macOS or Windows. The 0.5.0 alpha candidate supports one library folder per vault. Use the desktop ZIP from the [source build](CONTRIBUTING.md#build-from-source). The 0.4.0 download still requires a dedicated vault.
 
-1. Enable PDF++ and open **Set up research library → Preview folder**.
+1. Enable PDF++. Extract the desktop ZIP and copy the included `research-library-workflow` folder into the vault’s `.obsidian/plugins/` directory. Restart Obsidian and enable Research Library Workflow. Open **Set up research library → Preview folder**.
 2. Enter a new folder name or a path such as `Work/Research Library` under an existing parent. Choose **Check folder** and review the proposed files. **Back** leaves everything unchanged.
 3. Choose **Create library**. Start at the new folder’s **Home → Add paper**. Your other notes stay in place. First launch adds the Research project and a paper template.
 
@@ -37,7 +37,7 @@ Use one library per vault. Keep its path, Home properties and plugin settings to
 
 In **Settings → Research Library Workflow → Open setup**, enable **Local backups** to allow the backup command and daily backups. They are off by default. Dedicated-vault backups include the vault and plugin settings. ZIP archives and hash manifests go to `~/Documents/Research Library Backups` on macOS or `%LOCALAPPDATA%\Research Library Workflow\Backups` on Windows. Treat them as private. Check whether another service syncs your Documents folder.
 
-**Folder backups in development.** The folder backup format stores research in `files/`, a folder descriptor in `library.json` and a separate recovery journal. It includes private draft PDFs, Markdown in the designated research folders, supported excerpts, templates, Help, protected originals and recognized exports. Keep unrelated material outside those folders. Inbox files, unrelated vault settings and pending operations are excluded. Back up unimported files separately.
+**Folder backups in 0.5.0.** The folder backup format stores research in `files/`, a folder descriptor in `library.json` and a separate recovery journal. It includes private draft PDFs, Markdown in the designated research folders, supported excerpts, templates, Help, protected originals and recognized exports. Keep unrelated material outside those folders. Inbox files, unrelated vault settings and pending operations are excluded. Back up unimported files separately.
 
 For a recovery check, extract the ZIP into a new empty location outside sync. Keep the whole extracted directory together. Use the folder path in `library.json` when reconstructing links from `files/`. The journal preserves deleted comments and PDF editions for recovery review. There is no automatic restore into an existing vault.
 
@@ -64,7 +64,7 @@ Open **Home → More → AI transcription settings → Find local models**. Disc
 
 ## Upgrading a public installation
 
-**Upgrading to the 0.4.0 alpha or a newer development build.** This procedure applies to an existing public Research Library installation, including the setup format used by 0.1.1 and 0.2.0.
+**Upgrading an existing library.** This procedure applies to an existing public Research Library installation, including the setup format used by 0.1.1 and 0.2.0.
 
 1. Finish syncing, close the vault on every device and keep a copy of your previous plugin files. Replace only `main.js`, `manifest.json` and `styles.css`. Preserve the plugin folder and all user data in it.
 2. Open the vault on one computer. **Later** leaves the plugin inactive. Run **Set up research library** to return. **Back up and upgrade** creates and verifies a one-time local ZIP before recording the version. Allow space for a temporary copy and the archive. The daily backup preference stays unchanged.

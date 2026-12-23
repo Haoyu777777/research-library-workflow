@@ -18,6 +18,12 @@ python3 -B scripts/package.py
 
 The build produces `main.js`, `manifest.json` and `styles.css` under `dist/`. Packaging rebuilds from an explicit source list, checks that build against `dist/` and creates separate installation and source archives under `packages/`. GitHub presentation images stay outside both archives.
 
+### Check the candidate packages
+
+Use the version from `manifest.json`. Packaging writes a matching `SHA256SUMS.txt` file beside the two ZIPs under `packages/`. On macOS, run `shasum -a 256 -c research-library-workflow-0.5.0-SHA256SUMS.txt` in that directory. On Windows, compare the output of `Get-FileHash -Algorithm SHA256 -Path .\research-library-workflow-0.5.0-*.zip` with the two entries. Stop if either digest differs.
+
+Install the desktop ZIP in a disposable vault. For an upgrade, preserve the plugin directory and replace only its three distribution files. Keep development vaults, recovery archives and local settings out of release assets.
+
 To test the interface, follow the [installation guide](README.md#install) with the three files from `dist/` in a disposable desktop vault. Install PDF++ separately. Never point a development build at your only research collection.
 
 ## Shared vault smoke test

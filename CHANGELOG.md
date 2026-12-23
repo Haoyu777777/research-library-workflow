@@ -1,23 +1,18 @@
 # Changelog
 
-## Unreleased — 0.4.1
+## Unreleased — 0.5.0 desktop alpha
 
-- Move papers into project folders, preview consistent names and review housekeeping findings in shared libraries. Stop moves on known outside backlinks and preserve unrelated notes.
+### Shared vaults
 
-- Verify a separate recovery vault before upgrading a shared folder library. Keep unrelated vault files out of the archive and preserve the original library path.
+- Add one research library to a new folder in an existing vault. Preview the destination first. Existing dedicated libraries keep their current layout.
+- Keep search, PDF++ actions, imports, exports and housekeeping inside the library. Use project folders and preview filename changes. Known links from outside the library stop a move.
+- Verify the folder and Home identity on reopening. Before upgrading, verify a separate recovery vault containing supported research files and passive history. Retain your previous plugin files separately.
 
-- Omit macOS metadata sidecars from shared library ZIPs so they extract cleanly on other platforms.
+### Installation and privacy
 
-- Create one library in a new folder of an existing vault. Recheck the folder and Home identity on reopening. Preserve the workspace layout and existing filenames when editing paper details.
-
-- Isolate folder backup contents, recovery journals and backup status in shared-vault tests. Keep the existing dedicated-vault backup format.
-- Resolve paper imports, templates, excerpts, exports and navigation inside the selected library during isolated tests.
-- Preview an available library folder and its planned contents in an existing vault. The preview is read-only.
-- Keep PDF++ controls, saves and recovery scoped to library papers. Ask before deleting a library mark when PDF++ warnings are off. Leave vault and PDF++ preferences unchanged.
-- Guard file creation, moves and edits against unsafe paths and collisions. Keep changed notes and citation files during failed saves, and recheck annotation contents before moving a note to trash.
-- Limit search, catalogs, health scans and new PDF detection to library paths. Moving files out of scope clears queued indexing and PDF notices.
-- Centralize library paths and paper ownership checks.
-- Keep linked comments and results private when a draft syncs out of order or has conflicting metadata.
+- Use the desktop alpha ZIP for installation. The source ZIP is for development. Packaging verifies both archives and generates SHA-256 checksums.
+- Shared backups include private drafts. Keep archives private and back up unimported files separately. Leave PDF++ preferences and unrelated notes in place.
+- Test with copies. Hands-on Windows validation remains pending. Integrated PDF compilation is available on macOS only.
 
 ## 0.4.0 — Windows and macOS alpha
 

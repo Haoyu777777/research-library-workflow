@@ -32,8 +32,9 @@ function build() {
 function writeBuild(out) {
   const assets = build();
   fs.mkdirSync(out, {recursive:true});
+  if (fs.lstatSync(out).isSymbolicLink()) throw Error('Unexpected release directory link.');
   for (const item of fs.readdirSync(out, {withFileTypes:true})) {
-    if (!item.isFile() || !Object.hasOwn(assets, item.name))
+    if (!item.isFile() || !Object.hasOwn(assets, item.name) || fs.lstatSync(path.join(out,item.name)).nlink !== 1)
       throw Error('Unexpected release entry. Check ' + item.name + ' before rebuilding.');
   }
   for (const [file, bytes] of Object.entries(assets)) fs.writeFileSync(path.join(out,file),bytes);

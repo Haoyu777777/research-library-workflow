@@ -22,6 +22,11 @@ with tempfile.TemporaryDirectory() as tmp:
     except ValueError: pass
     else: raise AssertionError('symlink followed')
     assets={name:b'content' for name in ASSETS}
+    verify_archive(BytesIO(archive(assets)),assets)
+    for bad in [dict(assets,extra=b'unexpected'),dict(assets,**{'main.js':b'changed'}),{'main.js':b'content'}]:
+        try: verify_archive(BytesIO(archive(bad)),assets)
+        except ValueError: pass
+        else: raise AssertionError('unexpected installer contents')
     assert archive(assets)==archive(assets)
     assert set(zipfile.ZipFile(BytesIO(archive(assets))).namelist())=={ID+'/'+name for name in ASSETS}
 `],{cwd:require('node:path').resolve(__dirname,'..')});

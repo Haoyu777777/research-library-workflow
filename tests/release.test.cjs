@@ -23,6 +23,19 @@ test('Fresh build is reproducible and never packages private modules or unexpect
   assert.throws(()=>writeBuild(dir),/Unexpected release entry/);
   assert.equal(fs.readFileSync(data,'utf8'),'private');
 });
+test('A release build refuses linked destinations before overwriting any existing asset',t=>{
+  const base=fs.mkdtempSync(path.join(os.tmpdir(),'rl-build-'));
+  t.after(()=>fs.rmSync(base,{recursive:true,force:true}));
+  const out=path.join(base,'dist'),other=path.join(base,'fictional.txt');
+  fs.mkdirSync(out);
+  fs.writeFileSync(other,'fictional writing');
+  fs.linkSync(other,path.join(out,'main.js'));
+  assert.throws(()=>writeBuild(out),/Unexpected release entry/);
+  assert.equal(fs.readFileSync(other,'utf8'),'fictional writing');
+  const linked=path.join(base,'linked');
+  fs.symlinkSync(out,linked,process.platform==='win32'?'junction':'dir');
+  assert.throws(()=>writeBuild(linked),/directory link/);
+});
 test('Installed Help matches the distribution guides, with single titles and escaped table links', () => {
   const folder=path.join(root,'docs');
   const expected={};

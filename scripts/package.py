@@ -201,12 +201,25 @@ def archive(files):
             out.writestr(entry, data, compress_type=zipfile.ZIP_DEFLATED)
     return buffer.getvalue()
 
+def verify_archive(target, expected):
+    with zipfile.ZipFile(target) as z:
+        if sorted(z.namelist()) != sorted(ID + '/' + name for name in expected):
+            raise ValueError('Unexpected or duplicate release entry')
+        for name, data in expected.items():
+            if z.read(ID + '/' + name) != data:
+                raise ValueError('Release differs from reviewed file ' + name)
+
+
 def prepare():
     source = {name: read_checked(ROOT, name) for name in SOURCES}
     meta = json.loads(source['manifest.json'])
     version = meta['version']
     if meta['id'] != ID or not re.fullmatch(r'\d+\.\d+\.\d+', version):
         raise ValueError('Invalid release identity')
+    if (json.loads(source['package.json'])['version'] != version or
+            json.loads(source['versions.json']).get(version) != meta['minAppVersion'] or
+            not meta.get('isDesktopOnly')):
+        raise ValueError('Inconsistent desktop release metadata')
     with tempfile.TemporaryDirectory() as tmp:
         clean = Path(tmp).resolve()
         for name, data in source.items():
@@ -221,13 +234,24 @@ def prepare():
     if dest.is_symlink():
         raise ValueError('Unexpected output link')
     dest.mkdir(exist_ok=True)
+    checksums = []
     for suffix, files in [('desktop-alpha', assets), ('source', source)]:
         target = dest / f'{ID}-{version}-{suffix}.zip'
         data = archive(files)
         with tempfile.NamedTemporaryFile(dir=dest, delete=False) as f:
             f.write(data)
-        Path(f.name).replace(target)
-        print(hashlib.sha256(data).hexdigest(), target.name)
+        staged = Path(f.name)
+        try:
+            verify_archive(staged, files)
+            staged.replace(target)
+        finally:
+            staged.unlink(missing_ok=True)
+        checksum = hashlib.sha256(target.read_bytes()).hexdigest()
+        checksums.append(checksum + '  ' + target.name)
+        print(checksum, target.name)
+    with tempfile.NamedTemporaryFile(dir=dest, delete=False) as f:
+        f.write(('\n'.join(checksums) + '\n').encode('ascii'))
+    Path(f.name).replace(dest / f'{ID}-{version}-SHA256SUMS.txt')
 
 if __name__ == '__main__':
     prepare()
