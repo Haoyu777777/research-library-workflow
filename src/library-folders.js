@@ -1,3 +1,4 @@
+const discover=require('./library-discovery');
 const {dedicated:Scope}=require('./library-scope');
 // A view of the indexed paper versions. The native file tree stays untouched.
 const VIEW='research-library-folders';
@@ -57,7 +58,7 @@ function installFilter(p){
  const views=new Map();
  function refresh(){
   if(disposed)return;
-  const {folders,indexes}=supportPaths(v.getAllLoadedFiles(),f=>p.fields(f).type);
+  const {folders,indexes}=supportPaths(discover(p).loaded(),f=>p.fields(f).type);
   const paths=[...folders.flatMap(f=>['[data-path="'+CSS.escape(f)+'"]','[data-path^="'+CSS.escape(f+'/')+'"]']),
     ...indexes.map(f=>'[data-path="'+CSS.escape(f)+'"]')];
   const css=show||!paths.length?'':'.workspace-leaf-content[data-type="file-explorer"] .tree-item:has(> .tree-item-self:is('+paths.join(',')+')){display:none!important}';
@@ -94,8 +95,8 @@ function installFilter(p){
  w.onLayoutReady(()=>{if(!disposed)p.run(refresh);});
  p.registerEvent(w.on('layout-change',schedule));
  p.registerEvent(cache.on('resolved',schedule));
- p.registerEvent(cache.on('changed',file=>{if(file.name==='_Comments.md'||file.path==='Annotations/All paper comments.md')schedule();}));
- for(const event of ['rename','delete','create'])p.registerEvent(v.on(event,schedule));
+ p.registerEvent(cache.on('changed',file=>{if(discover(p).scope.under(file.path,'annotations')&&['_Comments.md','All paper comments.md'].includes(file.name))schedule();}));
+ for(const event of ['rename','delete','create'])p.registerEvent(v.on(event,discover(p).watch(schedule)));
 }
 function install(p,Search){
  installFilter(p);
@@ -123,7 +124,7 @@ function install(p,Search){
     const all=p.texExports?.list()||[],managed=new Set(all.map(item=>item.path));
     const match=text=>text.toLowerCase().includes(q.toLowerCase());
     const saved=all.filter(item=>match([item.label,...item.info.titles].join(' '))).sort((a,b)=>compare(a.label,b.label));
-    const exports=p.app.vault.getFiles().filter(f=>f.path.startsWith('Exports/')&&['bib','tex'].includes(f.extension)&&
+    const exports=discover(p).files().filter(f=>discover(p).scope.under(f.path,'exports')&&['bib','tex'].includes(f.extension)&&
      !(managed.has(f.parent.path)&&/^(?:main\.tex|print\.tex|references\.bib)$/.test(f.name))&&match(f.name)).sort((a,b)=>compare(a.path,b.path));
     const name=project==='*'?'All projects':projects.find(t=>t.id===project)?.title||'Selected project';
     const total=sections.reduce((n,g)=>n+g.items.length,0);
@@ -196,7 +197,7 @@ function install(p,Search){
    };
    const refresh=()=>{clearTimeout(timer);timer=setTimeout(()=>p.run(draw),150);};
    this.register(()=>clearTimeout(timer));
-   for(const event of ['create','rename','delete'])this.registerEvent(p.app.vault.on(event,refresh));
+   for(const event of ['create','rename','delete'])this.registerEvent(p.app.vault.on(event,discover(p).watch(refresh)));
    this.registerEvent(w.on('research-library-search-updated',refresh));
    this.registerEvent(w.on('research-home-filter',refresh));
    this.registerEvent(w.on('research-exports-updated',refresh));

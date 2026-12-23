@@ -1,3 +1,4 @@
+const discover=require('./library-discovery');
 const {dedicated:Scope}=require('./library-scope');
 const ResultLayout=require('./result-layout');
 const {Modal,Setting,Notice,MarkdownRenderChild,parseYaml}=require('obsidian');
@@ -41,19 +42,21 @@ function questionSections(body){
  if(level)found.push(withoutManaged(selected.join('\n')));
  return found.filter(Boolean).join('\n\n');
 }
-function makeEntry(file,raw,m){
- let type;if(['research-annotation','imported-annotation'].includes(m.type))type='annotation';else if(m.type==='research-result')type='result';else if(Scope.isReference(file.path))type=Scope.isPrivate({file,m})?'draft':'paper';else if(m.type==='research-project'||m.type==='research-note'||/^(Notes|Proofs)\//.test(file.path))type='note';else return null;
+function makeEntry(file,raw,m,scope=Scope){
+ const relative=scope.relative(file.path);
+ if(!relative)return null;
+ let type;if(['research-annotation','imported-annotation'].includes(m.type))type='annotation';else if(m.type==='research-result')type='result';else if(scope.isReference(file.path))type=scope.isPrivate({file,m})?'draft':'paper';else if(m.type==='research-project'||m.type==='research-note'||/^(Notes|Proofs)\//.test(relative))type='note';else return null;
  const body=raw.replace(/^---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/,''),parts=sections(body);
  const excluded=new Set(['source passage','your original comment','bibliography','reference details','your annotations','annotations','published statement','statement','source']);
  const ownText=Object.entries(parts).filter(([name])=>!excluded.has(name)).map(([,value])=>value).join('\n').trim();
  return {file,path:file.path,type,m,title:m.annotation_title || m.title || file.basename,parts,ownText,statement:type==='result'?ResultLayout.published(raw):parts['published statement'] || parts.statement || '',proposedStatement:m.result_usage==='adaptation'?ResultLayout.proposed(raw):'',originalComment:m.annotation_comment || '',passage:m.source_text || '',questionSection:questionSections(body),modified:file.stat?.mtime || 0};
 }
-function enrich(entry,parent,projectIDs){
+function enrich(entry,parent,projectIDs,scope=Scope){
  const m=entry.m,kind=entry.type==='annotation'?(m.annotation_kind || 'comment'):entry.type==='result'?(m.kind || 'theorem'):(m.review_kind || ''),questionText=entry.questionSection || (kind==='question'?[entry.ownText,entry.originalComment,entry.passage].filter(Boolean).join('\n'):'');
  const hasQuestions=kind==='question'||!!entry.questionSection.trim(),resolved=hasQuestions&&m.question_status==='resolved'&&(!m.resolved_question_hash||m.resolved_question_hash===fingerprint(questionText));
  const context=parent?.m || m,authors=authorNames(context.author).join(', ');
  const metadata=[entry.title,context.title,authors,m.citekey,context.citekey,context.pdf_version,context.original_relative_path,m.collection,context.collection,...projectIDs].filter(Boolean).join(' ');
- return {...entry,parent,authors,kind,projectIDs,questionText,hasQuestions,resolved,pinned:m.review_pinned===true,dismissed:entry.type==='result'&&m.selection==='dismissed',needsReview:['paper','draft'].includes(entry.type)?m.metadata_status!=='checked':entry.type==='result'&&m.selection==='accepted'&&ResultStatus.transcriptionState(m,entry.statement)!=='checked',localOnly:Scope.isPrivate({...entry,parent}),fields:{title:normalize(entry.title),noteTitle:['paper','draft'].includes(entry.type)?'':bibliographic(entry.title),writing:normalize(entry.ownText),statement:normalize(entry.statement),comment:normalize(entry.originalComment),passage:normalize(entry.passage),metadata:normalize(metadata),paperTitle:bibliographic(context.title),author:bibliographic(authorAliases(context.author)),filename:bibliographic([entry.path,context.source_pdf,context.original_relative_path].filter(Boolean).join(' '))}};
+ return {...entry,parent,authors,kind,projectIDs,questionText,hasQuestions,resolved,pinned:m.review_pinned===true,dismissed:entry.type==='result'&&m.selection==='dismissed',needsReview:['paper','draft'].includes(entry.type)?m.metadata_status!=='checked':entry.type==='result'&&m.selection==='accepted'&&ResultStatus.transcriptionState(m,entry.statement)!=='checked',localOnly:scope.isPrivate({...entry,parent}),fields:{title:normalize(entry.title),noteTitle:['paper','draft'].includes(entry.type)?'':bibliographic(entry.title),writing:normalize(entry.ownText),statement:normalize(entry.statement),comment:normalize(entry.originalComment),passage:normalize(entry.passage),metadata:normalize(metadata),paperTitle:bibliographic(context.title),author:bibliographic(authorAliases(context.author)),filename:bibliographic([entry.path,context.source_pdf,context.original_relative_path].filter(Boolean).join(' '))}};
 }
 function queryEntries(entries,state){
  const tokens=terms(state.q).filter(t=>!/^[-–—]+$/.test(t)&&(!(state.target==='papers'||['title','author'].includes(state.match))||bibliographic(t))),weights={title:8,noteTitle:8,writing:5,statement:5,comment:4,passage:3,metadata:1,paperTitle:12,author:10,filename:2};
@@ -168,10 +171,10 @@ class SearchPanel extends Modal{
 }
 
 module.exports=class SearchReview {
- constructor(plugin){this.plugin=plugin;this.app=plugin.app;this.records=new Map();this.lookups=new WeakMap();this.timers=new Map();this.reads=new WeakMap();this.failures=new Map();this.state={q:'',target:'all',match:'any',view:'all',project:'*',scope:'*',kind:'*',questionState:'any',sort:'relevance',page:1,includeDismissed:false};}
+ constructor(plugin){this.plugin=plugin;this.app=plugin.app;this.library=discover(plugin);this.records=new Map();this.lookups=new WeakMap();this.timers=new Map();this.reads=new Map();this.failures=new Map();this.state={q:'',target:'all',match:'any',view:'all',project:'*',scope:'*',kind:'*',questionState:'any',sort:'relevance',page:1,includeDismissed:false};}
  onload(){
   this.plugin.register(()=>this.panel?.close());
-  this.storageKey='research-library-search:'+this.app.vault.getName();try{Object.assign(this.state,JSON.parse(localStorage.getItem(this.storageKey) || '{}'));}catch{}
+  this.storageKey='research-library-search:'+this.app.vault.getName()+(this.library.scope.root?'::'+this.library.scope.root:'');try{Object.assign(this.state,JSON.parse(localStorage.getItem(this.storageKey) || '{}'));}catch{}
   this.plugin.addCommand({id:'mathematical-search',name:'Mathematical search',callback:()=>new MathSearchModal(this).open()});
   this.plugin.addCommand({id:'search-and-review',name:'Search and review research notes',callback:()=>this.plugin.run(()=>this.open())});
   this.plugin.addCommand({id:'review-pinned','name':'Review pinned research items',callback:()=>this.plugin.run(()=>this.open({view:'pinned',project:this.plugin.projects.active()}))});
@@ -179,13 +182,20 @@ module.exports=class SearchReview {
   this.plugin.registerEvent(this.app.metadataCache.on('changed',file=>this.queue(file)));
   this.plugin.registerEvent(this.app.vault.on('modify',file=>{if(file.extension==='md')this.queue(file);}));
   this.plugin.registerEvent(this.app.vault.on('create',file=>{if(file.extension==='md')this.queue(file);}));
-  this.plugin.registerEvent(this.app.vault.on('delete',file=>{this.forget(file.path);this.emit();}));
-  this.plugin.registerEvent(this.app.vault.on('rename',(file,old)=>{this.forget(old);if(file.extension==='md')this.queue(file);else for(const note of this.app.vault.getMarkdownFiles().filter(n=>n.path.startsWith(file.path+'/')))this.queue(note);this.emit();}));
-  this.plugin.register(()=>{this.closed=true;clearTimeout(this.refresh);for(const timer of this.timers.values())clearTimeout(timer);this.timers.clear();});
-  this.app.workspace.onLayoutReady(()=>{this.ready=(async()=>{await this.plugin.projectReady;await this.plugin.annotationWorkflow.organizationReady;for(const file of this.app.vault.getMarkdownFiles()){if(this.closed)return;await this.indexFile(file);}this.emit();})();this.ready.catch(error=>this.plugin.run(()=>{throw error;}));});
+  this.plugin.registerEvent(this.app.vault.on('delete',this.library.watch(file=>{this.forget(file.path);this.emit();})));
+  this.plugin.registerEvent(this.app.vault.on('rename',this.library.watch((file,old)=>{
+   this.forget(old);
+   if(file.extension==='md')this.queue(file);
+   else if(!file.extension&&this.library.touches(file.path)){
+    for(const note of this.library.markdown())if(note.path.startsWith(file.path+'/'))this.queue(note);
+   }
+   this.emit();
+  })));
+  this.plugin.register(()=>{this.closed=true;clearTimeout(this.refresh);for(const timer of this.timers.values())clearTimeout(timer);this.timers.clear();this.reads.clear();});
+  this.app.workspace.onLayoutReady(()=>{this.ready=(async()=>{await this.plugin.projectReady;await this.plugin.annotationWorkflow.organizationReady;for(const file of this.library.markdown()){if(this.closed)return;await this.indexFile(file);}this.emit();})();this.ready.catch(error=>this.plugin.run(()=>{throw error;}));});
  }
  forget(path){
-  for(const map of [this.records,this.failures,this.timers]){
+  for(const map of [this.records,this.failures,this.timers,this.reads]){
    for(const key of map.keys())if(key===path||key.startsWith(path+'/')){
     if(map===this.timers)clearTimeout(map.get(key));
     map.delete(key);
@@ -193,7 +203,7 @@ module.exports=class SearchReview {
   }
  }
  queue(file){
-  if(this.closed||file.extension!=='md')return;
+  if(this.closed||!this.library.indexPath(file.path)||file.extension!=='md')return;
   const path=file.path;
   clearTimeout(this.timers.get(path));
   this.timers.set(path,setTimeout(()=>{
@@ -207,18 +217,18 @@ module.exports=class SearchReview {
  }
  async indexFile(file){
   const path=file.path,vault=this.app.vault;
-  if(this.closed||file.extension!=='md'||vault.getAbstractFileByPath(path)!==file)return;
+  if(this.closed||!this.library.indexPath(file.path)||file.extension!=='md'||vault.getAbstractFileByPath(path)!==file)return;
   clearTimeout(this.timers.get(path));this.timers.delete(path);
-  const token={};this.reads.set(file,token);
-  const current=()=>!this.closed&&this.reads.get(file)===token&&file.path===path&&vault.getAbstractFileByPath(path)===file;
+  const token={};this.reads.set(path,token);
+  const current=()=>!this.closed&&this.reads.get(path)===token&&file.path===path&&vault.getAbstractFileByPath(path)===file;
   try{
    const raw=await vault.read(file);
    if(!current())return;
-   const m=parseYaml(raw.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/)?.[1] || '') || {},entry=makeEntry(file,raw,m);
+   const m=parseYaml(raw.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/)?.[1] || '') || {},entry=this.library.validSources(m)?makeEntry(file,raw,m,this.library.scope):null;
    if(entry)this.records.set(path,entry);else this.records.delete(path);
    this.failures.delete(path);
-  }catch(error){if(current())this.failures.set(path,error.message);}
-  finally{if(this.reads.get(file)===token)this.reads.delete(file);}
+  }catch(error){if(current()){this.records.delete(path);this.failures.set(path,error.message);}}
+  finally{if(this.reads.get(path)===token)this.reads.delete(path);}
  }
  emit(){
   clearTimeout(this.refresh);this.refresh=null;
@@ -235,7 +245,7 @@ module.exports=class SearchReview {
     reference=this.lookups.get(references)(m);
    }else reference=SourceLinks.reference(m,this.references());
   }
-  const projectIDs=this.plugin.projects.ids(entry.type==='annotation'&&reference?reference.m:m);if(m.project_id)projectIDs.push(m.project_id);return enrich(entry,reference,projectIDs);}
+  const projectIDs=this.plugin.projects.ids(entry.type==='annotation'&&reference?reference.m:m);if(m.project_id)projectIDs.push(m.project_id);return enrich(entry,reference,projectIDs,this.library.scope);}
  search(state=this.state){const references=this.references();return queryEntries([...this.records.keys()].map(path=>this.entry(path,references)).filter(Boolean),state);}
  persist(){try{localStorage.setItem(this.storageKey,JSON.stringify(this.state));}catch{}}
  async open(options={}){

@@ -2,6 +2,7 @@
 
 ## Unreleased — 0.4.1
 
+- Limit search, catalogs, health scans and new PDF detection to library paths. Moving files out of scope clears queued indexing and PDF notices. Shared-vault setup remains disabled.
 - Centralize library paths and paper ownership checks. Continue to require a dedicated vault.
 - Keep linked comments and results private when a draft syncs out of order or has conflicting metadata.
 

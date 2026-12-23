@@ -1,4 +1,4 @@
-const {dedicated:Scope}=require('./library-scope');
+const discover=require('./library-discovery');
 const {Notice,Modal,Setting,parseYaml}=require('obsidian');
 const contentStream=require('./pdf-content-stream');
 const Recovery=require('./recovery-journal');
@@ -37,11 +37,11 @@ module.exports=class DeletionSync {
       if(leaf?.view.getViewType()!=='pdf'||record?.status!=='deleted'||record.link.pdf!==leaf.view.file?.path)return;
       event.preventDefault();event.stopPropagation();this.plugin.run(()=>this.undo(record.key));
     },true);
-    this.plugin.registerEvent(this.app.metadataCache.on('changed',(file,_text,cache)=>{if(file.extension==='md')this.run(async()=>{await this.ready;await this.remember(file,cache?.frontmatter);});}));
-    this.plugin.registerEvent(this.app.vault.on('delete',file=>{if(file.extension==='md')this.run(()=>this.noteDeleted(file));else if(!file.extension)for(const path of Object.keys(this.links))if(path.startsWith(file.path+'/'))this.run(()=>this.noteDeleted({path}));}));
-    this.plugin.registerEvent(this.app.vault.on('modify',file=>{if(file.extension==='pdf')this.schedule(file);}));
-    this.plugin.registerEvent(this.app.vault.on('create',file=>{if(file.extension==='pdf')this.schedule(file);}));
-    this.plugin.registerEvent(this.app.vault.on('rename',(file,oldPath)=>this.run(()=>this.renamed(file,oldPath))));
+    this.plugin.registerEvent(this.app.metadataCache.on('changed',(file,_text,cache)=>{if(file.extension==='md'&&discover(this.plugin).scope.under(file.path,'annotations'))this.run(async()=>{await this.ready;await this.remember(file,cache?.frontmatter);});}));
+    this.plugin.registerEvent(this.app.vault.on('delete',file=>{if(!discover(this.plugin).scope.contains(file.path))return;if(file.extension==='md')this.run(()=>this.noteDeleted(file));else if(!file.extension)for(const path of Object.keys(this.links))if(path.startsWith(file.path+'/'))this.run(()=>this.noteDeleted({path}));}));
+    this.plugin.registerEvent(this.app.vault.on('modify',file=>{if(discover(this.plugin).pdf(file))this.schedule(file);}));
+    this.plugin.registerEvent(this.app.vault.on('create',file=>{if(discover(this.plugin).pdf(file))this.schedule(file);}));
+    this.plugin.registerEvent(this.app.vault.on('rename',(file,oldPath)=>{const {scope}=discover(this.plugin);if(scope.contains(oldPath)&&scope.contains(file.path))this.run(()=>this.renamed(file,oldPath));}));
     this.plugin.register(()=>{this.stopped=true;for(const timer of this.timers.values())clearTimeout(timer);});
   }
   run(task){const job=Promise.resolve().then(()=>{if(!this.stopped)return task();});this.jobs.add(job);job.catch(e=>{console.error('Annotation deletion sync:',e);new Notice(e.message || String(e),7000);}).finally(()=>this.jobs.delete(job));return job;}
@@ -64,14 +64,32 @@ module.exports=class DeletionSync {
     });
     await this.owner.saving;
   }
-  schedule(file){clearTimeout(this.timers.get(file.path));this.timers.set(file.path,setTimeout(()=>{this.timers.delete(file.path);this.run(async()=>{await this.ready;if(this.app.vault.getAbstractFileByPath(file.path)!==file)return;await this.reconcile(file);await this.retry(file.path);});},400));}
+  schedule(file){
+    const lib=discover(this.plugin),path=file.path;
+    if(!lib.pdf(file))return;
+    clearTimeout(this.timers.get(path));
+    this.timers.set(path,setTimeout(()=>{
+      this.timers.delete(path);
+      this.run(async()=>{
+        await this.ready;
+        if(!lib.current(file,path))return;
+        await this.reconcile(file);
+        if(lib.current(file,path))await this.retry(path);
+      });
+    },400));
+  }
   async initialize(){
-    const notes=this.app.vault.getMarkdownFiles(),paths=new Set([...Object.values(this.links).map(x=>x.pdf),...Object.values(this.pending).map(x=>x.pdf)]);
-    for(const note of notes){const link=this.linkFor(note,this.plugin.fields(note));if(link)paths.add(link.pdf);}
+    const lib=discover(this.plugin),notes=lib.markdown().filter(f=>lib.indexPath(f.path)),paths=new Set([...Object.values(this.links).map(x=>x.pdf),...Object.values(this.pending).map(x=>x.pdf)]);
+    for(const note of notes){
+      if(!lib.scope.under(note.path,'annotations'))continue;
+      const fields=this.plugin.fields(note);
+      if(!lib.validSources(fields))continue;
+      const link=this.linkFor(note,fields);if(link)paths.add(link.pdf);
+    }
     // Include papers whose last mark was removed. Their paper note still
     // needs a verified edition even when no annotation notes remain.
     for(const note of notes){
-      if(!Scope.isReference(note.path))continue;
+      if(!lib.scope.isReference(note.path))continue;
       const pdf=this.plugin.fields(note)?.source_pdf;
       if(pdf&&this.journal&&!paths.has(pdf)){
         const state=this.states[pdf];
@@ -80,14 +98,14 @@ module.exports=class DeletionSync {
     }
     // Old queued deletions did not distinguish vanished notes from confirmed deletions.
     for(const [path,link] of Object.entries({...this.pending})){
-      if(this.confirmedRecord(link))continue;
+      if(!lib.scope.contains(path)||!lib.scope.importablePDF(link.pdf)||this.confirmedRecord(link))continue;
       delete this.pending[path];
       if(!this.app.vault.getAbstractFileByPath(path))await this.rememberMissingNote(path,link);
     }
     // A missing item observed during startup is a recovery case.
-    for(const path of paths){const file=this.app.vault.getAbstractFileByPath(path);if(file?.extension==='pdf')try{await this.reconcile(file);}catch(e){new Notice(`Could not read ${file.basename}; linked notes were kept.`,7000);}}
-    for(const [path,link] of Object.entries({...this.links}))if(!this.app.vault.getAbstractFileByPath(path))await this.rememberMissingNote(path,link);
-    for(const file of this.app.vault.getMarkdownFiles())await this.remember(file,this.plugin.fields(file),true);
+    for(const path of paths){if(!lib.scope.importablePDF(path))continue;const file=this.app.vault.getAbstractFileByPath(path);if(lib.pdf(file))try{await this.reconcile(file);}catch(e){new Notice(`Could not read ${file.basename}; linked notes were kept.`,7000);}}
+    for(const [path,link] of Object.entries({...this.links}))if(lib.scope.contains(path)&&lib.scope.importablePDF(link.pdf)&&!this.app.vault.getAbstractFileByPath(path))await this.rememberMissingNote(path,link);
+    for(const file of lib.markdown('annotations'))await this.remember(file,this.plugin.fields(file),true);
     for(const path of new Set(Object.values(this.pending).map(x=>x.pdf)))try{await this.retry(path);}catch(e){new Notice('A PDF could not be read; its pending annotation deletion was kept for retry.',7000);}
     await this.save();this.initialized=true;
   }
@@ -106,13 +124,17 @@ module.exports=class DeletionSync {
   }
   deleteLabel(mark){return mark?.subtype==='/Highlight'?'Delete comment and highlight':mark?'Delete comment and PDF mark':'Delete comment';}
   async remember(file,fields,batch=false){
+    const lib=discover(this.plugin),path=file.path;
+    if(!lib.scope.contains(path)||!lib.validSources(fields))return;
     if(this.stopped||this.app.vault.getAbstractFileByPath(file.path)!==file)return;
-    const link=this.linkFor(file,fields || this.plugin.fields(file));if(!link)return;
+    const link=this.linkFor(file,fields || this.plugin.fields(file));if(!link||!lib.scope.importablePDF(link.pdf))return;
     const previous=this.links[file.path],state=this.states[link.pdf],marker=state?.version===link.version&&this.locate(state,link);
     // A recovered note whose marker is already gone stays recoverable and detached.
     link.status=previous?.status==='active'&&previous.pdf===link.pdf&&previous.version===link.version&&(link.nm?previous.nm===link.nm:previous.id===link.id)?'active':marker?'active':'detached';
     if(marker){link.id=marker.id;link.page=marker.page;link.nm=marker.nm || link.nm;this.markReturned(link);}
-    const body=await this.app.vault.read(file),changed=!same(previous,link)||this.owner.data.annotationNoteBodies[file.path]!==body;
+    const body=await this.app.vault.read(file);
+    if(!lib.current(file,path))return;
+    const changed=!same(previous,link)||this.owner.data.annotationNoteBodies[file.path]!==body;
     this.owner.data.annotationNoteBodies[file.path]=body;
     if(changed){this.links[file.path]=link;if(!batch)await this.save();}
   }
@@ -233,9 +255,10 @@ module.exports=class DeletionSync {
       &&record.link.page===link.page&&(link.nm?record.link.nm===link.nm:record.link.id===link.id));
   }
   async retry(path){
+    if(!discover(this.plugin).scope.importablePDF(path))return;
     const file=this.app.vault.getAbstractFileByPath(path);if(file?.extension!=='pdf')return;
     for(const [key,link] of Object.entries({...this.pending})){
-      if(link.pdf!==path)continue;
+      if(link.pdf!==path||!discover(this.plugin).scope.contains(link.note||key))continue;
       const record=this.confirmedRecord(link);
       if(!record){
         delete this.pending[key];

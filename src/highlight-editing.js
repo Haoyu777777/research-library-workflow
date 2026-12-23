@@ -1,3 +1,4 @@
+const discover=require('./library-discovery');
 const {Modal,Setting,Notice,loadPdfJs,parseYaml}=require('obsidian');
 const Geometry=require('./highlight-geometry');
 function sameShape(a,b){
@@ -32,7 +33,7 @@ module.exports=class HighlightEditing{
  onload(){
   this.plugin.pdfAnnotations.data.highlightUpdateOperations ||= {};
   this.plugin.addCommand({id:'finish-highlight-updates',name:'Finish pending highlight updates',callback:()=>this.plugin.run(()=>this.recoverAll(true))});
-  this.plugin.registerEvent(this.app.vault.on('rename',(file,old)=>{if(this.renamePending(file,old))this.plugin.run(()=>this.save());}));
+  this.plugin.registerEvent(this.app.vault.on('rename',(file,old)=>{if(discover(this.plugin).scope.contains(old)&&discover(this.plugin).scope.contains(file.path)&&this.renamePending(file,old))this.plugin.run(()=>this.save());}));
   this.app.workspace.onLayoutReady(()=>this.plugin.run(async()=>{await this.plugin.pdfAnnotations.deletions.ready;await this.flow.organizationReady;await this.recoverAll(false);}));
   this.plugin.addCommand({id:'adjust-highlight',name:'Adjust highlight',checkCallback:checking=>{
    const note=this.app.workspace.getActiveFile(),selection=this.activeSelection();

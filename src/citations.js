@@ -1,3 +1,4 @@
+const discover=require('./library-discovery');
 const {dedicated:Scope}=require('./library-scope');
 const Desktop=require('./desktop');
 const {Modal,Setting,ButtonComponent,Notice,FileView,parseYaml}=require('obsidian');
@@ -52,7 +53,7 @@ module.exports=class Citations {
  projectName(project){return this.plugin.projects.all().find(p=>p.id===project)?.title||'Selected';}
  lastList(project){try{return localStorage.getItem('research-citations:'+this.app.vault.adapter.basePath+':'+project);}catch{return null;}}
  async read(file){const raw=await this.app.vault.read(file);return {file,raw,m:header(raw)};}
- async lists(){const out=[];for(const f of this.app.vault.getMarkdownFiles().filter(f=>f.path.startsWith('Citation lists/'))){const r=await this.read(f);if(r.m.type==='research-citation-list')out.push(r);}return out.sort((a,b)=>String(a.m.title).localeCompare(String(b.m.title)));}
+ async lists(){const out=[];for(const f of discover(this.plugin).markdown('citations')){const r=await this.read(f);if(r.m.type==='research-citation-list')out.push(r);}return out.sort((a,b)=>String(a.m.title).localeCompare(String(b.m.title)));}
  paperId(m,file){return Scope.isPrivate({file,m})?null:m.id||m.citekey||null;}
  canAdd(file,reference){return !!this.paperId(this.plugin.fields(reference),reference)&&(file===reference||this.plugin.fields(file).selection!=='dismissed');}
  catalog(){const papers=[],results=[],byKey=new Map(),duplicates=new Set();const add=row=>{if(byKey.has(row.key))duplicates.add(row.key);else byKey.set(row.key,row);};

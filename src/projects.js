@@ -1,4 +1,4 @@
-const {dedicated:Scope}=require('./library-scope');
+const discover=require('./library-discovery');
 const Desktop=require('./desktop');
 const {Modal,Setting,Notice,parseYaml}=require('obsidian');
 const safe=value=>Desktop.portable(Desktop.fit(String(value).replace(/[\\/:*?"<>|#\[\]]/g,' ').replace(/\s+/g,' ').trim(),110));
@@ -74,18 +74,20 @@ class NewPaperFolderModal extends Modal {
 module.exports=class Projects {
   constructor(plugin){this.plugin=plugin;this.app=plugin.app;this.known={};}
   ids(fields){return [...new Set((Array.isArray(fields?.projects)?fields.projects:fields?.project?[fields.project]:[]).filter(x=>typeof x==='string'&&x))];}
-  all(){return this.app.vault.getMarkdownFiles().filter(f=>f.path.startsWith('Projects/')).map(f=>{const cached=this.plugin.fields(f),m=cached.type==='research-project'?cached:this.known[f.path] || {};return {id:m.project_id,title:m.title || f.basename,path:f.path};}).filter(p=>p.id).sort((a,b)=>a.title.localeCompare(b.title));}
+  all(){return discover(this.plugin).markdown('projects').map(f=>{const cached=this.plugin.fields(f),m=cached.type==='research-project'?cached:this.known[f.path] || {};return {id:m.project_id,title:m.title || f.basename,path:f.path};}).filter(p=>p.id).sort((a,b)=>a.title.localeCompare(b.title));}
   async initialize(){
-    if(!this.app.vault.getAbstractFileByPath('Projects'))await this.app.vault.createFolder('Projects');
-    for(const file of this.app.vault.getMarkdownFiles().filter(f=>f.path.startsWith('Projects/'))){
+    const folder=discover(this.plugin).scope.paths.projects;
+    if(!this.app.vault.getAbstractFileByPath(folder))await this.app.vault.createFolder(folder);
+    for(const file of discover(this.plugin).markdown('projects')){
       const raw=await this.app.vault.read(file),fm=parseYaml(raw.match(/^---\n([\s\S]*?)\n---/)?.[1] || '') || {};
       if(fm.type==='research-project'){this.known[file.path]=fm;continue;}
       if(!raw.includes('```research-library\nproject\n```'))continue;
       const id=this.slug(file.basename),fields={type:'research-project',project_id:id,title:file.basename};this.known[file.path]=fields;await this.plugin.update(file,fields);
     }
     // Preserve project memberships on existing paper/result/annotation notes.
-    for(const file of this.app.vault.getMarkdownFiles()){
-      const m=this.plugin.fields(file);if(!['research-project','research-result','research-annotation','imported-annotation','research-note'].includes(m.type)&&!Scope.isReference(file.path))continue;
+    for(const file of discover(this.plugin).markdown()){
+      if(!discover(this.plugin).indexPath(file.path))continue;
+      const m=this.plugin.fields(file);if(!['research-project','research-result','research-annotation','imported-annotation','research-note'].includes(m.type)&&!discover(this.plugin).scope.isReference(file.path))continue;
       if(!m.project||Array.isArray(m.projects))continue;
       await this.plugin.update(file,{projects:[m.project]});
     }
@@ -103,8 +105,9 @@ module.exports=class Projects {
     const name=safe(title);if(!name)throw new Error('Enter a project name.');
     const projects=this.all(),same=projects.find(p=>p.title.toLowerCase()===name.toLowerCase());if(same)return same;
     const base=this.slug(name);let id=base,n=2;while(projects.some(p=>p.id===id))id=base+'-'+n++;
-    let path='Projects/'+name+'.md';n=2;while(Desktop.lookup(this.app.vault,path))path='Projects/'+name+' ('+n+++').md';
-    if(!this.app.vault.getAbstractFileByPath('Projects'))await this.app.vault.createFolder('Projects');
+    const folder=discover(this.plugin).scope.paths.projects;
+    let path=folder+'/'+name+'.md';n=2;while(Desktop.lookup(this.app.vault,path))path=folder+'/'+name+' ('+n+++').md';
+    if(!this.app.vault.getAbstractFileByPath(folder))await this.app.vault.createFolder(folder);
     const fields={type:'research-project',project_id:id,title:name},file=await this.app.vault.create(path,frontmatter(fields)+'# '+name+'\n\n'+this.layout()+'\n\n## Project notes\n\n');this.known[file.path]=fields;return {id,title:name,path:file.path};
   }
   active(){return this.plugin.pdfAnnotations.data.activeProject || '*';}

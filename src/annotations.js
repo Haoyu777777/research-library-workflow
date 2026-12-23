@@ -1,3 +1,4 @@
+const discover=require('./library-discovery');
 const {dedicated:Scope}=require('./library-scope');
 const Desktop=require('./desktop');
 const HighlightGeometry=require('./highlight-geometry');
@@ -48,7 +49,7 @@ module.exports=class AnnotationWorkflow {
     const schedule=()=>{if(this.frame)return;this.frame=requestAnimationFrame(()=>{this.frame=null;this.attachToolbars();});};
     this.plugin.registerEvent(this.app.workspace.on('layout-change',schedule));
     this.plugin.registerEvent(this.app.workspace.on('active-leaf-change',schedule));
-    this.plugin.registerEvent(this.app.vault.on('rename',(file,oldPath)=>{for(const [key,path] of this.created)if(path===oldPath)this.created.set(key,file.path);}));
+    this.plugin.registerEvent(this.app.vault.on('rename',(file,oldPath)=>{if(!discover(this.plugin).scope.contains(oldPath))return;for(const [key,path] of this.created)if(path===oldPath){if(discover(this.plugin).scope.contains(file.path))this.created.set(key,file.path);else this.created.delete(key);}}));
     const observer=new MutationObserver(records=>{if(records.some(r=>[...r.addedNodes].some(n=>n.nodeType===1&&(n.matches?.('.pdf-toolbar,.pdf-toolbar-right')||n.querySelector?.('.pdf-toolbar')))))schedule();});
     observer.observe(document.body,{childList:true,subtree:true});
     this.plugin.register(()=>{observer.disconnect();if(this.frame)cancelAnimationFrame(this.frame);for(const b of this.buttons)b.remove();});
@@ -135,7 +136,10 @@ module.exports=class AnnotationWorkflow {
     });
   }
   isAnnotation(file){return ['imported-annotation','research-annotation'].includes(this.plugin.fields(file).type);}
-  annotations(){return this.app.vault.getMarkdownFiles().filter(f=>this.isAnnotation(f));}
+  annotations(){
+    const lib=discover(this.plugin);
+    return lib.markdown('annotations').filter(f=>this.isAnnotation(f)&&(!lib.scope.root||lib.validSources(this.plugin.fields(f))));
+  }
   sorted(notes){
     const number=(value,fallback)=>Number.isFinite(Number(value))&&value!==null?Number(value):fallback;
     return [...notes].sort((a,b)=>{
@@ -268,8 +272,9 @@ module.exports=class AnnotationWorkflow {
     const task=async()=>{
       const registry=this.plugin.pdfAnnotations.data.annotationPaperFolders;
       const matches=m=>m?.type==='paper-annotation-index'&&m.source_pdf===file.path&&m.source_sha256===version;
-      const annotations=this.app.vault.getAbstractFileByPath('Annotations');
-      const registered=Object.keys(registry).filter(path=>registry[path].pdf===file.path&&registry[path].version===version);
+      const {scope}=discover(this.plugin),root=scope.paths.annotations;
+      const annotations=this.app.vault.getAbstractFileByPath(root);
+      const registered=Object.keys(registry).filter(path=>scope.under(path,'annotations')&&registry[path].pdf===file.path&&registry[path].version===version);
       const readIndex=async path=>{
         const index=this.app.vault.getAbstractFileByPath(path+'/_Comments.md');
         if(index?.extension!=='md')return null;
@@ -283,17 +288,17 @@ module.exports=class AnnotationWorkflow {
         // snapshot is missing its folder registration.
         const candidates=[];
         for(const entry of annotations?.children||[]){
-          if(!entry.children||!this.app.vault.getAbstractFileByPath(entry.path+'/_Comments.md'))continue;
+          if(!scope.under(entry.path,'annotations')||!entry.children||!this.app.vault.getAbstractFileByPath(entry.path+'/_Comments.md'))continue;
           if(matches(await readIndex(entry.path)))candidates.push(entry);
         }
         candidates.sort((a,b)=>b.children.filter(f=>f.extension==='md').length-a.children.filter(f=>f.extension==='md').length||a.path.localeCompare(b.path,undefined,{numeric:true}));
         folder=candidates[0]?.path;
       }
       if(!folder){
-        const base=`Annotations/${NamingRules.safe(file.basename,Math.min(220,Desktop.room(this.app.vault,'Annotations',52)))}`;folder=base;let n=2;
+        const base=`${root}/${NamingRules.safe(file.basename,Math.min(220,Desktop.room(this.app.vault,root,52)))}`;folder=base;let n=2;
         while(registry[folder]||Desktop.lookup(this.app.vault,folder))folder=`${base} (${n++})`;
       }
-      if(!this.app.vault.getAbstractFileByPath('Annotations'))await this.app.vault.createFolder('Annotations');
+      if(!this.app.vault.getAbstractFileByPath(root))await this.app.vault.createFolder(root);
       if(!this.app.vault.getAbstractFileByPath(folder))await this.app.vault.createFolder(folder);
       const index=`${folder}/_Comments.md`,existing=this.app.vault.getAbstractFileByPath(index);
       if(!existing){
@@ -316,17 +321,20 @@ module.exports=class AnnotationWorkflow {
     return leaf;
   }
   async openLibrary(){
-    const path='Annotations/All paper comments.md';
+    const root=discover(this.plugin).scope.paths.annotations,path=root+'/All paper comments.md';
     if(!this.app.vault.getAbstractFileByPath(path)){
-      if(!this.app.vault.getAbstractFileByPath('Annotations'))await this.app.vault.createFolder('Annotations');
+      if(!this.app.vault.getAbstractFileByPath(root))await this.app.vault.createFolder(root);
       await this.app.vault.create(path,fm({type:'annotation-catalog'})+'# Comments by paper\n\n```research-library\nannotation-library\n```\n');
     }
     return this.openIndex(path);
   }
   async organizeNote(file){
+    const lib=discover(this.plugin),pathBeforeRead=file.path;
+    if(!lib.current(file,pathBeforeRead))return;
     // Newly restored files can precede metadata-cache updates. Read their saved
     // frontmatter so Undo also restores notes directly into the right folder.
     const raw=await this.app.vault.read(file),m=parseYaml(raw.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/)?.[1] || '') || {};
+    if(!lib.current(file,pathBeforeRead)||!lib.validSources(m)||!lib.scope.importablePDF(m.source_pdf))return;
     if(!['research-annotation','imported-annotation'].includes(m.type)||!m.source_sha256)return;
     const pdf=this.app.vault.getAbstractFileByPath(m.source_pdf);if(!pdf)return;
     const registered=Object.keys(this.plugin.pdfAnnotations.data.annotationPaperFolders || {}).find(path=>path===file.parent?.path&&(this.plugin.pdfAnnotations.data.annotationPaperFolders[path].pdf===pdf.path)&&(this.plugin.pdfAnnotations.data.annotationPaperFolders[path].version===m.source_sha256));

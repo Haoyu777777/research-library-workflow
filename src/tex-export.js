@@ -1,3 +1,4 @@
+const discover=require('./library-discovery');
 const {dedicated:Scope}=require('./library-scope');
 const Desktop=require('./desktop');
 const {Modal,Notice}=require('obsidian');
@@ -434,10 +435,10 @@ module.exports.install=function install(p){
  }
  async function refresh(run){
   const next=new Map(),labels=new Set();
-  const dirs=v.getAbstractFileByPath('Exports')?.children||[];
+  const {scope}=discover(p),dirs=v.getAbstractFileByPath(scope.paths.exports)?.children||[];
   for(const folder of [...dirs].sort((a,b)=>a.name.localeCompare(b.name))){
    if(disposed||run!==revision)return;
-   if(!folder.children||!Names.legacy.test(folder.name)&&!(/ - \d{4}-\d\d-\d\d(?: \(\d+\))?$/.test(folder.name)))continue;
+   if(!scope.under(folder.path,'exports')||!folder.children||!Names.legacy.test(folder.name)&&!(/ - \d{4}-\d\d-\d\d(?: \(\d+\))?$/.test(folder.name)))continue;
    const path=folder.path,source=path+'/main.tex';
    try{
     const stat=await v.adapter.stat(source);
@@ -464,7 +465,8 @@ module.exports.install=function install(p){
  w.onLayoutReady(()=>{if(!disposed){attach();schedule();}});
  p.registerEvent(w.on('layout-change',attach));
  for(const event of ['create','delete','modify','rename'])p.registerEvent(v.on(event,(f,old)=>{
-  if(f.path.startsWith('Exports/')||old?.startsWith('Exports/'))schedule();
+  const {scope}=discover(p);
+  if(scope.under(f.path,'exports')||scope.under(old,'exports'))schedule();
  }));
  p.register(()=>{disposed=true;clearTimeout(timer);for(const remove of views.values())remove();views.clear();});
 };

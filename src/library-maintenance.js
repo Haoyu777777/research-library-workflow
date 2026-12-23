@@ -1,4 +1,4 @@
-const {dedicated:Scope}=require('./library-scope');
+const discover=require('./library-discovery');
 const Health=require('./library-health');
 const {Notice,Modal,Setting}=require('obsidian');
 const fs=require('fs').promises,path=require('path'),os=require('os'),crypto=require('crypto');
@@ -56,7 +56,7 @@ module.exports=class LibraryMaintenance {
    await this.plugin.projectReady;
    await this.plugin.annotationWorkflow.organizationReady;
   }
-  for(const leaf of this.app.workspace.getLeavesOfType('markdown'))if(typeof leaf.view.save==='function')await leaf.view.save();
+  for(const leaf of discover(this.plugin).editors(this.app.workspace))if(typeof leaf.view.save==='function')await leaf.view.save();
   if(!upgradeTo){await this.plugin.pdfAnnotations.deletions.ready;await this.plugin.pdfAnnotations.deletions.idle();}
   const stamp=new Date().toISOString().replace(/[:.]/g,'-'),name=path.basename(base),zip=path.join(destination,name+(upgradeTo?' - before '+upgradeTo+' - ':' - ')+stamp+'.zip'),temporary=await fs.mkdtemp(path.join(os.tmpdir(),'research-library-backup-')),snapshot=path.join(temporary,name);
   const partial=zip+'.'+crypto.randomUUID()+'.partial',metadata=zip+'.manifest.json';
@@ -97,7 +97,7 @@ module.exports=class LibraryMaintenance {
   if(!previous||Date.now()-previous.at>24*60*60*1000)await this.backup({quiet:true});
  }
  async status(){
-  const base=this.app.vault.adapter.getBasePath?.() || this.app.vault.adapter.basePath,files=this.app.vault.getFiles(),conflicts=files.filter(f=>/conflicted copy|sync conflict|conflict(ed)? \d{4}[-/]/i.test(f.name)).map(f=>f.path);
+  const base=this.app.vault.adapter.getBasePath?.() || this.app.vault.adapter.basePath,files=discover(this.plugin).files(),conflicts=files.filter(f=>/conflicted copy|sync conflict|conflict(ed)? \d{4}[-/]/i.test(f.name)).map(f=>f.path);
   const missing=this.plugin.references().filter(f=>!this.plugin.paperInfo(f).file).map(f=>f.path);let backup;try{backup=JSON.parse(localStorage.getItem('research-library-backup:'+base));}catch{}
   return {vault:base,insideGoogleDrive:/\/(?:GoogleDrive-[^/]+|Google Drive|My Drive)\//i.test(Desktop.relative(base||'')),conflicts,missingPdfs:missing,lastBackup:backup?.zip || null};
  }
@@ -108,9 +108,9 @@ module.exports=class LibraryMaintenance {
   plugin.register(()=>{this.closed=true;clearTimeout(this.healthTimer);this.alerts.clear();this.modal?.close();});
   workspace.onLayoutReady(()=>{
    if(this.closed)return;
-   for(const event of ['delete','create','rename'])plugin.registerEvent(vault.on(event,schedule));
-   plugin.registerEvent(vault.on('modify',f=>{if(f.extension==='pdf')schedule();}));
-   plugin.registerEvent(metadataCache.on('changed',schedule));
+   for(const event of ['delete','create','rename'])plugin.registerEvent(vault.on(event,discover(plugin).watch(schedule)));
+   plugin.registerEvent(vault.on('modify',f=>{if(discover(plugin).pdf(f))schedule();}));
+   plugin.registerEvent(metadataCache.on('changed',discover(plugin).watch(schedule)));
    plugin.registerEvent(workspace.on('research-library-comment-sync-updated',schedule));
    plugin.registerInterval(setInterval(schedule,15*60*1000));
    schedule();
@@ -158,11 +158,13 @@ module.exports=class LibraryMaintenance {
   const p=this.plugin,v=this.app.vault,pa=p.pdfAnnotations,ds=pa.deletions;
   await Promise.all([ds.ready,p.annotationWorkflow?.organizationReady,p.projectReady]);
   if(p.naming?.applying)throw Error('A file move is in progress. Check again when it finishes.');
-  const files=v.getFiles().map(f=>f.path),records=[];
-  for(const f of v.getMarkdownFiles()){
+  const lib=discover(p),files=lib.files().map(f=>f.path),records=[];
+  for(const f of lib.markdown()){
+   if(!lib.indexPath(f.path))continue;
    const m=p.fields(f);
+   if(!lib.validSources(m))continue;
    const kind=['research-annotation','imported-annotation'].includes(m.type)?'annotation':
-    m.type==='research-result'?'result':m.type==='paper-annotation-index'?'index':Scope.isReference(f.path)?'paper':null;
+    m.type==='research-result'?'result':m.type==='paper-annotation-index'?'index':lib.scope.isReference(f.path)?'paper':null;
    if(!kind)continue;
    const pdf=typeof m.source_pdf==='string'&&m.source_pdf?m.source_pdf:kind==='paper'?p.paperInfo(f).path:null;
    records.push({kind,m,path:f.path,pdf});
@@ -172,16 +174,17 @@ module.exports=class LibraryMaintenance {
   try{if(await v.adapter.exists(log))journal=JSON.parse(await v.adapter.read(log))||{};}catch{journal={};}
   try{backupFailed??=!!localStorage.getItem(this.backupKey());}catch{}
   const states={...ds.states},unavailable=[];
-  const input={files,records,states,data:pa.data,blocked:[...(pa.syncProblems?.keys()||[])],journal,backupFailed,unavailable};
+  const input={files,records,states,data:lib.healthData(pa.data),blocked:[...(pa.syncProblems?.keys()||[])],journal,backupFailed,unavailable};
   const quick=Health.inspect(input);
   if(!deep)return quick;
   // Never call reconcile, retry, accept, or an annotation writer from a scan.
   for(const [i,path] of quick.pdfs.entries()){
    if(cancelled()||this.closed)return null;
    progress(i+1,quick.pdfs.length);
+   if(!lib.scope.importablePDF(path)){unavailable.push(path);continue;}
    const file=v.getAbstractFileByPath(path);
    try{
-    if(!file||pa.queues.has(path))throw Error();
+    if(!file||file.path!==path||pa.queues.has(path))throw Error();
     const state=await ds.inspect(file);
     if(v.getAbstractFileByPath(path)!==file||pa.queues.has(path))throw Error();
     states[path]={version:ds.versionForState(file,state),currentHash:state.currentHash,pageCount:state.pageCount,

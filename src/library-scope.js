@@ -112,4 +112,4 @@ function inFolder(root,configDir='.obsidian'){
  if(!root)throw Error('A library folder is required.');
  return create(root,configDir);
 }
-module.exports={dedicated:create('','.obsidian'),inFolder};
+module.exports={dedicated:create('','.obsidian'),inFolder,forConfig:dir=>create('',dir)};

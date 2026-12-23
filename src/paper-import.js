@@ -1,3 +1,4 @@
+const discover=require('./library-discovery');
 const {dedicated:Scope}=require('./library-scope');
 const Desktop=require('./desktop');
 const {Modal,Setting,ButtonComponent,Notice,requestUrl,loadPdfJs,parseYaml}=require('obsidian');
@@ -90,7 +91,8 @@ class ImportModal extends Modal {
   this.controls={};
   this.destinations={};
   if(folder){
-   const kind=folder===Scope.paths.drafts||Scope.under(folder,'drafts')?'draft':'reading';
+   const {scope}=discover(service.plugin);
+   const kind=folder===scope.paths.drafts||scope.under(folder,'drafts')?'draft':'reading';
    this.destinations[kind]=folder;
   }
   this.separate=false;
@@ -294,7 +296,7 @@ class MovePaperFolderModal extends Modal {
 
 module.exports=class PaperImport {
  constructor(plugin){this.plugin=plugin;this.app=plugin.app;this.notified=new Set();this.timers=new Map();}
- open(file,options){new ImportModal(this,file,undefined,options).open();}
+ open(file,options){if(file&&!this.eligible(file))throw Error('Choose a PDF inside this library.');new ImportModal(this,file,undefined,options).open();}
  edit(reference){const m=this.plugin.fields(reference),pdf=this.app.vault.getAbstractFileByPath(m.source_pdf);if(!pdf)throw Error('The saved PDF is missing.');new ImportModal(this,pdf,reference).open();}
  moveModal(reference){new MovePaperFolderModal(this,reference).open();}
  folderKind(meta,path){return Scope.isPrivate({m:meta,path})?'draft':'reading';}
@@ -311,20 +313,20 @@ module.exports=class PaperImport {
   }
  }
  bibtexForRecord(m){return bibtex(Bibliography.fromRecord(m),m.citekey||m.id);}
- paperRoot(kind){return Scope.paperRoot(kind);}
+ paperRoot(kind){return discover(this.plugin).scope.paperRoot(kind);}
  isPaperFolder(folder,kind){
   const root=this.paperRoot(kind);
-  return Scope.contains(folder)&&folder.startsWith(root+'/')
+  return discover(this.plugin).scope.contains(folder)&&folder.startsWith(root+'/')
    &&(kind==='draft'||!Scope.isPrivatePath(folder+'/paper.pdf'))
    &&Array.isArray(this.app.vault.getAbstractFileByPath(folder)?.children);
  }
  paperFolders(kind){
   const root=this.paperRoot(kind);
-  return [root,...this.app.vault.getAllLoadedFiles().map(file=>file.path)
+  return [root,...discover(this.plugin).loaded().map(file=>file.path)
    .filter(folder=>this.isPaperFolder(folder,kind)).sort((a,b)=>a.localeCompare(b))];
  }
  importFolders(meta){
-  const draft=meta.recordKind==='draft',root=this.paperRoot(meta.recordKind),referenceRoot=Scope.referenceRoot(meta.recordKind);
+  const draft=meta.recordKind==='draft',root=this.paperRoot(meta.recordKind),referenceRoot=discover(this.plugin).scope.referenceRoot(meta.recordKind);
   const legacy=meta.collection?String(meta.collection):'';
   if(meta.paperFolder!==undefined){
    const folder=meta.paperFolder;
@@ -349,27 +351,61 @@ module.exports=class PaperImport {
  }
  onload(){
   this.plugin.addCommand({id:'review-new-pdfs',name:'Review PDFs added to the vault',callback:()=>this.plugin.run(()=>this.openInbox())});
-  for(const event of ['create','modify'])this.plugin.registerEvent(this.app.vault.on(event,file=>{if(this.eligible(file)){clearTimeout(this.timers.get(file.path));this.timers.set(file.path,setTimeout(()=>{this.timers.delete(file.path);this.plugin.run(()=>this.notify(file));},1200));}}));
-  this.plugin.register(()=>{for(const timer of this.timers.values())clearTimeout(timer);});
-  this.app.workspace.onLayoutReady(()=>{this.ready=(async()=>{await this.plugin.projectReady;await this.ensureTemplate();const pending=await this.pending();if(pending.length)this.notice(pending.length+' PDFs need metadata confirmation.');})();this.ready.catch(error=>this.plugin.run(()=>{throw error;}));});
+  const lib=discover(this.plugin),vault=this.app.vault;
+  for(const event of ['create','modify'])this.plugin.registerEvent(vault.on(event,file=>this.queuePDF(file)));
+  this.plugin.registerEvent(vault.on('delete',lib.watch(file=>this.forgetPDF(file.path))));
+  this.plugin.registerEvent(vault.on('rename',lib.watch((file,old)=>{
+   this.forgetPDF(old);
+   if(file.extension)this.queuePDF(file);
+   else if(lib.touches(file.path))for(const child of lib.files())if(child.path.startsWith(file.path+'/'))this.queuePDF(child);
+  })));
+  this.plugin.register(()=>{this.closed=true;for(const timer of this.timers.values())clearTimeout(timer);this.timers.clear();});
+  this.app.workspace.onLayoutReady(()=>{this.ready=(async()=>{await this.plugin.projectReady;await this.ensureTemplate();const pending=await this.pending();if(!this.closed&&pending.length)this.notice(pending.length+' PDFs need metadata confirmation.');})();this.ready.catch(error=>this.plugin.run(()=>{throw error;}));});
  }
- eligible(file){return file?.extension?.toLowerCase()==='pdf'&&Scope.importablePDF(file.path);}
+ eligible(file){return discover(this.plugin).pdf(file);}
+ forgetPDF(path){
+  for(const items of [this.timers,this.notified])for(const key of items.keys()){
+   if(key===path||key.startsWith(path+'/')){
+    if(items===this.timers)clearTimeout(items.get(key));
+    items.delete(key);
+   }
+  }
+ }
+ queuePDF(file,delay=1200){
+  if(this.closed||!this.eligible(file))return;
+  const path=file.path;
+  clearTimeout(this.timers.get(path));
+  this.timers.set(path,setTimeout(()=>{
+   this.timers.delete(path);
+   if(!this.closed&&discover(this.plugin).current(file,path))this.plugin.run(()=>this.notify(file,path));
+  },delay));
+ }
  async pending(){
-  const records=await this.referenceFields(this.plugin.references());
+  const lib=discover(this.plugin);
+  const records=await this.referenceFields(this.plugin.references().filter(f=>lib.scope.contains(f.path)));
   const registered=new Set(Array.from(records.values(),m=>m.source_pdf));
-  const files=this.app.vault.getFiles().filter(f=>this.eligible(f)&&!registered.has(f.path))
+  const files=lib.files().filter(f=>this.eligible(f)&&!registered.has(f.path))
    .sort((a,b)=>a.path.localeCompare(b.path));
   const ignored=this.plugin.pdfAnnotations.data.paperInboxIgnored||{},pending=[];
-  for(const f of files){
-   if(!ignored[f.path]||ignored[f.path]!==await sha(await this.app.vault.readBinary(f)))pending.push(f);
+  const candidates=files.map(f=>[f,f.path]);
+  for(const [f,path] of candidates){
+   if(this.closed||!lib.current(f,path))continue;
+   if(!ignored[path]||ignored[path]!==await sha(await this.app.vault.readBinary(f)))pending.push([f,path]);
   }
-  return pending;
+  return pending.filter(([f,path])=>lib.current(f,path)).map(([f])=>f);
  }
  async ignoreDuplicate(file,hash){if(!file)return;(this.plugin.pdfAnnotations.data.paperInboxIgnored ||= {})[file.path]=hash;await this.plugin.pdfAnnotations.deletions.save();}
  notice(text){const content=document.createDocumentFragment();content.append(text+' ');const button=document.createElement('button');button.textContent='Review metadata';button.addEventListener('click',()=>this.plugin.run(()=>this.openInbox()));content.append(button);new Notice(content,9000);}
- async notify(file){await this.ready;if(this.saving||this.plugin.naming?.applying){const timer=setTimeout(()=>{this.timers.delete(file.path);this.plugin.run(()=>this.notify(file));},1500);this.timers.set(file.path,timer);return;}if(this.notified.has(file.path)||!(await this.pending()).includes(file))return;this.notified.add(file.path);this.notice('New PDF: '+file.name+'.');}
+ async notify(file,path=file.path){
+  await this.ready;
+  const live=()=>!this.closed&&!this.notified.has(path)&&discover(this.plugin).current(file,path)&&this.eligible(file);
+  if(!live())return;
+  if(this.saving||this.plugin.naming?.applying){this.queuePDF(file,1500);return;}
+  if(!(await this.pending()).includes(file)||!live())return;
+  this.notified.add(path);this.notice('New PDF: '+file.name+'.');
+ }
  async openInbox(){const files=await this.pending(),modal=new Modal(this.app);modal.onOpen=()=>{modal.modalEl.addClass('research-dialog');modal.titleEl.setText('New PDFs — confirm metadata');modal.contentEl.createEl('p',{text:'Paper notes are created only after Confirm and save. Existing PDFs are registered in place, then given the standard name; they are not copied a second time.'});if(!files.length)modal.contentEl.createEl('p',{text:'Every PDF has a paper record.'});for(const file of files)new Setting(modal.contentEl).setName(file.name).setDesc(file.path).addButton(c=>c.setButtonText('Review metadata').onClick(()=>{modal.close();this.open(file);}));new Setting(modal.contentEl).addButton(c=>c.setButtonText('Close').onClick(()=>modal.close()));};modal.open();}
- async ensureTemplate(){const path='Templates/Paper note.md';if(!this.app.vault.getAbstractFileByPath('Templates'))await this.app.vault.createFolder('Templates');if(!this.app.vault.getAbstractFileByPath(path))await this.app.vault.create(path,defaultTemplate);return this.app.vault.getAbstractFileByPath(path);}
+ async ensureTemplate(){const folder=discover(this.plugin).scope.paths.templates,path=folder+'/Paper note.md';if(!this.app.vault.getAbstractFileByPath(folder))await this.app.vault.createFolder(folder);if(!this.app.vault.getAbstractFileByPath(path))await this.app.vault.create(path,defaultTemplate);return this.app.vault.getAbstractFileByPath(path);}
  async paperBody(meta,key){const file=await this.ensureTemplate(),template=(await this.app.vault.read(file)).replace(/\r\n/g,'\n');for(const required of ['{{title}}','{{bibtex}}','```research-library\npaper\n```','```research-library\npaper-annotations\n```'])if(!template.includes(required))throw new Error('Paper note template is missing '+required+'. Restore Templates/Paper note.md before importing.');const values={title:meta.title,authors:authorText(meta.author).replace(/\n/g,'; '),edition:meta.edition,bibtex:bibtex(meta,key)};return PaperLayout.renderTemplate(template,values);}
  async inspect(bytes,name){
   if(Buffer.from(bytes).subarray(0,1024).indexOf('%PDF-')<0)throw new Error('The selected file is not a PDF.');
@@ -440,7 +476,7 @@ module.exports=class PaperImport {
   if(this.saving)throw Error('A paper is already being saved.');this.saving=true;
   let original,changed=false;
   try{
-   for(const leaf of this.app.workspace.getLeavesOfType('markdown'))await leaf.view.save?.();
+   for(const leaf of discover(this.plugin).editors(this.app.workspace))await leaf.view.save?.();
    original=await this.app.vault.read(reference);if(original!==expectedRaw)throw Error('Your paper note changed. Reopen Update bibliography to preserve the latest writing.');
    const old=parseYaml(original.match(/^---\r?\n([\s\S]*?)\r?\n---/)?.[1]||'')||{},pdf=this.app.vault.getAbstractFileByPath(old.source_pdf);if(!pdf||await sha(await this.app.vault.readBinary(pdf))!==expectedHash)throw Error('The PDF changed. Reopen Update bibliography.');
    if(!meta.importReview?.confirmed||meta.importReview.fileHash!==expectedHash)throw Error('Confirm the current metadata and attached PDF.');
@@ -521,7 +557,9 @@ module.exports=class PaperImport {
   const fields=new Map();
   for(let i=0;i<files.length;i+=16){
    await Promise.all(files.slice(i,i+16).map(async file=>{
-    const path=file.path,text=await this.app.vault.read(file);
+    const path=file.path;
+    if(!discover(this.plugin).scope.contains(path))throw Error('A paper moved outside the library. Review the import again.');
+    const text=await this.app.vault.read(file);
     if(file.path!==path)throw Error('A paper moved. Review the import again.');
     const header=text.match(/^---\r?\n([\s\S]*?)\r?\n---/);
     fields.set(path,parseYaml(header?.[1]||'')||{});

@@ -1,3 +1,4 @@
+const discover=require('./library-discovery');
 const {dedicated:Scope}=require('./library-scope');
 const PageLayout=require('./page-layout');
 const Folders=require('./library-folders');
@@ -48,7 +49,7 @@ class PdfModal extends Modal {
   onOpen(){this.modalEl.addClass('research-dialog');
     this.contentEl.createEl('h2',{text:'Import existing PDF annotations'});
     this.contentEl.createEl('p',{text:'Imports highlights and typed comments into Markdown. Existing imported notes are skipped; the PDF is not changed.'});
-    const pdfs=this.app.vault.getFiles().filter(f=>f.extension==='pdf');
+    const pdfs=discover(this.plugin).files().filter(f=>discover(this.plugin).pdf(f));
     let path=pdfs[0]?.path;
     new Setting(this.contentEl).setName('PDF').addDropdown(c=>{for(const f of pdfs)c.addOption(f.path,f.basename);c.onChange(v=>path=v);});
     new Setting(this.contentEl).addButton(c=>c.setButtonText('Import annotations').setCta().onClick(()=>this.plugin.run(async()=>{
@@ -122,7 +123,7 @@ module.exports=class ResearchLibrary extends Plugin {
     this.addRibbonIcon('library','Open research library',()=>this.open(Scope.paths.home));
     this.referenceFoldState=new Map();this.referenceControls=new WeakSet();
     this.registerMarkdownPostProcessor((el,ctx)=>{
-      if(!Scope.isReference(ctx.sourcePath))return;
+      if(!discover(this).scope.isReference(ctx.sourcePath))return;
       const boxes=[...(el.matches?.('.callout[data-callout="info"]')?[el]:[]),...el.querySelectorAll('.callout[data-callout="info"]')];
       for(const box of boxes){const title=box.querySelector('.callout-title'),content=box.querySelector('.callout-content');if(!title||!content||!(['Reference details','Citation'].includes(title.textContent.trim()))||this.referenceControls.has(box))continue;
         const file=this.app.vault.getAbstractFileByPath(ctx.sourcePath),child=new MarkdownRenderChild(box);ctx.addChild(child);this.referenceControls.add(box);box.dataset.researchReference='true';
@@ -132,7 +133,8 @@ module.exports=class ResearchLibrary extends Plugin {
       }
     });
     this.registerMarkdownCodeBlockProcessor('research-library',(source,el,ctx)=>{
-      if(ctx.sourcePath.startsWith('Templates/')){el.createEl('pre',{text:source.trim()});return;}
+      if(!discover(this).scope.contains(ctx.sourcePath))return;
+      if(discover(this).scope.under(ctx.sourcePath,'templates')){el.createEl('pre',{text:source.trim()});return;}
       const child=new MarkdownRenderChild(el);ctx.addChild(child);
       // Live Preview can keep a code-block context after its note is renamed.
       // The file object follows note/folder moves; ctx.sourcePath can stay stale.
@@ -158,17 +160,17 @@ module.exports=class ResearchLibrary extends Plugin {
       if(source.trim()==='annotation'){child.registerEvent(this.app.workspace.on('research-library-comment-sync-updated',schedule));child.registerEvent(this.app.workspace.on('research-library-highlight-update',schedule));}
       if(['project-overview','project-results','project','projects'].includes(source.trim())||source.trim().startsWith('project-review')||source.trim()==='question-status'||source.trim()==='result'||source.trim()==='annotation')child.registerEvent(this.app.workspace.on('research-library-search-updated',schedule));
       if(source.trim()==='paper-annotations'){
-        child.registerEvent(this.app.vault.on('modify',file=>{if(file.path===this.fields(sourceFile).source_pdf)schedule();}));
+        child.registerEvent(this.app.vault.on('modify',file=>{if(discover(this).pdf(file)&&file.path===this.fields(sourceFile).source_pdf)schedule();}));
         child.registerEvent(this.app.workspace.on('research-library-comment-sync-updated',schedule));
       }
       if(['home','home-overview','home-papers'].includes(source.trim()))child.registerEvent(this.app.workspace.on('research-home-filter',refresh));
       if(['home','home-overview'].includes(source.trim()))child.registerEvent(this.app.workspace.on('research-library-search-updated',schedule));
       if(['home','home-overview','home-papers','paper','project-papers'].includes(source.trim()))child.registerEvent(this.app.workspace.on('research-reading-updated',schedule));
       if(source.trim()!=='search-review'){
-        child.registerEvent(this.app.metadataCache.on('changed',schedule));
-        child.registerEvent(this.app.metadataCache.on('deleted',schedule));
-        child.registerEvent(this.app.vault.on('delete',schedule));
-        child.registerEvent(this.app.vault.on('rename',schedule));
+        child.registerEvent(this.app.metadataCache.on('changed',discover(this).watch(schedule)));
+        child.registerEvent(this.app.metadataCache.on('deleted',discover(this).watch(schedule)));
+        child.registerEvent(this.app.vault.on('delete',discover(this).watch(schedule)));
+        child.registerEvent(this.app.vault.on('rename',discover(this).watch(schedule)));
       }
       child.register(()=>{disposed=true;clearTimeout(timer);});refresh();
     });
@@ -243,15 +245,26 @@ module.exports=class ResearchLibrary extends Plugin {
     });
   }
   async run(fn){try{return await fn();}catch(e){console.error('Research Library:',e);new Notice(e.message || String(e),7000);}}
-  fields(file){return file?this.app.metadataCache.getFileCache(file)?.frontmatter || {}:{};}
+  fields(file){return file&&discover(this).scope.contains(file.path)?this.app.metadataCache.getFileCache(file)?.frontmatter || {}:{};}
   activeFields(){return this.fields(this.app.workspace.getActiveFile());}
-  references(){return this.app.vault.getMarkdownFiles().filter(f=>Scope.isReference(f.path));}
+  references(){
+    const lib=discover(this),refs=lib.markdown('references');
+    return lib.scope.root?refs.filter(f=>lib.validSources(this.fields(f))):refs;
+  }
   paperInfo(file){
+    const lib=discover(this);
+    if(!lib.scope.contains(file?.path))return {};
     const m=this.fields(file),candidates=[m.source_pdf,...(Array.isArray(m.attachments)?m.attachments:[]),...(Array.isArray(m.attachment)?m.attachment:[m.attachment])];
-    for(const candidate of candidates){if(typeof candidate!=='string')continue;const path=(candidate.match(/\[\[([^|\]]+)/)?.[1] || candidate).split('#')[0];const pdf=this.app.vault.getAbstractFileByPath(path) || this.app.metadataCache.getFirstLinkpathDest(path,file?.path || '');if(pdf?.extension==='pdf')return {file:pdf,path:pdf.path};}
+    for(const candidate of candidates){if(typeof candidate!=='string')continue;const path=(candidate.match(/\[\[([^|\]]+)/)?.[1] || candidate).split('#')[0];if(!lib.scope.contains(path))continue;const pdf=this.app.vault.getAbstractFileByPath(path) || this.app.metadataCache.getFirstLinkpathDest(path,file?.path || '');if(lib.pdf(pdf))return {file:pdf,path:pdf.path};}
     return {};
   }
-  results(project='*'){return this.app.vault.getMarkdownFiles().filter(f=>this.fields(f).type==='research-result'&&this.projects.contains(f,project));}
+  results(project='*'){
+    const lib=discover(this);
+    return lib.markdown('results').filter(f=>{
+      const m=this.fields(f);
+      return m.type==='research-result'&&lib.validSources(m)&&this.projects.contains(f,project);
+    });
+  }
   async openHelp(){
     const leaf=await this.open('Help/Start here.md');
     if(leaf.view.file?.path==='Help/Start here.md'&&leaf.view.getMode?.()!=='preview')
@@ -276,8 +289,8 @@ module.exports=class ResearchLibrary extends Plugin {
       if(m.type==='research-result'&&m.source_pdf===file.path&&m.source_sha256){
         await this.pdfAnnotations.deletions.ready;await this.pdfAnnotations.queues.get(file.path);const live=await this.pdfAnnotations.deletions.inspect(file);
         if(this.pdfAnnotations.deletions.versionForState(file,live)!==m.source_sha256)throw new Error('This result belongs to a different saved PDF version. Restore the version you read before opening its source.');
-        if(m.source_annotation||m.excerpt_image){const records=[],direct=this.app.vault.getAbstractFileByPath(m.source_annotation||'');if(direct?.extension==='md'){try{records.push({path:direct.path,m:await read(direct)});}catch{}}
-          if(!records.some(record=>SourceLinks.matches(m,record))){for(const candidate of this.app.vault.getMarkdownFiles().filter(f=>f.path.startsWith('Annotations/')&&f!==direct)){const cached=this.fields(candidate);if(cached.type&&!SourceLinks.matches(m,{m:cached}))continue;try{const record={path:candidate.path,m:await read(candidate)};if(SourceLinks.matches(m,record))records.push(record);}catch{}}}
+        if(m.source_annotation||m.excerpt_image){const records=[],direct=this.app.vault.getAbstractFileByPath(m.source_annotation||'');if(direct?.extension==='md'&&discover(this).scope.under(direct.path,'annotations')){try{records.push({path:direct.path,m:await read(direct)});}catch{}}
+          if(!records.some(record=>SourceLinks.matches(m,record))){for(const candidate of discover(this).markdown('annotations').filter(f=>f!==direct)){const cached=this.fields(candidate);if(cached.type&&!SourceLinks.matches(m,{m:cached}))continue;try{const record={path:candidate.path,m:await read(candidate)};if(SourceLinks.matches(m,record))records.push(record);}catch{}}}
           const target=SourceLinks.resolve(m,records,live,String(link));link=target.link;if(target.status==='missing'||target.status==='ambiguous')new Notice('Source annotation unavailable; opened the saved PDF page.');
         }
       }
@@ -406,9 +419,10 @@ module.exports=class ResearchLibrary extends Plugin {
     return SourceLinks.referenceLookup(this.references().map(file=>({file,path:file.path,m:this.fields(file)})));
   }
   referenceFor(path){
+    if(!discover(this).scope.contains(path))return null;
     const file=this.app.vault.getAbstractFileByPath(path||'');
     if(file?.extension!=='md')return null;
-    if(Scope.isReference(file.path))return file;
+    if(discover(this).scope.isReference(file.path))return discover(this).validSources(this.fields(file))?file:null;
     const candidates=this.references().map(candidate=>({
       file:candidate,path:candidate.path,m:this.fields(candidate),
     }));

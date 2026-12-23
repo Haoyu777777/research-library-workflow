@@ -17,7 +17,7 @@ test('Batch reference resolution respects named, ambiguous, private, moved and l
 });
 
 test('Paper note lookup respects versions, page order and later note changes',()=>{
- const files=[['x',2,'a'],['x',1,'a'],['x',1,'b'],['y',1,'a']].map(([source_pdf,source_page,source_sha256],i)=>({source_pdf,source_page,source_sha256,type:'research-annotation',basename:'n'+i}));
+ const files=[['x',2,'a'],['x',1,'a'],['x',1,'b'],['y',1,'a']].map(([source_pdf,source_page,source_sha256],i)=>({source_pdf,source_page,source_sha256,type:'research-annotation',path:'Annotations/n'+i+'.md',basename:'n'+i}));
  const flow=new Workflow({app:{vault:{getMarkdownFiles:()=>files}},fields:f=>f});
  const find=flow.paperNoteLookup();
  for(const version of ['a','b','missing',undefined])assert.deepEqual(find('x',version),flow.paperNotes('x',version));

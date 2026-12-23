@@ -1,3 +1,4 @@
+const discover=require('./library-discovery');
 const {dedicated:Scope}=require('./library-scope');
 // Prepare asynchronous note controls offscreen. Ordinary autosave/index events
 // must not remove focused buttons, reopen menus or resize the editor widget.
@@ -20,7 +21,8 @@ module.exports=class StableNoteView {
     const update=changed=>{
       for(const {view} of workspace.getLeavesOfType('markdown')){
         if(!view?.containerEl||changed&&changed!==view.file)continue;
-        const file=view.file,cache=file&&metadataCache.getFileCache(file);
+        const scope=discover(plugin).scope;
+        const file=scope.contains(view.file?.path)?view.file:null,cache=file&&metadataCache.getFileCache(file);
         view.containerEl.classList.toggle('rl-library-page',this.managedPage(file,cache));
         view.containerEl.classList.toggle('rl-help',!!file?.path?.startsWith('Help/'));
         view.containerEl.classList.toggle('rl-help-index',file?.path==='Help/Start here.md');
@@ -30,9 +32,9 @@ module.exports=class StableNoteView {
     const refresh=()=>update();
     for(const name of ['file-open','layout-change','active-leaf-change'])
       plugin.registerEvent(workspace.on(name,refresh));
-    plugin.registerEvent(metadataCache.on('changed',update));
+    plugin.registerEvent(metadataCache.on('changed',discover(plugin).watch(update)));
     plugin.registerEvent(metadataCache.on('resolved',refresh));
-    plugin.registerEvent(vault.on('rename',refresh));
+    plugin.registerEvent(vault.on('rename',discover(plugin).watch(refresh)));
     let active=true;
     workspace.onLayoutReady(()=>{if(active)refresh();});
     plugin.register(()=>{

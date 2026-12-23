@@ -1,3 +1,4 @@
+const discover=require('./library-discovery');
 const {dedicated:Scope}=require('./library-scope');
 const Desktop=require('./desktop');
 const {Modal}=require('obsidian');
@@ -83,7 +84,7 @@ class NewNote extends Modal{
     const d=draft(title.value,kind.value,project.value),vault=this.app.vault;
     if(project.value&&!p.projects.all().some(v=>v.id===project.value))throw Error('Reopen the notebook to refresh projects.');
     if(d.path.length-'Notes/.md'.length>Desktop.room(vault,'Notes','.md'))throw Error('Shorten the title to fit the vault path.');
-    if(vault.getFiles().some(f=>f.path.normalize("NFC").toLowerCase()===d.path.toLowerCase())||await vault.adapter.exists(d.path))throw Error('A note already uses this filename. Choose another title.');
+    if(discover(p).files().some(f=>f.path.normalize("NFC").toLowerCase()===d.path.toLowerCase())||await vault.adapter.exists(d.path))throw Error('A note already uses this filename. Choose another title.');
     if(!vault.getAbstractFileByPath('Notes'))await vault.createFolder('Notes');
     file=await vault.create(d.path,d.text);
    }catch(error){msg.setText(error.message);submit.disabled=cancel.disabled=false;return;}

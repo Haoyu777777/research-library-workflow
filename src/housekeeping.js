@@ -1,3 +1,4 @@
+const discover=require('./library-discovery');
 const {dedicated:Scope}=require('./library-scope');
 const {Modal,Notice}=require('obsidian');
 const Scan=require('./housekeeping-scan');
@@ -6,7 +7,9 @@ const binary=buf=>Scan.digest(new Uint8Array(buf));
 async function scan(p,stale){
   const v=p.app.vault,a=v.adapter,d=p.pdfAnnotations.data;
   await p.pdfAnnotations.deletions.ready;
-  const snapshot=v.getFiles(),files=snapshot.map(f=>f.path),notes=new Map(),links=new Set(),hashes=new Map(),registered=new Set();
+  const lib=discover(p);
+  if(lib.scope.root)throw Error('Housekeeping requires a dedicated library vault.');
+  const snapshot=lib.files(),files=snapshot.map(f=>f.path),notes=new Map(),links=new Set(),hashes=new Map(),registered=new Set();
   const protectedNames=new Set(),protectedNotes=new Set(Object.keys(d.annotationLinks||{}));
   const source=p.app.metadataCache.resolvedLinks||{};
   for(const targets of Object.values(source))for(const path of Object.keys(targets))links.add(path);
@@ -31,10 +34,11 @@ async function scan(p,stale){
   }catch{incomplete=true;}
   const opened=new Map();
   for(const leaf of p.app.workspace.getLeavesOfType('markdown')){
-    const view=leaf.view;if(view.file&&view.getMode?.()==='source'&&view.editor)opened.set(view.file.path,view.editor.getValue());
+    const view=leaf.view;if(lib.scope.contains(view.file?.path)&&view.getMode?.()==='source'&&view.editor)opened.set(view.file.path,view.editor.getValue());
   }
   for(const f of snapshot){
     if(stale())return;
+    if(!lib.scope.contains(f.path)){incomplete=true;continue;}
     const path=f.path,ext=f.extension.toLowerCase();
     if(ext!=='md'&&(Scan.ignored(path)||ext!=='pdf'&&!Scan.excerpt(path)))continue;
     const start=f.stat.mtime;
@@ -54,7 +58,7 @@ async function scan(p,stale){
       if(f.stat.mtime!==start||f.path!==path||v.getAbstractFileByPath(path)!==f){incomplete=true;hashes.delete(path);}
     }catch{incomplete=true;}
   }
-  if(v.getFiles().length!==snapshot.length)incomplete=true;
+  if(lib.files().length!==snapshot.length)incomplete=true;
   return Scan.inspect({files,notes,links,registered,protectedNames,protectedNotes,hashes,incomplete});
 }
 module.exports=class Housekeeping extends Modal{
