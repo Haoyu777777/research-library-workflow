@@ -18,6 +18,8 @@ The importer suggests a title from the PDF and its filename and tidies all-caps 
 
 On **Home**, choose a **Project**, then select **New folder**. The folder opens in the **Folder** filter. **Add paper** uses that destination for a new import. For a saved paper, open **More → Organize → Move to folder**, choose the destination, and confirm. This moves the PDF and paper note together and updates links from annotations and saved results. Choose **All folders** to see the full project.
 
+In a shared vault, keep reading papers and drafts in their own areas. A move pauses if another note outside the managed library links to a moving file. Review that link before retrying. To update filenames after a metadata edit, enable local backups and choose **Home → More → Preview naming changes**.
+
 Setup creates the core research folders. **Drafts**, **Citation lists** and **Exports** folders appear when you first use those workflows. You can create **Notes** or **Proofs** folders for your own organization. Existing folders and notes are left in place.
 
 Import/download metadata may contact arXiv, Crossref and other source services when requested. Private drafts stay local. Cloud AI is disabled in this alpha.

@@ -118,6 +118,20 @@ function writes(plugin){
    return result;
   });
  }
+ // A registered paper can move only within its privacy class. Keep an
+ // object-bound receipt so rollback works while its reference is in transit.
+ async function movePaper(file,to,restore=false){
+  const name=file.path;
+  live(file,name);check(to,true);
+  if(!scope.root||!scope.paperPDF(name)||!scope.paperPDF(to)||scope.isPrivatePath(name)!==scope.isPrivatePath(to))
+   stop('Choose a folder in the same paper or draft area.');
+  if(restore){
+   const receipt=moves.get(file);
+   if(!receipt?.registered||receipt.vault!==vault||receipt.from!==to||receipt.to!==name)stop('Cannot verify this paper move.');
+  }else lib.requirePDF(file,name);
+  await vault.rename(file,to);
+  if(restore)moves.delete(file);else moves.set(file,{vault,from:name,to,registered:true});
+ }
  async function renameFile(file,to){
   const name=file.path;live(file,name);
   if(scope.root){
@@ -189,7 +203,7 @@ function writes(plugin){
    return text;
   });
  }
- return {setupRoot,seed:(name,text)=>create('create',name,text,'setup'),checkFile:live,editorTarget,ensureFolder,moveIncoming,createPaper:(n,data)=>create('createBinary',n,data,'paper'),create:(n,data)=>create('create',n,data),createBinary:(n,data)=>create('createBinary',n,data),
+ return {movePaper,setupRoot,seed:(name,text)=>create('create',name,text,'setup'),checkFile:live,editorTarget,ensureFolder,moveIncoming,createPaper:(n,data)=>create('createBinary',n,data,'paper'),create:(n,data)=>create('create',n,data),createBinary:(n,data)=>create('createBinary',n,data),
   createFolder:n=>create('createFolder',n),process,processFrontMatter,modifyBinary,replace,renameFile,trash,rollback,removeStaging};
 }
 module.exports=writes;

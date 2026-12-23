@@ -10,7 +10,7 @@ Use a test copy on macOS or Windows. This feature is in the development build on
 2. Enter a new folder name or a path such as `Work/Research Library` under an existing parent. Choose **Check folder** and review the proposed files. **Back** leaves everything unchanged.
 3. Choose **Create library**. Start at the new folder’s **Home → Add paper**. Your other notes stay in place. First launch adds the Research project and a paper template.
 
-Use one library per vault. Keep its path, Home properties and plugin settings together. If setup stops, check for leftover folders and edits before retrying with a fresh name. If reopening fails, check sync and restore the original folder and Home. A replacement folder at the same path needs the matching Home ID. Keep the same plugin version on both computers. For updates, follow [the upgrade steps](#upgrading-a-public-installation). Bulk renaming, paper moves and housekeeping are unavailable. Editing paper details keeps filenames unchanged.
+Use one library per vault. Keep its path, Home properties and plugin settings together. If setup stops, check for leftover folders and edits before retrying with a fresh name. If reopening fails, check sync and restore the original folder and Home. A replacement folder at the same path needs the matching Home ID. Keep the same plugin version on both computers. For updates, follow [the upgrade steps](#upgrading-a-public-installation). Use **Home → New folder** to group papers. **Move to folder** moves a paper and its PDF together. Editing details keeps filenames unchanged until you choose **Home → More → Preview naming changes**. Enable local backups before applying the preview. **Library Health → Housekeeping** reviews only the library folder.
 
 ## Troubleshooting
 

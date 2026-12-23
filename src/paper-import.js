@@ -479,7 +479,7 @@ module.exports=class PaperImport {
   const raw=await this.app.vault.read(reference),m=parseYaml(raw.match(/^---\r?\n([\s\S]*?)\r?\n---/)?.[1]||'')||{},pdf=this.app.vault.getAbstractFileByPath(m.source_pdf);if(!pdf)throw Error('Saved PDF is missing.');
   if(discover(this.plugin).scope.root){
    discover(this.plugin).requirePDF(pdf);
-   return {pdf:pdf.path,reference:reference.path,update:true,message:'Folder libraries keep the current filenames.'};
+   return {pdf:pdf.path,reference:reference.path,update:true,message:'Use Preview naming changes on Home to update filenames.'};
   }
   const pdfFolder=pdf.path.slice(0,pdf.path.lastIndexOf('/')),refFolder=reference.path.slice(0,reference.path.lastIndexOf('/')),base=storageName(meta);let n=1,pdfPath,refPath;
   do{const stem=NamingRules.paperStem(this.app.vault,pdfFolder,refFolder,base,n++);pdfPath=pdfFolder+'/'+stem+'.pdf';refPath=refFolder+'/'+stem+'.md';}while((Desktop.lookup(this.app.vault,pdfPath)&&pdfPath!==pdf.path)||(Desktop.lookup(this.app.vault,refPath)&&refPath!==reference.path));

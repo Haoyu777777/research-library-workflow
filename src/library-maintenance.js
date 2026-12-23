@@ -205,9 +205,9 @@ module.exports=class LibraryMaintenance {
    const pdf=typeof m.source_pdf==='string'&&m.source_pdf?m.source_pdf:kind==='paper'?p.paperInfo(f).path:null;
    records.push({kind,m,path:f.path,pdf});
   }
-  const dir=p.manifest.dir||v.configDir+'/plugins/'+p.manifest.id,log=dir+'/naming-journal.json';
+  const dir=p.manifest.dir||v.configDir+'/plugins/'+p.manifest.id,log=lib.scope.root?p.naming?.journalPath?.():dir+'/naming-journal.json';
   let journal=null,backupFailed=this.lastBackupFailed;
-  try{if(!lib.scope.root&&await v.adapter.exists(log))journal=JSON.parse(await v.adapter.read(log))||{};}catch{journal={};}
+  try{if(log&&await v.adapter.exists(log))journal=JSON.parse(await v.adapter.read(log))||{};}catch{journal={};}
   try{backupFailed??=!!localStorage.getItem(this.backupKey());}catch{}
   const states=Object.fromEntries(Object.entries(ds.states||{}).filter(([path])=>!lib.scope.root||lib.scope.paperPDF(path))),unavailable=[];
   const input={files,records,states,data:lib.healthData(pa.data),blocked:[...(pa.syncProblems?.keys()||[])].filter(path=>!lib.scope.root||lib.annotationPath(path)),journal,backupFailed,unavailable};
@@ -288,7 +288,7 @@ module.exports=class LibraryMaintenance {
     }
    };
    const quick=button(controls,'Refresh',()=>refresh(false)),full=button(controls,'Check PDFs',()=>refresh(true));
-   if(!discover(p).scope.root)button(controls,'Housekeeping',()=>{modal.close();p.openHousekeeping();});
+   button(controls,'Housekeeping',()=>{modal.close();p.openHousekeeping();});
    const recovery=button(footer,'Review recovery',()=>{modal.close();p.pdfAnnotations.deletions.showRecovery();});
    recovery.hidden=true;
    const backup=button(footer,'Create local backup',async()=>{

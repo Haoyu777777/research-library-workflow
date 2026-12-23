@@ -1,5 +1,5 @@
 const discover=require('./library-discovery');
-const {dedicated:Scope}=require('./library-scope');
+const writes=require('./library-writes');
 const {Modal,Notice}=require('obsidian');
 const Scan=require('./housekeeping-scan');
 const labels={duplicates:'Identical copies',empty:'Empty notes',pdf:'Unregistered PDFs',excerpt:'Unlinked excerpts'};
@@ -8,11 +8,11 @@ async function scan(p,stale){
   const v=p.app.vault,a=v.adapter,d=p.pdfAnnotations.data;
   await p.pdfAnnotations.deletions.ready;
   const lib=discover(p);
-  if(lib.scope.root)throw Error('Housekeeping requires a dedicated library vault.');
+  const {scope}=lib,guard=writes(p);
   const snapshot=lib.files(),files=snapshot.map(f=>f.path),notes=new Map(),links=new Set(),hashes=new Map(),registered=new Set();
   const protectedNames=new Set(),protectedNotes=new Set(Object.keys(d.annotationLinks||{}));
   const source=p.app.metadataCache.resolvedLinks||{};
-  for(const targets of Object.values(source))for(const path of Object.keys(targets))links.add(path);
+  for(const targets of Object.values(source))for(const path of Object.keys(targets))if(scope.contains(path))links.add(path);
   let incomplete=false;
   const protect=raw=>{
     Scan.references(raw,protectedNames);
@@ -29,8 +29,8 @@ async function scan(p,stale){
     for(const folder of list.folders)if(!stale())await visit(folder,journal);
   };
   try{
-    await visit('.trash',false);
-    await visit(p.manifest.dir+'/recovery-v1',true);
+    if(!scope.root)await visit('.trash',false);
+    await visit(p.manifest.dir+'/'+require('./recovery-journal').namespace(scope),true);
   }catch{incomplete=true;}
   const opened=new Map();
   for(const leaf of p.app.workspace.getLeavesOfType('markdown')){
@@ -38,33 +38,35 @@ async function scan(p,stale){
   }
   for(const f of snapshot){
     if(stale())return;
-    if(!lib.scope.contains(f.path)){incomplete=true;continue;}
-    const path=f.path,ext=f.extension.toLowerCase();
-    if(ext!=='md'&&(Scan.ignored(path)||ext!=='pdf'&&!Scan.excerpt(path)))continue;
+    if(!scope.contains(f.path)){incomplete=true;continue;}
+    const path=f.path,relative=scope.relative(path),ext=f.extension.toLowerCase();
+    if(ext!=='md'&&(Scan.ignored(relative)||ext!=='pdf'&&!Scan.excerpt(relative)))continue;
     const start=f.stat.mtime;
     try{
+      if(scope.root)guard.checkFile(f,path);
       if(ext==='md'){
         const raw=opened.get(path)??await v.read(f);
         notes.set(path,raw);hashes.set(path,Scan.digest(raw));
-        if(Scope.isReference(path)){
+        if(scope.isReference(path)){
           const paper=p.paperInfo(f);if(paper.file)registered.add(paper.file.path);
         }
         for(const m of raw.matchAll(/\[\[([^|\]#]+)|\]\(([^)#]+)/g)){
           let ref=(m[1]||m[2]).trim();
           try{ref=decodeURIComponent(ref);}catch{}
-          const dest=p.app.metadataCache.getFirstLinkpathDest(ref,path);if(dest)links.add(dest.path);
+          const dest=p.app.metadataCache.getFirstLinkpathDest(ref,path);if(scope.contains(dest?.path))links.add(dest.path);
         }
       }else hashes.set(path,binary(await v.readBinary(f)));
       if(f.stat.mtime!==start||f.path!==path||v.getAbstractFileByPath(path)!==f){incomplete=true;hashes.delete(path);}
     }catch{incomplete=true;}
   }
   if(lib.files().length!==snapshot.length)incomplete=true;
-  return Scan.inspect({files,notes,links,registered,protectedNames,protectedNotes,hashes,incomplete});
+  return Scan.inspect({scope,files,notes,links,registered,protectedNames,protectedNotes,hashes,incomplete});
 }
 module.exports=class Housekeeping extends Modal{
   constructor(plugin){
     super(plugin.app);this.p=plugin;this.generation=0;
     this.pref='research-library-housekeeping:'+Scan.digest(this.app.vault.adapter.getBasePath?.()||this.app.vault.getName());
+    if(plugin.libraryScope?.root)this.pref+=':'+Scan.digest(plugin.libraryScope.root);
     this.kept=new Set();
     try{this.kept=new Set(JSON.parse(localStorage.getItem(this.pref)||'[]'));}catch{}
   }
@@ -122,16 +124,17 @@ module.exports=class Housekeeping extends Modal{
         if(!f){card.createSpan({text:'File moved. Scan again.'});continue;}
         if(r.kind==='excerpt')card.createEl('img',{attr:{src:this.app.vault.getResourcePath(f),loading:'lazy',alt:'Saved excerpt'}});
         if(r.used){
-          const known=Object.entries(this.app.metadataCache.resolvedLinks).find(([,targets])=>r.used.some(key=>targets[key]));
+          const known=Object.entries(this.app.metadataCache.resolvedLinks).find(([name,targets])=>discover(this.p).scope.contains(name)&&r.used.some(key=>targets[key]));
           const origin=known?.[0]||r.used[0];
           const linked=this.app.vault.getAbstractFileByPath(origin);
-          if(linked){
+          if(linked&&discover(this.p).scope.contains(origin)){
             const show=card.createEl('button',{cls:'rl-tidy-file',text:'In use · '+linked.basename});
-            show.onclick=()=>this.p.run(async()=>{this.close();await this.app.workspace.getLeaf('tab').openFile(linked);});
+            show.onclick=()=>this.p.run(async()=>{writes(this.p).checkFile(linked,origin);this.close();await this.app.workspace.getLeaf('tab').openFile(linked);});
           }
         }
         const open=card.createEl('button',{cls:'rl-tidy-file',text:path});
         open.onclick=()=>this.p.run(async()=>{
+          writes(this.p).checkFile(f,path);
           if(this.app.vault.getAbstractFileByPath(path)!==f)throw Error('File changed. Scan again.');
           this.close();await this.app.workspace.getLeaf('tab').openFile(f);
         });

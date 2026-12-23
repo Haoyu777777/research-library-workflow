@@ -101,6 +101,6 @@ Exports in a synced vault sync with the vault. To keep a draft on this computer,
 
 ## Library housekeeping
 
-Choose **Home → More → Library Health → Housekeeping** while the vault is available offline. Inspect flagged copies, blank notes, unregistered PDFs or excerpts. **Keep** hides a finding on this computer. **Kept → Return to review** reverses that choice. Scanning never deletes files. Check [[Help/Backups and synchronization|backups]] before removing anything.
+Choose **Home → More → Library Health → Housekeeping** while the vault is available offline. Inspect flagged copies, blank notes, unregistered PDFs or excerpts. **Keep** hides a finding on this computer. **Kept → Return to review** reverses that choice. Scanning never deletes files. In a shared vault, the scan stays inside the library and skips vault trash. Check trash separately before discarding an excerpt. Check [[Help/Backups and synchronization|backups]] before removing anything.
 
 [[Help/Start here|Help]] · [[Home|Home]]

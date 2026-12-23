@@ -11,7 +11,7 @@ function references(text,images){
     if(name.includes(' '))images.add(name.split(' ').pop());
   }
 }
-function inspect({files,notes,links,registered,protectedNames,protectedNotes,hashes,incomplete=false}){
+function inspect({files,notes,links,registered,protectedNames,protectedNotes,hashes,incomplete=false,scope=Scope}){
   const groups=new Map(),items=[],active=new Set(),empty=[],pdfs=[],images=[];
   let protectedCount=0;
   function add(kind,paths,detail){
@@ -21,14 +21,15 @@ function inspect({files,notes,links,registered,protectedNames,protectedNotes,has
   }
   for(const raw of notes.values())references(raw,active);
   for(const path of files){
-    if(ignored(path))continue;
+    const relative=scope.relative(path);
+    if(!relative||ignored(relative))continue;
     const hash=hashes.get(path);
-    if(excerpt(path)){images.push(path);continue;}
+    if(excerpt(relative)){images.push(path);continue;}
     const pdf=/\.pdf$/i.test(path);
     if(pdf)pdfs.push(path);
     if(notes.has(path)&&!notes.get(path).trim()){
-      if(!/^(?:References|Annotations|Results|Drafts|Projects|Inbox)\//i.test(path)&&
-        ![Scope.paths.home,Scope.paths.review].includes(path)&&!links.has(path)&&!protectedNotes.has(path))empty.push(path);
+      if(!/^(?:References|Annotations|Results|Drafts|Projects|Inbox)\//i.test(relative)&&
+        ![scope.paths.home,scope.paths.review].includes(path)&&!links.has(path)&&!protectedNotes.has(path))empty.push(path);
       continue;
     }
     if(!hash||(!pdf&&!notes.has(path)))continue;
@@ -39,7 +40,7 @@ function inspect({files,notes,links,registered,protectedNames,protectedNotes,has
   for(const group of groups.values())if(group.length>1)add('duplicates',group,'Identical file contents. Compare the locations and links before deciding which to keep.');
   if(!incomplete){
     for(const path of empty)add('empty',[path],'Blank note with no detected incoming links.');
-    for(const path of pdfs)if(!registered.has(path)&&!/^Drafts\//i.test(path))
+    for(const path of pdfs)if(!registered.has(path)&&!scope.under(path,'drafts')&&!/^Drafts\//i.test(scope.relative(path)))
       add('pdf',[path],links.has(path)?'Linked from a note, but has no paper record.':'No paper record found. Check the import inbox.');
     const copies=new Map();
     const live=path=>links.has(path)||active.has(basename(path).toLowerCase());
@@ -57,7 +58,7 @@ function inspect({files,notes,links,registered,protectedNames,protectedNotes,has
       const used=others.filter(live);
       const detail=used.length?'Identical to an image used in an active note.':
         others.some(p=>protectedNames.has(basename(p).toLowerCase()))?'Identical to an image in recovery.':
-        others.length?'One of '+(others.length+1)+' identical unlinked images.':'No reference found in notes, recovery or vault trash.';
+        others.length?'One of '+(others.length+1)+' identical unlinked images.':scope.root?'No reference found in library notes or recovery. Check trash separately.':'No reference found in notes, recovery or vault trash.';
       add('excerpt',[path],detail);
       if(used.length)items.at(-1).used=used;
     }

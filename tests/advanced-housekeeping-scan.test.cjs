@@ -20,3 +20,13 @@ test('An unlinked copy names the active file without flagging the active file it
  const t=sample(),p='Assets/Excerpts/';t.hashes.set(p+'three.png',t.hashes.get(p+'one.png'));
  const entries=S.inspect(t).items.filter(r=>r.kind==='excerpt');assert.equal(entries.length,1);assert.deepEqual(entries[0].used,[p+'one.png']);
 });
+test('nested housekeeping uses library-relative rules and full paths for findings',()=>{
+ const scope=require('../src/library-scope').inFolder('Work/Study');
+ const t=sample(),prefix=p=>scope.path(p);
+ const files=t.files.map(prefix).concat('Papers/Outside.pdf','Work/Study Two/blank.md');
+ const scoped=m=>new Map([...m].map(([p,x])=>[prefix(p),x]));
+ const out=S.inspect({...t,scope,files,notes:scoped(t.notes),hashes:scoped(t.hashes),
+  links:new Set([...t.links].map(prefix)),registered:new Set([...t.registered].map(prefix))});
+ assert.deepEqual(out.items.map(r=>r.paths),S.inspect(t).items.map(r=>r.paths.map(prefix)));
+ assert.equal(out.protectedCount,1);
+});

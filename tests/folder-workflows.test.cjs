@@ -157,3 +157,58 @@ test('paper comment index and saved results share one group below the nested roo
  assert(saved.path.startsWith(nested.paths.results+'/'+pdf.basename+'/'));
  await assert.rejects(flow.paperFolder(files.get('Papers/Tree.pdf'),version),/outside/);
 });
+
+function movingFixture(){
+ const {plugin,vault,service,files,add}=fixture();
+ const Naming=require('../src/naming'),naming=plugin.naming=new Naming(plugin);
+ const noop=()=>{},source=root+'/Papers/Tree.pdf',dest=root+'/Papers/Research/Trees';
+ const note=root+'/References/Tree.md',pdf=add(source,bytes);
+ const ref=add(note,'---\nrecord_kind: reading\ntitle: Coloring a Tree\nsource_pdf: '+source+'\n---\nPersonal writing');
+ const book=add(root+'/Notes/Idea.md','---\ntype: research-note\n---\n[['+note+'|source]] [paper](../Papers/Tree.pdf#page=1)');
+ add(dest);
+ const log=new Map();
+ Object.assign(vault.adapter,{exists:n=>files.has(n)||log.has(n),write:(n,t)=>log.set(n,t),read:n=>log.get(n)});
+ vault.getFiles=()=>[...files.values()].filter(f=>!f.children);
+ plugin.manifest={dir:'.obsidian/plugins/test'};
+ plugin.app.metadataCache={resolvedLinks:{},getFirstLinkpathDest:(name,path)=>files.get(name)||files.get(require('path').posix.join(require('path').posix.dirname(path),name))};
+ plugin.searchReview={indexFile:noop,emit:noop};
+ plugin.paperImport=service;
+ plugin.pdfAnnotations.deletions={idle:noop,save:noop};
+ return {plugin,naming,ref,pdf,book,dest,source,note,files,vault,log};
+}
+test('folder moves preserve unrelated files, aliases, page fragments and personal writing',async()=>{
+ const {plugin,ref,pdf,book,dest,files}=movingFixture();
+ await plugin.paperImport.moveToFolder(ref,dest);
+ assert.equal(pdf.path,dest+'/Tree.pdf');
+ assert.equal(ref.path,root+'/References/Research/Trees/Tree.md');
+ assert.equal(plugin.fields(ref).source_pdf,pdf.path);
+ assert(ref.data.endsWith('Personal writing'));
+ assert(book.data.includes('[['+ref.path+'|source]]'));
+ assert(book.data.includes('../Papers/Research/Trees/Tree.pdf#page=1'));
+ assert.equal(files.get('Papers/Tree.pdf').data,'untouched');
+ const plan=await plugin.naming.plan();
+ assert(plan.moves.length>=2&&plan.moves.every(m=>nested.contains(m.from)&&nested.contains(m.to)));
+ await plugin.naming.apply(plan);
+ assert.equal(plugin.fields(ref).source_pdf,pdf.path);
+ assert(book.data.includes('[['+ref.path+'|source]]'));
+ assert.deepEqual((await plugin.naming.plan()).moves,[]);
+});
+test('external references, stale edits and privacy changes stop shared moves',async()=>{
+ const {plugin,naming,ref,pdf,book,dest,source}=movingFixture();
+ const plan=await naming.planPaperMove(ref,dest);
+ plugin.app.metadataCache.resolvedLinks={'Other.md':{[source]:1}};
+ await assert.rejects(naming.apply(plan),/outside note/);
+ plugin.app.metadataCache.resolvedLinks={};
+ book.data+='Later edit';
+ await assert.rejects(naming.apply(plan),/changed/);
+ await assert.rejects(writes(plugin).movePaper(pdf,root+'/Drafts/PDFs/Tree.pdf'),/same paper/);
+ assert.equal(pdf.path,source);
+});
+test('interrupted shared move rolls back both files and reference before retry',async()=>{
+ const {naming,ref,pdf,book,dest,source,note,vault,log}=movingFixture();
+ const original=ref.data,process=vault.process;
+ vault.process=(file,fn)=>{if(file===book)throw Error('disk full');return process(file,fn);};
+ await assert.rejects(naming.apply(await naming.planPaperMove(ref,dest)),/Original paths restored/);
+ assert.equal(ref.path,note);assert.equal(pdf.path,source);assert.equal(ref.data,original);
+ assert.equal(JSON.parse(log.get(naming.journalPath())).phase,'rolled back');
+});
