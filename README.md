@@ -2,7 +2,7 @@
 
 Read a PDF in Obsidian, write mathematics beside a highlight, and trace a proof back to the exact passage you used.
 
-**[Download 0.4.0 for Windows and macOS](https://github.com/Haoyu777777/research-library-workflow/releases/download/0.4.0/research-library-workflow-0.4.0-desktop-alpha.zip)** · [Install](#install) · [15-second demo](https://raw.githubusercontent.com/Haoyu777777/research-library-workflow/main/media/walkthrough.gif) · [Troubleshooting](GUIDE.md#troubleshooting) · [Roadmap](#roadmap)
+**[Download 0.5.0 for Windows and macOS](https://github.com/Haoyu777777/research-library-workflow/releases/download/0.5.0/research-library-workflow-0.5.0-desktop-alpha.zip)** · [Install](#install) · [15-second demo](https://raw.githubusercontent.com/Haoyu777777/research-library-workflow/main/media/walkthrough.gif) · [Troubleshooting](GUIDE.md#troubleshooting) · [Roadmap](#roadmap)
 
 ![A highlighted lemma about tree distances beside its linked Markdown note, a rendered parity formula and an open question](https://raw.githubusercontent.com/Haoyu777777/research-library-workflow/main/media/reading.png)
 
@@ -10,14 +10,15 @@ Read a PDF in Obsidian, write mathematics beside a highlight, and trace a proof 
 
 ## Install
 
-**Published 0.4.0** requires **Obsidian Desktop 1.12.7 or later** and a **new, empty vault**. Work with copies while testing. Highlights and comments can modify the PDF. Already using a public version? Follow the [upgrade guide](GUIDE.md#upgrading-a-public-installation) instead.
+Use **Obsidian Desktop 1.12.7 or later** on macOS or Windows. Choose a new vault or a test copy of an existing vault. Work with copies while testing. Highlights and comments can modify the PDF. Already using a public version? Follow the [upgrade guide](GUIDE.md#upgrading-a-public-installation) instead.
 
-1. Create a dedicated vault. Move any default `Welcome.md` outside it. In **Settings → Community plugins**, install and enable [PDF++](https://github.com/RyotaUshio/obsidian-pdf-plus). We tested version 0.40.31. For highlights and comments, enable native PDF editing in PDF++ and open an editable local copy.
-2. Extract the [desktop alpha ZIP](https://github.com/Haoyu777777/research-library-workflow/releases/download/0.4.0/research-library-workflow-0.4.0-desktop-alpha.zip). Copy the included `research-library-workflow` folder into `.obsidian/plugins/` inside the vault. In Finder, press **⌘⇧.** to see hidden folders. In File Explorer, enter the vault path followed by `\.obsidian\plugins`.
+1. Open your test vault. In **Settings → Community plugins**, install and enable [PDF++](https://github.com/RyotaUshio/obsidian-pdf-plus). We tested version 0.40.31. For highlights and comments, enable native PDF editing in PDF++ and open an editable local copy.
+2. Extract the [desktop alpha ZIP](https://github.com/Haoyu777777/research-library-workflow/releases/download/0.5.0/research-library-workflow-0.5.0-desktop-alpha.zip). Copy the included `research-library-workflow` folder into `.obsidian/plugins/` inside the vault. In Finder, press **⌘⇧.** to see hidden folders. In File Explorer, enter the vault path followed by `\.obsidian\plugins`.
 3. Restart Obsidian. Enable **Research Library Workflow** under Community plugins. To reopen setup, press **Ctrl+P** or **⌘P** and run **Set up research library**.
-4. Check **Set up this empty vault**, then choose **Create my research library**. Open **Home → Papers → Add paper**.
-
-**Testing 0.5.0 from source?** Follow the [build instructions](CONTRIBUTING.md#build-from-source) and use the resulting desktop ZIP. To keep an existing vault layout, open a test copy, install PDF++ and the plugin there, then choose [Preview folder](GUIDE.md#create-a-folder-in-an-existing-vault). You can keep the default Welcome note. Shared-vault setup is unavailable in the 0.4.0 download.
+4. Choose how to organize your library.
+   - **Existing vault** — Choose [Preview folder](GUIDE.md#create-a-folder-in-an-existing-vault), check a new folder path and select **Create library**. Keep your existing notes, including `Welcome.md`.
+   - **Dedicated vault** — Move any default `Welcome.md` outside the empty vault, select **Set up this empty vault**, then **Create my research library**.
+5. Open the library’s **Home → Papers → Add paper**.
 
 **Windows preview.** Automated Windows tests passed. Hands-on Obsidian testing is pending. Use **Save export → Edit LaTeX → Show in File Explorer** to compile externally. Integrated PDF compilation requires macOS. See the [Windows checklist](CONTRIBUTING.md#windows-smoke-test).
 
@@ -82,8 +83,7 @@ Reading, writing, search and review work offline. No account or AI service is re
 
 | Stage | Focus |
 | --- | --- |
-| [0.4.0 desktop alpha](https://github.com/Haoyu777777/research-library-workflow/releases/tag/0.4.0) | Guided setup, a fictional example and clearer search and review controls |
-| [0.5.0 candidate](CHANGELOG.md) | [Create a library folder in a test copy of an existing vault](GUIDE.md#create-a-folder-in-an-existing-vault) · development only |
+| [0.5.0 desktop alpha](https://github.com/Haoyu777777/research-library-workflow/releases/tag/0.5.0) | Shared vaults, folder organization, verified upgrades and isolated recovery. [See changes](CHANGELOG.md) |
 | Next validation | Hands-on testing in Windows Obsidian and on a second Mac, upgrade and rollback checks, local model testing |
 | Planned | Preparation for Obsidian Community Plugins review |
 

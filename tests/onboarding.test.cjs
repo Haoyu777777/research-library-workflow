@@ -108,7 +108,7 @@ test('Current public download is consistent across the README and troubleshootin
   const body=fs.readFileSync(require('node:path').join(__dirname,'..',file),'utf8');
   const downloads=body.match(/releases\/download\/[^)]+/g);
   assert(downloads?.length);
-  for(const name of downloads)assert.equal(name,'releases/download/0.4.0/research-library-workflow-0.4.0-desktop-alpha.zip');
+  for(const name of downloads)assert.equal(name,'releases/download/0.5.0/research-library-workflow-0.5.0-desktop-alpha.zip');
  }
 });
 test('Setup allows the demo but keeps the default welcome file and waits for explicit consent',async()=>{

@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased — 0.5.0 desktop alpha
+## 0.5.0 — Shared vaults · desktop alpha
 
 ### Shared vaults
 
