@@ -3,17 +3,17 @@ const {dedicated:Scope}=require('./library-scope');
 // Prepare asynchronous note controls offscreen. Ordinary autosave/index events
 // must not remove focused buttons, reopen menus or resize the editor widget.
 module.exports=class StableNoteView {
-  static managedPage(file,cache){
+  static managedPage(file,cache,scope=Scope){
     if(!file)return false;
     const m=cache?.frontmatter;
-    return file.path===Scope.paths.home||file.path===Scope.paths.review||Scope.under(file.path,'help')||
-      Scope.ownsNote(file.path,m);
+    return file.path===scope.paths.home||file.path===scope.paths.review||scope.under(file.path,'help')||
+      scope.ownsNote(file.path,m);
   }
-  static hasPageTitle(file,cache){
-    if(!file||!cache)return false;
+  static hasPageTitle(file,cache,scope=Scope){
+    if(!file||!cache||!scope.contains(file.path))return false;
     const heading=cache.headings?.[0],first=cache.sections?.find(s=>s.type!=='yaml'&&s.type!=='frontmatter');
     if(heading?.level!==1||!first||first.type!=='heading'||heading.position.start.line!==first.position.start.line)return false;
-    return /^(?:Home\.md$|(?:References|Annotations|Results|Projects|Notes|Proofs|Citation lists|Inbox|Help|Templates|Drafts)\/)/.test(file.path)||
+    return /^(?:Home\.md$|(?:References|Annotations|Results|Projects|Notes|Proofs|Citation lists|Inbox|Help|Templates|Drafts)\/)/.test(scope.relative(file.path))||
       heading.heading.trim()===file.basename;
   }
   static trackTitles(plugin){
@@ -23,10 +23,10 @@ module.exports=class StableNoteView {
         if(!view?.containerEl||changed&&changed!==view.file)continue;
         const scope=discover(plugin).scope;
         const file=scope.contains(view.file?.path)?view.file:null,cache=file&&metadataCache.getFileCache(file);
-        view.containerEl.classList.toggle('rl-library-page',this.managedPage(file,cache));
-        view.containerEl.classList.toggle('rl-help',!!file?.path?.startsWith('Help/'));
-        view.containerEl.classList.toggle('rl-help-index',file?.path==='Help/Start here.md');
-        view.containerEl.classList.toggle('rl-page-title',!!file&&this.hasPageTitle(file,cache));
+        view.containerEl.classList.toggle('rl-library-page',this.managedPage(file,cache,scope));
+        view.containerEl.classList.toggle('rl-help',scope.under(file?.path,'help'));
+        view.containerEl.classList.toggle('rl-help-index',file?.path===scope.paths.help+'/Start here.md');
+        view.containerEl.classList.toggle('rl-page-title',!!file&&this.hasPageTitle(file,cache,scope));
       }
     };
     const refresh=()=>update();

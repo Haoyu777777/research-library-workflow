@@ -58,7 +58,9 @@ function installFilter(p){
  const views=new Map();
  function refresh(){
   if(disposed)return;
-  const {folders,indexes}=supportPaths(discover(p).loaded(),f=>p.fields(f).type);
+  const lib=discover(p),rows=lib.loaded().map(file=>({file,path:lib.scope.relative(file.path),children:file.children}));
+  const relative=supportPaths(rows,row=>p.fields(row.file).type);
+  const folders=relative.folders.map(lib.scope.path),indexes=relative.indexes.map(lib.scope.path);
   const paths=[...folders.flatMap(f=>['[data-path="'+CSS.escape(f)+'"]','[data-path^="'+CSS.escape(f+'/')+'"]']),
     ...indexes.map(f=>'[data-path="'+CSS.escape(f)+'"]')];
   const css=show||!paths.length?'':'.workspace-leaf-content[data-type="file-explorer"] .tree-item:has(> .tree-item-self:is('+paths.join(',')+')){display:none!important}';
@@ -109,7 +111,7 @@ function install(p,Search){
    const host=this.contentEl;host.empty();host.addClass('rl-folders');
    const top=host.createDiv({cls:'rl-folder-links'});
    const button=(el,title,action)=>p.button(el,title,action);
-   button(top,'Home',()=>p.open(Scope.paths.home));
+   button(top,'Home',()=>p.open(discover(p).scope.paths.home));
    for(const tab of ['Notebook','Review'])button(top,tab,()=>p.openSection(tab,p.projects.active()));
    button(top,'Help',()=>p.openHelp());
    const scope=host.createDiv({cls:'rl-folder-scope'});

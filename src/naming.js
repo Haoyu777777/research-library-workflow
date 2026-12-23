@@ -42,7 +42,7 @@ module.exports=class Naming {
   }
   return {removed,retained};
  }
- async ensure(folder){if(!folder)return;let path='';for(const bit of folder.split('/')){path=path?path+'/'+bit:bit;if(!this.app.vault.getAbstractFileByPath(path))await libraryWrites(this.plugin).createFolder(path);}}
+ async ensure(folder){if(folder)await libraryWrites(this.plugin).ensureFolder(folder);}
  async records(){return Promise.all(discover(this.plugin).markdown().map(async file=>{const raw=await this.app.vault.read(file);return {file,path:file.path,m:metadata(raw),raw};}));}
  async repairHistory(moves){
   const map=new Map(moves.map(move=>[move.from,move.to])),folders=new Map(moves.filter(move=>move.from.startsWith('Annotations/')).map(move=>[parent(move.from),parent(move.to)]));
@@ -68,7 +68,7 @@ module.exports=class Naming {
   }
   return {updated};
  }
- async group(m){const pdf=this.app.vault.getAbstractFileByPath(m.source_pdf);if(!pdf)return 'Unlinked notes';if(m.source_sha256){const folder=await this.plugin.annotationWorkflow.paperFolder(pdf,m.source_sha256);return folder.split('/').at(-1);}return pdf.basename;}
+ async group(m){const lib=discover(this.plugin);if(lib.scope.root&&!lib.validSources(m))throw Error('Choose a source inside the library.');const pdf=this.app.vault.getAbstractFileByPath(m.source_pdf);if(!pdf)return 'Unlinked notes';if(m.source_sha256){const folder=await this.plugin.annotationWorkflow.paperFolder(pdf,m.source_sha256);return folder.split('/').at(-1);}return pdf.basename;}
  async createResult(m,body,{signal}={}){const cancelled=()=>{if(signal?.aborted)throw Error('Result save cancelled.');};const task=async()=>{cancelled();const records=await this.records(),identity=m.transcription_id || m.id;if(identity){const prior=records.find(r=>r.m.type==='research-result'&&(r.m.transcription_id || r.m.id)===identity);if(prior){if(prior.m.source_pdf!==m.source_pdf||prior.m.source_sha256!==m.source_sha256)throw Error('This result identity belongs to another source.');return prior.file;}}const folder=discover(this.plugin).scope.paths.results+'/'+await this.group(m);await this.ensure(folder);const base=Rules.result(m);let n=1,path;do{path=folder+'/'+Rules.withNumber(base,n++,Desktop.room(this.app.vault,folder,'.md'))+'.md';}while(Desktop.lookup(this.app.vault,path));cancelled();return libraryWrites(this.plugin).create(path,fm(m)+body);};const job=this.resultQueue.catch(()=>{}).then(task);this.resultQueue=job;return job;}
  async planPaperMove(reference,folder){
   const vault=this.app.vault;
@@ -105,7 +105,7 @@ module.exports=class Naming {
   }
   return {id:randomUUID(),moves,titles:[],groups:[],records:affected,links,paperMove:{source,pdf,folder,kind,collection}};
  }
- async plan(){await this.plugin.pdfAnnotations.deletions.idle();const records=await this.records(),refs=records.filter(r=>discover(this.plugin).scope.isReference(r.path)&&r.m.source_pdf&&this.app.vault.getAbstractFileByPath(r.m.source_pdf)),moving=new Set([...refs.map(r=>r.path),...refs.map(r=>r.m.source_pdf)]),occupied=new Set(discover(this.plugin).files().map(f=>f.path).filter(p=>!moving.has(p))),moves=[],paperNames=new Map(),referenceNames=new Map();
+ async plan(){if(discover(this.plugin).scope.root)throw Error('Bulk renaming requires a dedicated library vault.');await this.plugin.pdfAnnotations.deletions.idle();const records=await this.records(),refs=records.filter(r=>discover(this.plugin).scope.isReference(r.path)&&r.m.source_pdf&&this.app.vault.getAbstractFileByPath(r.m.source_pdf)),moving=new Set([...refs.map(r=>r.path),...refs.map(r=>r.m.source_pdf)]),occupied=new Set(discover(this.plugin).files().map(f=>f.path).filter(p=>!moving.has(p))),moves=[],paperNames=new Map(),referenceNames=new Map();
   const allocate=(folder,base,ext)=>{let n=1,next;do{next=folder+'/'+(base==='_Comments'?(n++===1?'_Comments':'_Comments ('+(n-1)+')'):Rules.withNumber(base,n++,Desktop.room(this.app.vault,folder,'.md')))+ext;}while(occupied.has(next));occupied.add(next);return next;};
   for(const r of refs.sort((a,b)=>String(a.m.id || a.m.citekey || a.m.source_sha256 || a.path).localeCompare(String(b.m.id || b.m.citekey || b.m.source_sha256 || b.path)))){const pdf=this.app.vault.getAbstractFileByPath(r.m.source_pdf);if(!pdf)continue;if(paperNames.has(pdf.path))throw Error('Two paper records point to the same PDF. Resolve that duplicate before renaming.');let stem=Rules.paper(r.m),pdfFolder=parent(pdf.path),refFolder=parent(r.path),n=1;while(occupied.has(pdfFolder+'/'+Rules.paperStem(this.app.vault,pdfFolder,refFolder,stem,n)+'.pdf')||occupied.has(refFolder+'/'+Rules.paperStem(this.app.vault,pdfFolder,refFolder,stem,n)+'.md'))n++;stem=Rules.paperStem(this.app.vault,pdfFolder,refFolder,stem,n);const nextPdf=pdfFolder+'/'+stem+'.pdf',nextRef=refFolder+'/'+stem+'.md';occupied.add(nextPdf);occupied.add(nextRef);paperNames.set(pdf.path,stem);referenceNames.set(r.path,nextRef);if(pdf.path!==nextPdf)moves.push({from:pdf.path,to:nextPdf,kind:'PDF'});if(r.path!==nextRef)moves.push({from:r.path,to:nextRef,kind:'Paper note'});}
   const registry=this.plugin.pdfAnnotations.data.annotationPaperFolders || {},groups=new Map(),groupUsed=new Set(),groupKey=(pdf,version)=>JSON.stringify([pdf,version]);

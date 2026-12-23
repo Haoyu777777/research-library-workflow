@@ -38,9 +38,9 @@ function annotationTitle(m){let title=String(m.annotation_title || '').replace(/
 function annotation(m){return page(m.source_page)+safe(annotationTitle(m),160);}
 function result(m){let title=String(m.title || 'Untitled result').replace(/\s+/g,' ').trim(),kind=({definition:'Definition',lemma:'Lemma',theorem:'Theorem',corollary:'Corollary',proposition:'Proposition',proof:'Proof idea'})[m.kind];if(kind&&!new RegExp('^'+kind+'\\b','i').test(title))title=kind+' - '+title;return page(m.source_page)+safe(title,170);}
 function withNumber(base,n,limit=220){const suffix=n>1?' ('+n+')':'',budget=Math.min(220,limit)-bytes(suffix),split=base.lastIndexOf(' - ');if(bytes(base)>budget&&/ - (?:\d{4}|Undated) - /.test(base)&&split>0){const edition=base.slice(split);if(budget-bytes(edition)>=8)return safe(base.slice(0,split),budget-bytes(edition))+edition+suffix;}return safe(base,budget)+suffix;}
-function paperStem(vault,papers,references,base,n){
+function paperStem(vault,papers,references,base,n,annotations='Annotations'){
  // Leave room for a nested comment, including its disambiguating number.
- const limit=Math.min(Desktop.room(vault,papers,'.pdf'),Desktop.room(vault,references,'.md'),Desktop.room(vault,'Annotations',52));
+ const limit=Math.min(Desktop.room(vault,papers,'.pdf'),Desktop.room(vault,references,'.md'),Desktop.room(vault,annotations,52));
  return withNumber(base,n,limit);
 }
 module.exports={paperStem,normalCase,safe,authors,year,edition,paper,page,annotationTitle,annotation,result,withNumber};

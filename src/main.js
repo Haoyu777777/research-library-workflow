@@ -106,7 +106,7 @@ module.exports=class ResearchLibrary extends Plugin {
     this.resultsLibrary=new ResultsLibrary(this);this.proofs=new ProofTracker(this);this.notebook=new Notebook(this);
     Folders.install(this,SearchReview);
     for(const [id,name,fn] of [
-      ['open-library','Open research library',()=>this.open(Scope.paths.home)],
+      ['open-library','Open research library',()=>this.open(discover(this).scope.paths.home)],
       ['open-project-review-sheet','Open project review sheet',()=>this.projectReview.open()],
       ['save-result','Save a mathematical result',()=>new ResultModal(this,{...this.activeFields(),path:this.app.workspace.getActiveFile()?.path}).open()],
       ['import-annotations','Import PDF annotations',()=>new PdfModal(this).open()],
@@ -121,7 +121,7 @@ module.exports=class ResearchLibrary extends Plugin {
     this.openHousekeeping=()=>{this.tidy?.close();this.tidy=new Housekeeping(this);this.tidy.open();};
     this.register(()=>this.tidy?.close());
     this.addCommand({id:'library-housekeeping',name:'Library housekeeping',callback:()=>this.openHousekeeping()});
-    this.addRibbonIcon('library','Open research library',()=>this.open(Scope.paths.home));
+    this.addRibbonIcon('library','Open research library',()=>this.open(discover(this).scope.paths.home));
     this.referenceFoldState=new Map();this.referenceControls=new WeakSet();
     this.registerMarkdownPostProcessor((el,ctx)=>{
       if(!discover(this).scope.isReference(ctx.sourcePath))return;
@@ -267,19 +267,21 @@ module.exports=class ResearchLibrary extends Plugin {
     });
   }
   async openHelp(){
-    const leaf=await this.open('Help/Start here.md');
-    if(leaf.view.file?.path==='Help/Start here.md'&&leaf.view.getMode?.()!=='preview')
-      await leaf.setViewState({type:'markdown',state:{file:'Help/Start here.md',mode:'preview'}});
+    const start=discover(this).scope.paths.help+'/Start here.md';
+    const leaf=await this.open(start);
+    if(leaf.view.file?.path===start&&leaf.view.getMode?.()!=='preview')
+      await leaf.setViewState({type:'markdown',state:{file:start,mode:'preview'}});
   }
   async open(path){
     await new Promise(resolve=>this.app.workspace.onLayoutReady(resolve));
+    if(!discover(this).scope.contains(path))throw Error('Choose a file in the library.');
     const f=this.app.vault.getAbstractFileByPath(path);if(!f)throw new Error(`File not found: ${path}`);
     return await this.annotationWorkflow.openNote(f);
   }
   async openPdf(link,sourcePath,reading=false){
     const path=String(link).split('#')[0],file=this.app.vault.getAbstractFileByPath(path) || this.app.metadataCache.getFirstLinkpathDest(path,sourcePath || '');
-    if(file?.extension!=='pdf')throw new Error('The linked PDF is not available locally.');
-    const origin=this.app.vault.getAbstractFileByPath(sourcePath||'');
+    if(!discover(this).pdf(file))throw new Error('The linked PDF is not available locally.');
+    const origin=discover(this).scope.contains(sourcePath)&&this.app.vault.getAbstractFileByPath(sourcePath);
     if(origin?.extension==='md'){
       const read=async f=>parseYaml((await this.app.vault.read(f)).match(/^---\r?\n([\s\S]*?)\r?\n---/)?.[1]||'')||{},m=await read(origin);
       const linked=['research-result','research-annotation','imported-annotation'].includes(m.type);
@@ -377,7 +379,7 @@ module.exports=class ResearchLibrary extends Plugin {
     const meta=header.createDiv({cls:'rl-page-meta'});
     if(pinned===true)this.pinIndicator(meta);
     if(context)meta.createSpan({text:context,cls:'research-meta'});
-    this.button(meta,'Home',()=>this.open(Scope.paths.home)).addClass('rl-home-return');
+    this.button(meta,'Home',()=>this.open(discover(this).scope.paths.home)).addClass('rl-home-return');
     const actions=header.createDiv({cls:'research-actions research-page-primary'});
     if(primary)this.button(actions,primary.title,primary.action,true);
     for(const item of secondary)this.button(actions,item.title,item.action);
@@ -392,7 +394,7 @@ module.exports=class ResearchLibrary extends Plugin {
     return this.run(async()=>{
       this.homeState={tab,q:''};this.librarySearch='';this.libraryKind='*';this.libraryFolder='*';
       await this.projects.select(project);
-      const leaf=await this.open(Scope.paths.home);this.app.workspace.trigger('research-home-filter');return leaf;
+      const leaf=await this.open(discover(this).scope.paths.home);this.app.workspace.trigger('research-home-filter');return leaf;
     });
   }
   async decideSuggestion(e,selection){

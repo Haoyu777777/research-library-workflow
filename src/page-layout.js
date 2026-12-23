@@ -1,3 +1,4 @@
+const discover=require('./library-discovery');
 const {dedicated:Scope}=require('./library-scope');
 // Presentation only. Never rewrite existing Markdown to remove empty prompts.
 const proofTitle='Possible changes / proof ideas';
@@ -42,7 +43,7 @@ function install(plugin){
  const hidden=Decoration.line({class:'rl-optional-empty'});
  const documents=new WeakMap();
  plugin.registerEditorExtension(EditorView.decorations.compute(['doc','selection',editorLivePreviewField,editorInfoField],state=>{
-  const path=state.field(editorInfoField,false)?.file?.path;
+  const path=discover(plugin).scope.relative(state.field(editorInfoField,false)?.file?.path);
   if(!path||!state.field(editorLivePreviewField,false)||!(/^(Annotations|References)\//.test(path)))return Decoration.none;
   const doc=state.doc;
   let cached=documents.get(doc);
@@ -59,9 +60,9 @@ function install(plugin){
   return Decoration.set(out);
  }));
  plugin.registerMarkdownPostProcessor((el,ctx)=>{
-  if(!/^(Annotations|References)\//.test(ctx.sourcePath))return;
+  const path=discover(plugin).scope.relative(ctx.sourcePath);if(!path||!/^(Annotations|References)\//.test(path))return;
   const section=ctx.getSectionInfo(el);if(!section)return;
-  const ranges=blankRanges(ctx.sourcePath,section.text.replace(/\r\n/g,'\n'));
+  const ranges=blankRanges(path,section.text.replace(/\r\n/g,'\n'));
   el.classList.toggle('rl-optional-empty',ranges.some(([a,b])=>section.lineStart>=a&&section.lineEnd<b));
  });
 }

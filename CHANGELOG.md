@@ -2,6 +2,7 @@
 
 ## Unreleased — 0.4.1
 
+- Resolve paper imports, templates, excerpts, exports and navigation inside the selected library during isolated tests. Shared-vault installation remains disabled.
 - Preview an available library folder and its planned contents in an existing vault. The preview is read-only. Installation still requires an empty dedicated vault.
 - Keep PDF++ controls, saves and recovery scoped to library papers. Ask before deleting a library mark when PDF++ warnings are off. Leave vault and PDF++ preferences unchanged.
 - Guard file creation, moves and edits against unsafe paths and collisions. Keep changed notes and citation files during failed saves, and recheck annotation contents before moving a note to trash.

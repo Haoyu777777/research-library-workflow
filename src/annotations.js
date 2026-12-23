@@ -276,6 +276,8 @@ module.exports=class AnnotationWorkflow {
   }
   async paperFolder(file,version){
     const task=async()=>{
+      const lib=discover(this.plugin);
+      if(lib.scope.root)lib.requirePDF(file);
       const registry=this.plugin.pdfAnnotations.data.annotationPaperFolders;
       const matches=m=>m?.type==='paper-annotation-index'&&m.source_pdf===file.path&&m.source_sha256===version;
       const {scope}=discover(this.plugin),root=scope.paths.annotations;
@@ -633,9 +635,13 @@ module.exports=class AnnotationWorkflow {
   async excerpt(page,rect,id){
     const canvas=await this.excerptCanvas(page,rect);
     const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/png'));if(!blob)throw new Error('Could not save the source excerpt.');
-    if(!(await this.app.vault.adapter.exists('Assets/Excerpts')))await libraryWrites(this.plugin).createFolder('Assets/Excerpts');
-    const path=`Assets/Excerpts/${id}.png`,file=this.app.vault.getAbstractFileByPath(path),data=await blob.arrayBuffer();
-    if(file)await libraryWrites(this.plugin).modifyBinary(file,data);else await libraryWrites(this.plugin).createBinary(path,data);
+    const {scope}=discover(this.plugin),folder=scope.paths.assets+'/Excerpts';
+    await libraryWrites(this.plugin).ensureFolder(folder);
+    const path=folder+`/${id}.png`,file=this.app.vault.getAbstractFileByPath(path),data=await blob.arrayBuffer();
+    if(file&&scope.root){
+      libraryWrites(this.plugin).checkFile(file,path);
+      if(await sha(await this.app.vault.readBinary(file))!==await sha(data))throw Error('The excerpt already exists with different contents.');
+    }else if(file)await libraryWrites(this.plugin).modifyBinary(file,data);else await libraryWrites(this.plugin).createBinary(path,data);
     canvas.width=1;canvas.height=1;return path;
   }
   async openForWriting(file){

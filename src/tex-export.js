@@ -10,7 +10,7 @@ const ResultStatus=require('./result-status');
 const Names=require('./tex-names');
 const eligible=e=>e&&!e.dismissed&&(e.m.type==='research-note'||e.type==='result'&&e.m.selection==='accepted'||e.type==='annotation'&&['definition','lemma','theorem','corollary','proposition','proof'].includes(e.kind));
 async function prepare(p,selected,work){
- const v=p.app.vault,cache=p.app.metadataCache,s=p.searchReview;
+ const {scope}=discover(p),v=p.app.vault,cache=p.app.metadataCache,s=p.searchReview;
  const keys=new Set(),images=[],titles=[],blocks=[],warnings=new Set(),catalog=p.citations.catalog();
  function cite(file){
   const ref=file&&p.referenceFor(file.path);
@@ -22,7 +22,7 @@ async function prepare(p,selected,work){
   keys.add(paper.key);return key;
  }
  for(const file of selected){
-  if(v.getAbstractFileByPath(file.path)!==file)throw Error('A note moved. Reopen export.');
+  if(!scope.contains(file.path)||v.getAbstractFileByPath(file.path)!==file)throw Error('A note moved. Reopen export.');
   const view=p.app.workspace.getLeavesOfType('markdown').find(l=>l.view.file===file&&l.view.getMode()==='source')?.view;
   const raw=view?.editor?.getValue()??await v.read(file);
   await s.indexFile(file);
@@ -31,6 +31,7 @@ async function prepare(p,selected,work){
   const m=e.m,body=raw.replace(/^---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/,'');
   const render=t=>Format.latex(t,path=>{
    const f=cache.getFirstLinkpathDest(path,file.path);
+   if(!scope.contains(f?.path))return '';
    if(f?.extension==='pdf'){
     const refs=p.references().filter(r=>p.fields(r).source_pdf===f.path);
     if(refs.length===1)return cite(refs[0]);
@@ -61,7 +62,7 @@ async function prepare(p,selected,work){
     }
     parts.push(render(statement));
    }else{
-    const image=m.excerpt_image&&v.getAbstractFileByPath(m.excerpt_image);
+    const image=scope.under(m.excerpt_image,'assets')&&v.getAbstractFileByPath(m.excerpt_image);
     if(image&&['png','jpg','jpeg'].includes(image.extension)){
      const name='excerpt-'+(images.length+1)+'.'+image.extension;
      images.push({name,bytes:await v.readBinary(image)});
@@ -82,7 +83,7 @@ async function prepare(p,selected,work){
   titles.push(e.title);
   blocks.push(parts.join('\n\n'));
  }
- const defs=v.getAbstractFileByPath('Help/Math commands.md');
+ const defs=v.getAbstractFileByPath(scope.paths.help+'/Math commands.md');
  for(const key of keys){
   const file=catalog.byKey.get(key).file;
   if(p.fields(file).bibliography_version!==1&&!(/\x60{3}bibtex/i.test(await v.read(file))))throw Error('Save BibTeX in the reference first: '+file.basename);
@@ -143,7 +144,7 @@ class Preview extends Modal{
  onOpen(){
   const {text,bib,images,warnings,count}=this.data,p=this.parent.p,el=this.contentEl;
   this.modalEl.addClass('rl-tex');this.titleEl.setText('LaTeX preview');
-  el.createEl('p',{text:count+(count===1?' source':' sources')+' · '+images.length+(images.length===1?' excerpt image':' excerpt images')+' · Saves to Exports in this vault'});
+  el.createEl('p',{text:count+(count===1?' source':' sources')+' · '+images.length+(images.length===1?' excerpt image':' excerpt images')+' · Saves to '+discover(p).scope.paths.exports});
   for(const warning of warnings)el.createEl('small',{text:warning});
   const name=el.createEl('input',{cls:'rl-export-name',attr:{type:'text','aria-label':'Export name',title:'Export name · The date is added automatically'}});
   name.value=this.data.name;
@@ -158,7 +159,7 @@ class Preview extends Modal{
    const title=Names.clean(name.value);
    if(!title){status.setText('Enter a name for this export.');name.focus();return;}
    this.pending=true;name.disabled=save.disabled=true;if(peek)peek.disabled=compile.disabled=true;
-   const v=this.app.vault;let dir='Exports';
+   const v=this.app.vault,root=discover(p).scope.paths.exports;let dir=root;
    const controller=this.controller=new AbortController();
    let pdf,opened;
    try{
@@ -172,10 +173,10 @@ class Preview extends Modal{
     }
     if(controller.signal.aborted||!el.isConnected)return;
     status.setText('Saving export…');
-    if(!v.getAbstractFileByPath('Exports'))await libraryWrites(p).createFolder('Exports');
-    const entries=await v.adapter.list('Exports');
+    await libraryWrites(p).ensureFolder(root);
+    const entries=await v.adapter.list(root);
     const existing=[...entries.files,...entries.folders].map(f=>f.split('/').pop());
-    dir='Exports/'+Names.next(Desktop.fit(title,Desktop.room(v,'Exports',64)),existing.concat(p.exportLabels?.()||[]));
+    dir=root+'/'+Names.next(Desktop.fit(title,Desktop.room(v,root,64)),existing.concat(p.exportLabels?.()||[]));
     await libraryWrites(p).createFolder(dir);
     for(const image of images)await libraryWrites(p).createBinary(dir+'/'+image.name,image.bytes);
     if(bib)await libraryWrites(p).create(dir+'/references.bib',bib);
@@ -301,7 +302,7 @@ class SourceEditor extends Modal{
   p.button(confirm,'Discard',()=>{this.discard=true;this.close();});
   const changed='The source changed elsewhere. Copy your edits and reopen the export.';
   const check=async()=>{
-   if(v.getAbstractFileByPath(source.path)!==source||source.path.replace(/\.tex$/,'.pdf')!==this.target||await v.read(source)!==this.text)throw Error(changed);
+   if(discover(p).scope.exportKind(source.path)!=='source'||v.getAbstractFileByPath(source.path)!==source||source.path.replace(/\.tex$/,'.pdf')!==this.target||await v.read(source)!==this.text)throw Error(changed);
   };
   const run=async mode=>{
    if(this.busy)return;
@@ -317,7 +318,7 @@ class SourceEditor extends Modal{
     if(mode!=='save'){
      const images=[];
      for(const f of source.parent.children){
-      if(/^excerpt-\d+\.(png|jpg|jpeg)$/.test(f.name))images.push({name:f.name,bytes:await v.readBinary(f)});
+      if(discover(p).scope.exportKind(f.path)==='image'&&/^excerpt-\d+\.(png|jpg|jpeg)$/.test(f.name))images.push({name:f.name,bytes:await v.readBinary(f)});
      }
      if(controller.signal.aborted)return;
      if(mode==='preview'){await previewPDF(this,{text,images},status,preview);return;}
@@ -370,7 +371,7 @@ class SourceEditor extends Modal{
 }
 module.exports.install=function install(p){
  const {vault:v,workspace:w}=p.app;
- const views=new Map(),selector='.nav-folder-title[data-path^="Exports/"]';
+ const views=new Map(),selector='.nav-folder-title[data-path^="'+discover(p).scope.paths.exports+'/"]';
  let items=new Map(),disposed=false,timer,revision=0;
  p.exportLabels=()=>Array.from(items.values(),item=>item.label);
  function clear(row){
@@ -393,6 +394,7 @@ module.exports.install=function install(p){
   }
  }
  async function edit(item,filename){
+  if(discover(p).scope.exportKind(item.path+'/main.tex')!=='source'||filename&&!/^(main|print)\.tex$/.test(filename))throw Error('Choose a saved library export.');
   const name=filename||(item.pdf?.endsWith('/print.pdf')&&v.getAbstractFileByPath(item.path+'/print.tex')?'print.tex':'main.tex');
   const file=v.getAbstractFileByPath(item.path+'/'+name);
   if(!file||file.extension!=='tex')throw Error('The source moved. Check the export folder.');
@@ -406,7 +408,7 @@ module.exports.install=function install(p){
   menu.addItem(i=>i.setTitle('Edit LaTeX').setIcon('pencil').onClick(()=>p.run(()=>edit(item,file.path===item.path?undefined:file.name.replace(/\.pdf$/,'.tex')))));
  }));
  async function open(item){
-  const file=item.pdf&&v.getAbstractFileByPath(item.pdf);
+  const file=discover(p).scope.exportKind(item.pdf)==='pdf'&&v.getAbstractFileByPath(item.pdf);
   if(file)return p.openReadingTab(file,{beside:true});
   return edit(item);
  }

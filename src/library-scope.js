@@ -86,6 +86,18 @@ function create(root,configDir){
   const name=relative(full);
   return name!==null&&/\.pdf$/i.test(name)&&!/^(Sources|Assets|Exports|Templates|_Naming staging)\//i.test(name);
  }
+ function exportKind(full){
+  if(!under(full,'exports'))return null;
+  const parts=full.slice(paths.exports.length+1).split('/');
+  if(parts.length===1&&/^.+\.bib$/.test(parts[0]))return 'bib';
+  if(parts.length!==2||root&&!(/^(?:LaTeX-\d{4}-\d\d-\d\d-[a-f0-9]{8}|.+ - \d{4}-\d\d-\d\d(?: \(\d+\))?)$/.test(parts[0])))return null;
+  const name=parts[1];
+  if(/^(main|print)\.tex$/.test(name)||name==='references.bib')return 'source';
+  if(/^(main|print)\.pdf$/.test(name))return 'pdf';
+  if(/^excerpt-\d+\.(png|jpg|jpeg)$/.test(name))return 'image';
+  return null;
+ }
+ const paperPDF=name=>importablePDF(name)&&(under(name,'papers')||under(name,'drafts'));
  // A folder name or a matching basename is insufficient evidence of ownership.
  function pdfOwner(full,records){
   if(!importablePDF(full)||!(under(full,'papers')||under(full,'drafts')))return null;
@@ -105,7 +117,7 @@ function create(root,configDir){
  const paperRoot=kind=>draftLayout(kind)?paths.drafts:paths.papers;
  const referenceRoot=kind=>draftLayout(kind)?paths.draftReferences:paths.references;
  return Object.freeze({root,paths,initialFolders:Object.freeze(initial.map(k=>paths[k])),
-  path,relative,contains,under,isReference,ownsNote,isPrivatePath,isPrivate,importablePDF,pdfOwner,paperRoot,referenceRoot});
+  path,relative,contains,under,exportKind,paperPDF,isReference,ownsNote,isPrivatePath,isPrivate,importablePDF,pdfOwner,paperRoot,referenceRoot});
 }
 // The public plugin activates only the dedicated layout. No fallback from an invalid folder.
 function inFolder(root,configDir='.obsidian'){

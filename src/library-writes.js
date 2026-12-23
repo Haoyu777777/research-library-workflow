@@ -2,7 +2,7 @@
 const fs=require('fs');
 const path=require('path');
 const discover=require('./library-discovery');
-const created=new WeakMap();
+const created=new WeakMap(),moves=new WeakMap();
 const stop=reason=>{throw Error(reason+' Reopen the library item and try again.');};
 const moved='The file moved or was replaced.';
 function physical(vault,name,creating,folder=false){
@@ -44,7 +44,22 @@ function writes(plugin){
  function metadata(raw){
   return require('obsidian').parseYaml(raw.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/)?.[1]||'')||{};
  }
- async function create(method,name,data){
+ function generatedText(name){return ['source','bib'].includes(scope.exportKind(name));}
+ async function ensureFolder(folder){
+  const relative=scope.relative(folder);
+  if(!relative)stop('Choose a folder inside the library.');
+  let current=scope.root;
+  for(const bit of relative.split('/')){
+   current=current?current+'/'+bit:bit;
+   const entry=vault.getAbstractFileByPath(current);
+   if(!entry)await create('createFolder',current);
+   else if(scope.root){
+    if(!Array.isArray(entry.children))stop('A file occupies this folder.');
+    physical(vault,current,false,true);
+   }
+  }
+ }
+ async function create(method,name,data,kind){
   check(name,true);
   if(scope.root){
    const folder=method==='createFolder';
@@ -52,8 +67,14 @@ function writes(plugin){
     (name.startsWith(dir+'/')||folder&&(name===dir||dir.startsWith(name+'/'))));
    if(!allowed)stop('Choose a managed library folder.');
    if(!folder){
-    if(method!=='create'||!name.endsWith('.md'))stop('Binary and export writes require a dedicated vault.');
-    owned({path:name},metadata(data));
+    if(method==='createBinary'){
+     const allowedBinary=kind==='paper'&&scope.paperPDF(name)||
+      ['pdf','image'].includes(scope.exportKind(name))||
+      /^Assets\/Excerpts\/(?:[a-f0-9]{20}|[a-f0-9]{32})\.png$/.test(scope.relative(name));
+     if(!allowedBinary)stop('Unclassified binary writes require a dedicated vault.');
+    }else if(!generatedText(name)&&name!==scope.paths.templates+'/Paper note.md'){
+     owned({path:name},metadata(data));
+    }
    }
   }
   const file=method==='createFolder'?await vault.createFolder(name):await vault[method](name,data);
@@ -69,9 +90,9 @@ function writes(plugin){
   const name=file.path;live(file,name);
   return vault.process(file,raw=>{
    live(file,name);
-   if(scope.root)owned(file,metadata(raw));
+   if(scope.root&&!generatedText(name))owned(file,metadata(raw));
    const next=change(raw);
-   if(scope.root)owned(file,metadata(next));
+   if(scope.root&&!generatedText(name))owned(file,metadata(next));
    return next;
   });
  }
@@ -132,9 +153,22 @@ function writes(plugin){
   await vault.adapter.rmdir(folder.path,false);
   created.delete(folder);
  }
+ async function moveIncoming(file,to,restore=false){
+  if(!scope.root)return renameFile(file,to);
+  const name=file.path;
+  live(file,name);check(to,true);
+  const receipt=moves.get(file);
+  if(restore){
+   if(receipt?.vault!==vault||receipt.from!==to||receipt.to!==name)stop('Cannot verify this import.');
+  }else if(!scope.importablePDF(name)||!scope.paperPDF(to)||
+   (scope.isPrivatePath(name)&&!scope.isPrivatePath(to)))stop('Choose a matching PDF folder in the library.');
+  if(lib.markdown('references').some(f=>[name,to].includes(plugin.fields(f)?.source_pdf)))stop('This PDF already has a paper note.');
+  await vault.rename(file,to);
+  if(restore)moves.delete(file);else moves.set(file,{vault,from:name,to});
+ }
  function modifyBinary(file,bytes){
   live(file,file.path);
-  if(scope.root)stop('Binary edits require a dedicated vault.');
+  if(scope.root&&scope.exportKind(file.path)!=='pdf')lib.requirePDF(file);
   return vault.modifyBinary(file,bytes);
  }
  function replace(file,expected,text){
@@ -143,7 +177,7 @@ function writes(plugin){
    return text;
   });
  }
- return {editorTarget,create:(n,data)=>create('create',n,data),createBinary:(n,data)=>create('createBinary',n,data),
+ return {checkFile:live,editorTarget,ensureFolder,moveIncoming,createPaper:(n,data)=>create('createBinary',n,data,'paper'),create:(n,data)=>create('create',n,data),createBinary:(n,data)=>create('createBinary',n,data),
   createFolder:n=>create('createFolder',n),process,processFrontMatter,modifyBinary,replace,renameFile,trash,rollback,removeStaging};
 }
 module.exports=writes;

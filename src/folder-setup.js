@@ -4,7 +4,7 @@ const Desktop=require('./desktop');
 const fs=require('fs').promises,path=require('path');
 
 function layout(scope,guides){
- const notes=[scope.paths.home,scope.paths.review,...Object.keys(guides).map(name=>scope.path(name))];
+ const notes=[scope.paths.home,scope.paths.review,...Object.keys(guideFiles(scope,guides))];
  const folders=new Set(scope.initialFolders);
  for(const note of notes){
   const parts=scope.relative(note).split('/');
@@ -52,4 +52,14 @@ async function preview(vault,root,guides,platform=process.platform){
   return {root,...plan};
  }catch{return {error:'Could not check that location. Wait for sync or choose another folder.'};}
 }
-module.exports={layout,preview};
+// Qualify target paths only. Preserve headings, aliases and the user's own notes.
+function guideFiles(scope,guides){
+ if(!scope.root)return guides;
+ return Object.fromEntries(Object.entries(guides).map(([relative,text])=>[
+  scope.path(relative),text.replace(/\[\[([^\]#|]+)(?=[#|\]])/g,(match,name)=>{
+   if(name!=='Home'&&!Object.hasOwn(guides,name+'.md'))throw Error('Unexpected Help target.');
+   return '[['+scope.path(name);
+  })
+ ]));
+}
+module.exports={layout,preview,guideFiles};

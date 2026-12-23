@@ -169,6 +169,7 @@ SOURCES = (
     'tests/search-review.test.cjs',
     'tests/setup.test.cjs',
     'tests/folder-setup.test.cjs',
+    'tests/folder-workflows.test.cjs',
     'tests/source-links.test.cjs',
     'tests/source-marker-capture.test.cjs',
     'tests/stable-note-view.test.cjs',

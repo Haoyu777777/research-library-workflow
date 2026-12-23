@@ -1,3 +1,4 @@
+const discover=require('./library-discovery');
 const {dedicated:Scope}=require('./library-scope');
 // Only route the library's own navigation. Leave auxiliary windows and sidebars alone.
 const pathOf=l=>l.view?.file?.path||l.getViewState?.().state?.file;
@@ -46,6 +47,7 @@ function install(p){
  const {workspace:w,vault:v}=p.app;
  p.readingLeaf=(file,opts)=>target(w,file,opts);
  p.openReadingTab=async(file,opts={fresh:true})=>{
+  if(!discover(p).scope.contains(file?.path))throw Error('Choose a library file.');
   const leaf=target(w,file,opts);
   await leaf.openFile(file,{active:true});
   await w.revealLeaf(leaf);w.setActiveLeaf(leaf,{focus:true});
@@ -58,7 +60,8 @@ function install(p){
   if(!row||row.querySelector('input,[contenteditable=true]'))return;
   const file=v.getAbstractFileByPath(row.dataset.path);
   if(!file||!['pdf','md'].includes(file.extension))return;
-  if(!/^(?:Papers|Drafts|Annotations|Results|References|Notes|Projects|Review|Exports)\//.test(file.path)&&file.path!==Scope.paths.home)return;
+  const relative=discover(p).scope.relative(file.path);
+  if(!relative||!/^(?:Papers|Drafts|Annotations|Results|References|Notes|Projects|Review|Exports)\//.test(relative)&&relative!==Scope.paths.home)return;
   event.preventDefault();event.stopPropagation();
   p.run(()=>file.extension==='pdf'?p.openReadingTab(file,{fresh:false}):p.open(file.path));
  },true);

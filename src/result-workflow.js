@@ -1,3 +1,4 @@
+const discover=require('./library-discovery');
 const libraryWrites=require('./library-writes');
 const {dedicated:Scope}=require('./library-scope');
 const {Modal,Setting,Notice,parseYaml}=require('obsidian');
@@ -33,9 +34,9 @@ class SaveResultModal extends Modal {
 module.exports=class ResultWorkflow {
  constructor(plugin){this.plugin=plugin;this.app=plugin.app;this.saves=new Map();}
  open(source={}){const modal=new SaveResultModal(this,source);modal.open();return modal;}
- async context(source){const p=this.plugin,file=source?.path?this.app.vault.getAbstractFileByPath(source.path):null,m=file?.extension==='md'?metadata(await this.app.vault.read(file)):source||{};
+ async context(source){const p=this.plugin,file=discover(p).scope.contains(source?.path)?this.app.vault.getAbstractFileByPath(source.path):null,m=file?.extension==='md'?metadata(await this.app.vault.read(file)):source||{};
   if(['research-annotation','imported-annotation'].includes(m.type)&&file){const snapshot=await p.transcription.snapshot(file);return {snapshot,title:snapshot.title,kind:snapshot.kind,projects:snapshot.projects,reference:snapshot.reference,page:snapshot.page,sourceLink:snapshot.sourceLink};}
-  const reference=Scope.isReference(file?.path)?file:p.references().find(f=>(m.source_pdf||file?.extension==='pdf'&&file.path)&&p.paperInfo(f).path===(m.source_pdf||file.path)),projects=p.projects.ids(m),project=m.project_id||p.projects.active();
+  const reference=discover(p).scope.isReference(file?.path)?file:p.references().find(f=>(m.source_pdf||file?.extension==='pdf'&&file.path)&&p.paperInfo(f).path===(m.source_pdf||file.path)),projects=p.projects.ids(m),project=m.project_id||p.projects.active();
   return {title:'',kind:'theorem',projects:projects.length?projects:project&&project!=='*'?[project]:[],reference:reference?.path||'',page:m.source_page||'',sourceLink:m.source_link||null};
  }
  async save(form){if(this.saves.has(form.id))return this.saves.get(form.id);const job=this.performSave(form);this.saves.set(form.id,job);try{return await job;}catch(e){this.saves.delete(form.id);throw e;}}
@@ -43,7 +44,7 @@ module.exports=class ResultWorkflow {
   if(signal?.aborted)throw Error('Result save cancelled.');
   const p=this.plugin;if(!id||!String(title||'').trim())throw Error('Enter a result title.');if(!['direct','adaptation'].includes(usage)||!types[kind])throw Error('Choose a result type and usage.');
   if(!p.projects.all().some(item=>item.id===project))throw Error('Choose a research project.');
-  const file=this.app.vault.getAbstractFileByPath(reference),m=file?metadata(await this.app.vault.read(file)):{};if(!file||!Scope.isReference(file.path))throw Error('Choose a saved paper.');
+  const file=discover(p).scope.isReference(reference)&&this.app.vault.getAbstractFileByPath(reference),m=file?metadata(await this.app.vault.read(file)):{};if(!file||!discover(p).scope.isReference(file.path))throw Error('Choose a saved paper.');
   const paper=p.paperInfo(file);if(!paper.file)throw Error('The source PDF is unavailable locally.');const number=Number(page);if(!Number.isInteger(number)||number<1)throw Error('Enter a positive PDF page number.');
   const count=await p.pdfAnnotations.io.read(paper.file,doc=>doc.getPageCount());if(number>count)throw Error('Enter a PDF page between 1 and '+count+'.');
   let snapshot=context.snapshot,current;
