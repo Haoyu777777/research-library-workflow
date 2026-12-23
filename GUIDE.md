@@ -6,7 +6,7 @@
 
 Available in the development build after 0.4.0. Open **Set up research library → Preview folder**. Enter a new folder name, or a path such as `Work/Research Library` if `Work` already exists. Choose **Check folder** and expand **View proposed files and folders**. Use **Back** to return to setup.
 
-This preview checks local folder names and path compatibility. It creates no files, saves no settings and does not import your notes. Shared-vault installation remains disabled while PDF writes, exports and backups require a dedicated vault. Use **Explore example** to try a fictional paper, or create a separate empty vault for a working library.
+This preview checks local folder names and path compatibility. It creates no files, saves no settings and does not import your notes. Shared-vault installation remains disabled pending activation and live testing. Use **Explore example** to try a fictional paper, or create a separate empty vault for a working library.
 
 ## Troubleshooting
 
@@ -24,14 +24,18 @@ This preview checks local folder names and path compatibility. It creates no fil
 
 ## Files and network access
 
-- **Local work.** The plugin keeps PDFs, Markdown notes and generated files in the vault. Standard highlights and linked comments can modify PDFs through PDF++. Research Library enables PDF++ deletion confirmations. Keep the original version and a backup. Search and related research run locally. The plugin has no analytics or telemetry.
+- **Local work.** The plugin keeps PDFs, Markdown notes and generated files in the vault. Standard highlights and linked comments can modify PDFs through PDF++. In the development build, Research Library asks before deleting a library mark if PDF++ warnings are off. Keep the original version and a backup. Search and related research run locally. The plugin has no analytics or telemetry.
 - **Public lookup.** Choosing **Reading source** allows you to request lookups and downloads from arXiv, Crossref, DOI resolvers and publisher or source URLs. Identifier lookup sends the identifier. **Find missing details** may send a title and author names. Review matches before saving.
 - **Private writing.** Choose **My own draft** before importing unpublished work. This blocks the plugin’s online paper lookup and local AI transcription for that draft. Sync services, other plugins and the rest of your computer have their own settings.
 - **Removing the plugin.** Papers and Markdown remain. Dashboards and interactive controls need the plugin. Save a full backup before removing the plugin folder. Its `data.json` and recovery files contain user data.
 
 ## Backups and sync
 
-In **Settings → Research Library Workflow → Open setup**, enable **Local backups** to allow the backup command and daily backups. They are off by default. The plugin writes ZIP archives and hash manifests under `~/Documents/Research Library Backups`. Treat them as private. Check whether another service syncs your Documents folder.
+In **Settings → Research Library Workflow → Open setup**, enable **Local backups** to allow the backup command and daily backups. They are off by default. Dedicated-vault backups include the vault and plugin settings. ZIP archives and hash manifests go to `~/Documents/Research Library Backups` on macOS or `%LOCALAPPDATA%\Research Library Workflow\Backups` on Windows. Treat them as private. Check whether another service syncs your Documents folder.
+
+**Folder backups in development.** The isolated test format stores research in `files/`, a folder descriptor in `library.json` and a separate recovery journal. It includes private draft PDFs, Markdown in the designated research folders, supported excerpts, templates, Help, protected originals and recognized exports. Keep unrelated material outside those folders. Inbox files, unrelated vault settings and pending operations are excluded. Back up unimported files separately.
+
+For a recovery check, extract the ZIP into a new empty location outside sync. Keep the whole extracted directory together. Use the folder path in `library.json` when reconstructing links from `files/`. The journal preserves deleted comments and PDF editions for recovery review. There is no automatic restore into an existing vault.
 
 Research Library does not provide synchronization. Keep files available offline on both computers, use the same plugin release and finish syncing before switching. Avoid editing a shared PDF on both devices at once. To share a reading position, focus the PDF and run **Save reading place for all devices** (called **Save reading place for both Macs** in 0.2.0).
 

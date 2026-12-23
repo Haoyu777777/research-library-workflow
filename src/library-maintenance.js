@@ -1,4 +1,5 @@
 const discover=require('./library-discovery');
+const Folder=require('./folder-backup');
 const Health=require('./library-health');
 const {Notice,Modal,Setting}=require('obsidian');
 const fs=require('fs').promises,path=require('path'),os=require('os'),crypto=require('crypto');
@@ -44,6 +45,9 @@ module.exports=class LibraryMaintenance {
   return Desktop.backupFolder(os.homedir(),process.env?.LOCALAPPDATA,true);
  }
  async createBackup(quiet,upgradeTo=null){
+  const lib=discover(this.plugin),{scope}=lib;
+  Folder.check(this.plugin,scope);
+  if(scope.root&&upgradeTo)throw Error('Folder library upgrades are not enabled yet.');
   const base=this.app.vault.adapter.getBasePath?.() || this.app.vault.adapter.basePath;
   if(!base)throw new Error('A local vault is required for this backup.');
   const destination=upgradeTo?this.upgradeFolder():Desktop.backupFolder(os.homedir(),process.env?.LOCALAPPDATA,false);
@@ -56,17 +60,28 @@ module.exports=class LibraryMaintenance {
    await this.plugin.projectReady;
    await this.plugin.annotationWorkflow.organizationReady;
   }
-  for(const leaf of discover(this.plugin).editors(this.app.workspace))if(typeof leaf.view.save==='function')await leaf.view.save();
+  for(const leaf of lib.editors(this.app.workspace)){
+   if(scope.root&&!Folder.included(scope,leaf.view.file?.path))continue;
+   if(typeof leaf.view.save==='function')await leaf.view.save();
+  }
   if(!upgradeTo){await this.plugin.pdfAnnotations.deletions.ready;await this.plugin.pdfAnnotations.deletions.idle();}
-  const stamp=new Date().toISOString().replace(/[:.]/g,'-'),name=path.basename(base),zip=path.join(destination,name+(upgradeTo?' - before '+upgradeTo+' - ':' - ')+stamp+'.zip'),temporary=await fs.mkdtemp(path.join(os.tmpdir(),'research-library-backup-')),snapshot=path.join(temporary,name);
+  const stamp=new Date().toISOString().replace(/[:.]/g,'-'),name=scope.root?'Library-'+Folder.digest(JSON.stringify([root,scope.root])).slice(0,16):path.basename(base),zip=path.join(destination,name+(upgradeTo?' - before '+upgradeTo+' - ':' - ')+stamp+'.zip'),temporary=await fs.mkdtemp(path.join(os.tmpdir(),'research-library-backup-')),snapshot=path.join(temporary,name);
   const partial=zip+'.'+crypto.randomUUID()+'.partial',metadata=zip+'.manifest.json';
   try{
    let inventory,stable=false;
    for(let attempt=0;attempt<3;attempt++){
     await fs.rm(snapshot,{recursive:true,force:true});
-    await fs.cp(base,snapshot,{recursive:true,filter:src=>!this.skipBackupPath(path.relative(base,src))});
-    inventory=await this.inventory(snapshot,true);
-    if(sameFiles(inventory,await this.inventory(base))){stable=true;break;}
+    Folder.check(this.plugin,scope);
+    if(scope.root){
+     inventory=await Folder.collect(this.plugin,scope,root,snapshot);
+     if(!sameFiles(inventory,await this.inventory(snapshot,true)))throw Error('Incomplete folder snapshot.');
+     stable=sameFiles(inventory,await Folder.collect(this.plugin,scope,root));
+    }else{
+     await fs.cp(base,snapshot,{recursive:true,filter:src=>!this.skipBackupPath(path.relative(base,src))});
+     inventory=await this.inventory(snapshot,true);
+     stable=sameFiles(inventory,await this.inventory(base));
+    }
+    if(stable)break;
    }
    if(!stable)throw new Error('The library changed during backup. Try again after your edits finish saving.');
    const restore=await Archive.create(snapshot,partial);
@@ -77,15 +92,18 @@ module.exports=class LibraryMaintenance {
     throw Error('Backup verification failed. The restored files differ from the snapshot.');
    if(upgradeTo&&!sameFiles(inventory,await this.inventory(base)))
     throw Error('The library changed during backup. Finish syncing and retry the upgrade.');
-   const manifest={created:new Date().toISOString(),vault:name,files:inventory,archiveSha256,excludedVolatileFiles:this.excludedFiles()};
+   Folder.check(this.plugin,scope);
+   const manifest={created:new Date().toISOString(),vault:name,files:inventory,archiveSha256,
+    ...(scope.root?{format:'library-folder-v1'}:{excludedVolatileFiles:this.excludedFiles()})};
    const text=JSON.stringify(manifest,null,2)+'\n';
    await fs.writeFile(partial+'.json',text,{flag:'wx',mode:0o600});
    if(await fs.readFile(partial+'.json','utf8')!==text)throw Error('Backup manifest could not be verified.');
    // Publish the archive last. A failed manifest write must never expose a finished ZIP.
+   Folder.check(this.plugin,scope);
    await fs.rename(partial+'.json',metadata);
    try{await fs.rename(partial,zip);}catch(error){await fs.rm(metadata,{force:true});throw error;}
    if(upgradeTo)return {zip,revision:inventory[Desktop.relative(this.plugin.manifest.dir)+'/data.json']};
-   localStorage.setItem('research-library-backup:'+base,JSON.stringify({at:Date.now(),zip}));if(!quiet)new Notice('Backup saved in '+destination);return {zip,manifest:zip+'.manifest.json',fileCount:Object.keys(inventory).length};
+   localStorage.setItem(this.backupKey(false),JSON.stringify({at:Date.now(),zip}));if(!quiet)new Notice('Backup saved in '+destination);return {zip,manifest:zip+'.manifest.json',fileCount:Object.keys(inventory).length};
   }finally{
    for(const file of [partial,partial+'.json'])await fs.rm(file,{force:true}).catch(()=>{});
    await fs.rm(temporary,{recursive:true,force:true});
@@ -93,12 +111,12 @@ module.exports=class LibraryMaintenance {
  }
  async dailyBackup(){
   if(!this.plugin.pdfAnnotations?.data?.distributionSetup?.backupsEnabled)return;
-  const base=this.app.vault.adapter.getBasePath?.() || this.app.vault.adapter.basePath;let previous;try{previous=JSON.parse(localStorage.getItem('research-library-backup:'+base));}catch{}
+  let previous;try{previous=JSON.parse(localStorage.getItem(this.backupKey(false)));}catch{}
   if(!previous||Date.now()-previous.at>24*60*60*1000)await this.backup({quiet:true});
  }
  async status(){
   const base=this.app.vault.adapter.getBasePath?.() || this.app.vault.adapter.basePath,files=discover(this.plugin).files(),conflicts=files.filter(f=>/conflicted copy|sync conflict|conflict(ed)? \d{4}[-/]/i.test(f.name)).map(f=>f.path);
-  const missing=this.plugin.references().filter(f=>!this.plugin.paperInfo(f).file).map(f=>f.path);let backup;try{backup=JSON.parse(localStorage.getItem('research-library-backup:'+base));}catch{}
+  const missing=this.plugin.references().filter(f=>!this.plugin.paperInfo(f).file).map(f=>f.path);let backup;try{backup=JSON.parse(localStorage.getItem(this.backupKey(false)));}catch{}
   return {vault:base,insideGoogleDrive:/\/(?:GoogleDrive-[^/]+|Google Drive|My Drive)\//i.test(Desktop.relative(base||'')),conflicts,missingPdfs:missing,lastBackup:backup?.zip || null};
  }
  startHealth(){
@@ -145,9 +163,11 @@ module.exports=class LibraryMaintenance {
   for(const old of this.alerts)if(!old.isConnected)this.alerts.delete(old);
   this.alerts.add(button);this.paintAlert(button);
  }
- backupKey(){
-  const adapter=this.app.vault.adapter;
-  return 'research-library-backup-failed:'+(adapter.getBasePath?.()||adapter.basePath);
+ backupKey(failure=true){
+  const adapter=this.app.vault.adapter,base=adapter.getBasePath?.()||adapter.basePath;
+  const {scope}=discover(this.plugin);
+  const suffix=scope.root?'folder:'+Folder.digest(JSON.stringify([base,scope.root])):base;
+  return (failure?'research-library-backup-failed:':'research-library-backup:')+suffix;
  }
  recordBackupFailure(failed){
   this.lastBackupFailed=failed;
@@ -171,10 +191,10 @@ module.exports=class LibraryMaintenance {
   }
   const dir=p.manifest.dir||v.configDir+'/plugins/'+p.manifest.id,log=dir+'/naming-journal.json';
   let journal=null,backupFailed=this.lastBackupFailed;
-  try{if(await v.adapter.exists(log))journal=JSON.parse(await v.adapter.read(log))||{};}catch{journal={};}
+  try{if(!lib.scope.root&&await v.adapter.exists(log))journal=JSON.parse(await v.adapter.read(log))||{};}catch{journal={};}
   try{backupFailed??=!!localStorage.getItem(this.backupKey());}catch{}
-  const states={...ds.states},unavailable=[];
-  const input={files,records,states,data:lib.healthData(pa.data),blocked:[...(pa.syncProblems?.keys()||[])],journal,backupFailed,unavailable};
+  const states=Object.fromEntries(Object.entries(ds.states||{}).filter(([path])=>!lib.scope.root||lib.scope.paperPDF(path))),unavailable=[];
+  const input={files,records,states,data:lib.healthData(pa.data),blocked:[...(pa.syncProblems?.keys()||[])].filter(path=>!lib.scope.root||lib.annotationPath(path)),journal,backupFailed,unavailable};
   const quick=Health.inspect(input);
   if(!deep)return quick;
   // Never call reconcile, retry, accept, or an annotation writer from a scan.

@@ -20,6 +20,7 @@ PRIVATE = re.compile(
 SOURCES = (
     '.gitattributes',
     'src/backup-archive.js',
+    'src/folder-backup.js',
     'src/desktop.js',
     'tests/windows.test.cjs',
     '.github/workflows/test.yml',
@@ -170,6 +171,7 @@ SOURCES = (
     'tests/setup.test.cjs',
     'tests/folder-setup.test.cjs',
     'tests/folder-workflows.test.cjs',
+    'tests/folder-backup.test.cjs',
     'tests/source-links.test.cjs',
     'tests/source-marker-capture.test.cjs',
     'tests/stable-note-view.test.cjs',

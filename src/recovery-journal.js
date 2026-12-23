@@ -50,15 +50,58 @@ function replacement(record,state){
   });
   return matches.length===1?matches[0]:null;
 }
+// A scoped archive carries recovery evidence, never the live plugin settings.
+const namespace=scope=>scope.root?'recovery-v1-'+hash(scope.root):'recovery-v1';
+function select(obj,keys){
+ return Object.fromEntries(keys.filter(k=>Object.hasOwn(obj,k)).map(k=>[k,obj[k]]));
+}
+function scopedRecord(scope,r){
+ if(!scope.root)return r;
+ const l=r?.link;
+ if(!scope.under(l?.note,'annotations')||!l.note.endsWith('.md')||!scope.paperPDF(l.pdf))return null;
+ if(typeof r.key!=='string'||typeof r.at!=='string'||!Object.hasOwn(rank,r.status))return null;
+ const record=select(r,['key','at','status','reason','body','snapshot','restoredAt','keptDeletedAt']);
+ record.link=select(l,['note','pdf','version','page','id','nm','rect','status']);
+ return record;
+}
+function batchFor(scope,data,journal){
+ const records=(data.annotationDeletionHistory||[]).map(r=>scopedRecord(scope,r)).filter(Boolean);
+ const editions=[];
+ for(const [pdf,s] of Object.entries(data.pdfStates||{})){
+  if(scope.paperPDF(pdf)&&digest.test(s?.contentHash)&&digest.test(s?.version))editions.push([pdf,s.contentHash,s.version]);
+ }
+ // A previous edition may be known only to the journal after a cache rebuild.
+ if(journal){
+  if(journal.scope.root!==scope.root)throw Error('Recovery history belongs to another library.');
+  const seen=new Set(editions.map(row=>JSON.stringify(row)));
+  for(const [key,versions] of journal.editions){
+   const [pdf,content]=JSON.parse(key);
+   if(!scope.paperPDF(pdf))continue;
+   for(const version of versions){
+    const row=[pdf,content,version];
+    if(!seen.has(JSON.stringify(row)))editions.push(row);
+   }
+  }
+ }
+ return {schema:1,libraryRoot:scope.root,records,editions};
+}
 class Journal {
   constructor(plugin){
     this.adapter=plugin.app.vault.adapter;
-    this.dir=plugin.manifest.dir+'/recovery-v1';
+    this.plugin=plugin;
+    this.scope=require('./library-discovery')(plugin).scope;
+    this.dir=plugin.manifest.dir+'/'+namespace(this.scope);
     this.seen=new Set();this.known=new Map();this.editions=new Map();
+  }
+  check(data){
+    const setup=data.distributionSetup;
+    if(setup&&((setup.libraryRoot??'')!==this.scope.root||setup.mode&&setup.mode!==(this.scope.root?'folder':'dedicated')))
+      throw Error('Saved recovery settings belong to another library.');
+    if(require('./library-discovery')(this.plugin).scope!==this.scope)throw Error('Library folder changed. Reopen the vault.');
   }
   index(rows){
     for(const [path,content,version] of rows){
-      if(typeof path!=='string'||!digest.test(content)||!digest.test(version))continue;
+      if(typeof path!=='string'||this.scope.root&&!this.scope.paperPDF(path)||!digest.test(content)||!digest.test(version))continue;
       const k=JSON.stringify([path,content]);
       if(!this.editions.has(k))this.editions.set(k,new Set());
       this.editions.get(k).add(version);
@@ -69,34 +112,47 @@ class Journal {
     return ids?.size===1?[...ids][0]:null;
   }
   async read(data){
+    this.check(data);
     const a=this.adapter;
     if(!await a.exists(this.dir))return;
     const history=data.annotationDeletionHistory;
     for(const p of (await a.list(this.dir)).files.sort()){
       const id=p.split('/').pop().match(/^([a-f0-9]{64})\.json$/)?.[1];
-      if(!id||this.seen.has(p))continue;
+      if(!id||p!==this.dir+'/'+id+'.json'||this.seen.has(p))continue;
       const raw=await a.read(p);
       if(hash(raw)!==id)throw Error('Incomplete recovery file. Wait for sync to finish and reload.');
       const batch=JSON.parse(raw);
       if(batch.schema!==1||!Array.isArray(batch.records)||!Array.isArray(batch.editions))throw Error('Unknown recovery format.');
+      this.check(data);
+      if((batch.libraryRoot??'')!==this.scope.root)throw Error('Recovery file belongs to another library.');
+      const records=batch.records.map(r=>scopedRecord(this.scope,r)).filter(Boolean);
+      if(this.scope.root){
+        const keys=new Map(history.map(r=>[r.key,r]));
+        for(const r of records){
+          const prior=keys.get(r.key);
+          if(prior&&!scopedRecord(this.scope,prior))throw Error('Recovery identity belongs to another library.');
+        }
+      }
       this.index(batch.editions);
-      for(const r of batch.records)this.known.set(r.key,hash(JSON.stringify(r)));
-      merge(history,batch.records);this.seen.add(p);
+      for(const r of records)this.known.set(r.key,hash(JSON.stringify(r)));
+      merge(history,records);this.seen.add(p);
     }
   }
   async persist(data){
+    this.check(data);
     const editions=[],records=[],known=[];
     for(const [pdf,s] of Object.entries(data.pdfStates)){
-      if(!digest.test(s.contentHash)||!digest.test(s.version)||this.editions.has(JSON.stringify([pdf,s.contentHash])))continue;
+      if(this.scope.root&&!this.scope.paperPDF(pdf)||!digest.test(s.contentHash)||!digest.test(s.version)||this.editions.has(JSON.stringify([pdf,s.contentHash])))continue;
       editions.push([pdf,s.contentHash,s.version]);
     }
-    for(const r of data.annotationDeletionHistory){
+    for(const item of data.annotationDeletionHistory){
+      const r=scopedRecord(this.scope,item);if(!r)continue;
       const raw=JSON.stringify(r),id=hash(raw);
       if(this.known.get(r.key)===id)continue;
       records.push(JSON.parse(raw));known.push([r.key,id]);
     }
     if(!records.length&&!editions.length)return;
-    const raw=JSON.stringify({schema:1,records,editions}),p=this.dir+'/'+hash(raw)+'.json',a=this.adapter;
+    const raw=JSON.stringify({schema:1,...(this.scope.root?{libraryRoot:this.scope.root}:{}),records,editions}),p=this.dir+'/'+hash(raw)+'.json',a=this.adapter;
     if(!await a.exists(this.dir))await a.mkdir(this.dir);
     if(!await a.exists(p))await a.write(p,raw);
     if(await a.read(p)!==raw)throw Error('Recovery copy could not be verified. Try again after sync finishes.');
@@ -104,4 +160,4 @@ class Journal {
     for(const [key,id] of known)this.known.set(key,id);
   }
 }
-module.exports={Journal,merge,replacement,identity,rectangles};
+module.exports={namespace,batchFor,Journal,merge,replacement,identity,rectangles};

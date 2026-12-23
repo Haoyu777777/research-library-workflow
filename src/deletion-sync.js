@@ -479,7 +479,8 @@ module.exports=class DeletionSync {
       modal.modalEl.addClass('research-dialog');
       modal.titleEl.setText('PDF page '+link.page+' · '+link.note.split('/').pop().replace(/\.md$/,''));
       const fields=parseYaml(body.match(/^---\r?\n([\s\S]*?)\r?\n---/)?.[1]||'')||{};
-      const image=this.app.vault.getAbstractFileByPath(fields.excerpt_image||body.match(/!\[\[(Assets\/Excerpts\/[^\]]+)\]\]/)?.[1]||'');
+      const asset=fields.excerpt_image||body.match(/!\[\[([^\]]+)\]\]/)?.[1];
+      const image=discover(this.plugin).scope.under(asset,'assets')&&this.app.vault.getAbstractFileByPath(asset);
       if(image&&['png','jpg','jpeg'].includes(image.extension)){
         const img=modal.contentEl.createEl('img',{attr:{src:this.app.vault.getResourcePath(image),alt:'Saved passage'}});
         img.style.maxWidth='100%';

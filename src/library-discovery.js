@@ -53,10 +53,10 @@ class Discovery {
  }
  healthData(data){
   if(!this.scope.root)return data;
-  const inside=link=>this.scope.importablePDF(link?.pdf)&&(!link.note||this.scope.contains(link.note));
+  const inside=link=>this.scope.paperPDF(link?.pdf)&&(!link.note||this.annotationPath(link.note));
   const filter=items=>Object.fromEntries(Object.entries(items||{}).filter(([,link])=>inside(link)));
   return {
-   annotationLinks:Object.fromEntries(Object.entries(data.annotationLinks||{}).filter(([path,link])=>this.scope.contains(path)&&inside(link))),
+   annotationLinks:Object.fromEntries(Object.entries(data.annotationLinks||{}).filter(([path,link])=>this.annotationPath(path)&&inside(link))),
    annotationDeletionHistory:(data.annotationDeletionHistory||[]).filter(item=>inside(item.link)),
    pendingAnnotationDeletes:filter(data.pendingAnnotationDeletes),
    highlightUpdateOperations:filter(data.highlightUpdateOperations),
