@@ -1,3 +1,4 @@
+const libraryWrites=require('./library-writes');
 const discover=require('./library-discovery');
 const {dedicated:Scope}=require('./library-scope');
 const Desktop=require('./desktop');
@@ -83,10 +84,12 @@ class NewNote extends Modal{
    try{
     const d=draft(title.value,kind.value,project.value),vault=this.app.vault;
     if(project.value&&!p.projects.all().some(v=>v.id===project.value))throw Error('Reopen the notebook to refresh projects.');
-    if(d.path.length-'Notes/.md'.length>Desktop.room(vault,'Notes','.md'))throw Error('Shorten the title to fit the vault path.');
+    const scope=discover(p).scope;
+    d.path=scope.path(d.path);
+    if(d.path.length-scope.paths.notes.length-4>Desktop.room(vault,scope.paths.notes,'.md'))throw Error('Shorten the title to fit the vault path.');
     if(discover(p).files().some(f=>f.path.normalize("NFC").toLowerCase()===d.path.toLowerCase())||await vault.adapter.exists(d.path))throw Error('A note already uses this filename. Choose another title.');
-    if(!vault.getAbstractFileByPath('Notes'))await vault.createFolder('Notes');
-    file=await vault.create(d.path,d.text);
+    if(!vault.getAbstractFileByPath(scope.paths.notes))await libraryWrites(p).createFolder(scope.paths.notes);
+    file=await libraryWrites(p).create(d.path,d.text);
    }catch(error){msg.setText(error.message);submit.disabled=cancel.disabled=false;return;}
    this.close();b?.close();await p.searchReview.indexFile(file);p.searchReview.emit();await this.service.write(file,true);
   },true);
@@ -114,7 +117,7 @@ module.exports=class Notebook{
  async change(file,original,key,value){
   const p=this.p;
   await p.pdfAnnotations.deletions.flushNote(file);
-  await p.app.fileManager.processFrontMatter(file,m=>{
+  await libraryWrites(p).processFrontMatter(file,m=>{
    if(m.type!=='research-note'||m.id!==original.id||JSON.stringify(m[key])!==JSON.stringify(original[key]))throw Error('This note changed. Reopen it before editing.');
    if(value===false)delete m[key];else m[key]=value;
   });

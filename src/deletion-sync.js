@@ -1,3 +1,4 @@
+const libraryWrites=require('./library-writes');
 const discover=require('./library-discovery');
 const {Notice,Modal,Setting,parseYaml}=require('obsidian');
 const contentStream=require('./pdf-content-stream');
@@ -225,7 +226,7 @@ module.exports=class DeletionSync {
     for(const [key,value] of this.plugin.annotationWorkflow?.created || [])if(value===path)this.plugin.annotationWorkflow.created.delete(key);
     if(!note)return;
     this.suppressed.add(path);
-    try{await this.app.vault.trash(note,false);await this.finishDeletion(record);}catch(e){if(previous)this.links[path]=previous;throw new Error(`The PDF highlight was deleted, but its note could not be moved to trash: ${e.message}`);}finally{this.suppressed.delete(path);}
+    try{await libraryWrites(this.plugin).trash(note,record?.body,previous);await this.finishDeletion(record);}catch(e){if(previous)this.links[path]=previous;throw new Error(`The PDF highlight was deleted, but its note could not be moved to trash: ${e.message}`);}finally{this.suppressed.delete(path);}
   }
   async noteDeleted(file){
     clearTimeout(this.owner.timers.get(file.path));
@@ -331,7 +332,7 @@ module.exports=class DeletionSync {
       },{preserveHighlights:true});
       await this.flushNote(file);
       if(await this.app.vault.read(file)!==body)throw Error('The comment was edited while removal was in progress. Your edits were kept.');
-      await this.app.vault.trash(file,false);
+      await libraryWrites(this.plugin).trash(file,body,link);
       delete this.links[path];
       delete this.owner.data.pendingCommentSync[path];
       clearTimeout(this.owner.timers.get(path));
@@ -346,10 +347,11 @@ module.exports=class DeletionSync {
     await this.ready;if(this.app.vault.getAbstractFileByPath(file.path)!==file)return;
     await this.flushNote(file);await this.remember(file,this.plugin.fields(file),true);
     const path=file.path,link=this.links[path];
-    const record=link&&await this.stageDeletion(link,await this.app.vault.read(file),null,'confirmed-note');
+    const body=await this.app.vault.read(file);
+    const record=link&&await this.stageDeletion(link,body,null,'confirmed-note');
     this.suppressed.add(path);
     try{
-      await this.app.vault.trash(file,false);
+      await libraryWrites(this.plugin).trash(file,body,link);
       delete this.links[path];
       clearTimeout(this.owner.timers.get(path));
       this.owner.timers.delete(path);
@@ -567,8 +569,8 @@ module.exports=class DeletionSync {
       },{preserveHighlights:true});
       if(!note){
         const parts=link.note.split('/');parts.pop();let folder='';
-        for(const part of parts){folder=folder?folder+'/'+part:part;if(!this.app.vault.getAbstractFileByPath(folder))await this.app.vault.createFolder(folder);}
-        note=await this.app.vault.create(link.note,record.body);
+        for(const part of parts){folder=folder?folder+'/'+part:part;if(!this.app.vault.getAbstractFileByPath(folder))await libraryWrites(this.plugin).createFolder(folder);}
+        note=await libraryWrites(this.plugin).create(link.note,record.body);
       }
       await this.plugin.update(note,{annotation_id:marker.id,...(marker.nm?{pdf_annotation_nm:marker.nm}:{}),source_pdf:link.pdf,source_sha256:link.version,source_page:link.page,source_link:`${link.pdf}#page=${link.page}&annotation=${marker.id}`});
       delete this.pending[link.note];this.links[link.note]={...link,id:marker.id,nm:marker.nm,status:'active'};

@@ -1,3 +1,4 @@
+const libraryWrites=require('./library-writes');
 const discover=require('./library-discovery');
 const {Modal,Setting,Notice,loadPdfJs,parseYaml}=require('obsidian');
 const Geometry=require('./highlight-geometry');
@@ -178,7 +179,7 @@ module.exports=class HighlightEditing{
   // already-expanded relationship from a filename or PDF object number.
   for(const result of this.plugin.results()){
    await this.flushReadyNote(result);if(!eligible(await this.fields(result)))continue;
-   await this.app.fileManager.processFrontMatter(result,current=>{if(eligible(current))current.source_annotation_marker=stable;});
+   await libraryWrites(this.plugin).processFrontMatter(result,current=>{if(eligible(current))current.source_annotation_marker=stable;});
   }
  }
  async applyShape(source,selection=null,note=null,aligned=null){
@@ -237,7 +238,7 @@ module.exports=class HighlightEditing{
    // Replace only the generated source image link, preserving all research text.
    const old=`![[${op.oldExcerpt}]]`,next=`![[${excerpt}]]`,leaf=this.app.workspace.getLeavesOfType('markdown').find(l=>l.view.file===note&&l.view.getMode?.()==='source');
    const replace=raw=>{if(raw.includes(next))return raw;if(!raw.includes(old))throw Error('The source image link was edited. Your writing was kept; restore the original image link before retrying.');return raw.replace(old,next);};
-   if(leaf?.view.editor){const e=leaf.view.editor,raw=e.getValue();replace(raw);const at=raw.indexOf(old);if(at>=0)e.replaceRange(next,e.offsetToPos(at),e.offsetToPos(at+old.length));await leaf.view.save();}else await this.app.vault.process(note,replace);
+   if(leaf?.view.editor){const e=leaf.view.editor,raw=e.getValue();libraryWrites(this.plugin).editorTarget(note,raw);replace(raw);const at=raw.indexOf(old);if(at>=0)e.replaceRange(next,e.offsetToPos(at),e.offsetToPos(at+old.length));await leaf.view.save();}else await libraryWrites(this.plugin).process(note,replace);
    const captureKey=op.selection?Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(`${op.version}:${op.selection.sourceLink}`)))).map(n=>n.toString(16).padStart(2,'0')).join(''):null;op.captureKey=captureKey;await this.save();
    await this.plugin.update(note,{source_quad_rects:op.rects,annotation_rect:op.rect,excerpt_image:excerpt,...(op.selection?{source_text:op.selection.text,capture_source_link:op.selection.sourceLink,capture_key:captureKey}: {})});if(captureKey)this.flow.created.set(captureKey,note.path);
    await owner.deletions.remember(note,await this.fields(note));

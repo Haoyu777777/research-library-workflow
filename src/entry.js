@@ -1,3 +1,4 @@
+const libraryWrites=require('./library-writes');
 const {dedicated:Scope}=require('./library-scope');
 const {Modal,Setting,Notice,PluginSettingTab,parseYaml,apiVersion}=require('obsidian');
 const Core=require('./main');
@@ -130,12 +131,12 @@ module.exports=class ResearchLibraryDistribution extends Core {
     const parent=path.split('/').slice(0,-1);let folder='';
     for(const part of parent){
       folder=folder?folder+'/'+part:part;
-      if(!vault.getAbstractFileByPath(folder))await vault.createFolder(folder);
+      if(!vault.getAbstractFileByPath(folder))await libraryWrites(this).createFolder(folder);
     }
-    const file=await vault.create(path,text);
+    const file=await libraryWrites(this).create(path,text);
     created.push({path,file,text});
   }
-  for(const folder of Scope.initialFolders)if(!vault.getAbstractFileByPath(folder))await vault.createFolder(folder);
+  for(const folder of Scope.initialFolders)if(!vault.getAbstractFileByPath(folder))await libraryWrites(this).createFolder(folder);
   if(await this.loadData())throw Error('Library settings appeared during setup. Finish syncing and reopen the vault.');
   await this.saveData({distributionSetup:{version:1,pluginVersion:this.manifest.version,backupsEnabled:!!backupsEnabled}});
   saved=true;
@@ -158,7 +159,7 @@ module.exports=class ResearchLibraryDistribution extends Core {
           kept.push(path);
           continue;
         }
-        await vault.delete(file);
+        await libraryWrites(this).rollback(file,text);
       }catch{kept.push(path);}
     }
     if(kept.length){

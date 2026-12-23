@@ -44,7 +44,8 @@ function markerFor(row,state){
     throw Error('The PDF mark changed or is ambiguous. Reopen the link picker.');
   return candidates[0];
 }
-function capture(editor,view,fromMenu=false,blank=null){
+const libraryWrites=require('./library-writes');
+function capture(editor,view,fromMenu=false,blank=null,plugin=null){
   const file=view?.file,text=editor.getValue();
   let from=editor.getCursor('from'),to=editor.getCursor('to'),selected=editor.getSelection();
   // macOS can select a blank line's newline after the editor menu opens.
@@ -63,7 +64,9 @@ function capture(editor,view,fromMenu=false,blank=null){
     const end=text.split('\n').findIndex((l,i)=>i>0&&/^---\s*$/.test(l));
     if(end<0||from.line<=end)throw Error('Place the cursor below the note properties.');
   }
+  const originalPath=file.path;
   return {file,selected,insert(link){
+    if(plugin)libraryWrites(plugin).editorTarget(file,text,originalPath);
     if(view.file!==file||view.editor!==editor||view.getMode?.()==='preview'||editor.getValue()!==text)
       throw Error('The note changed. Place your cursor and insert the link again.');
     editor.replaceRange(link,from,to);
@@ -132,7 +135,7 @@ class Picker extends SuggestModal{
   }
 }
 async function open(plugin,editor,view,fromMenu=false,blank=null){
-  const dest=capture(editor,view,fromMenu,blank),search=plugin.searchReview,pa=plugin.pdfAnnotations,flow=plugin.annotationWorkflow;
+  const dest=capture(editor,view,fromMenu,blank,plugin),search=plugin.searchReview,pa=plugin.pdfAnnotations,flow=plugin.annotationWorkflow;
   await Promise.all([search.ready,pa.deletions.ready]);
   const here=plugin.fields(dest.file).source_pdf,refs=search.references(),rows=[];
   for(const path of search.records.keys()){

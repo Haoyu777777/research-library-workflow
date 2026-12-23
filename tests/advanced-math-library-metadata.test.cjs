@@ -1,6 +1,6 @@
 const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
 const mod={exports:{}};
-vm.runInNewContext(fs.readFileSync(require.resolve('../src/pdf-annotations'),'utf8'),{module:mod,require:id=>id==='./library-discovery'?require('../src/library-discovery'):id==='obsidian'?{parseYaml:JSON.parse}:id==='crypto'?require('crypto'):id==='./question-status'?{withoutWidgets:t=>t}:{},crypto,setTimeout,clearTimeout});
+vm.runInNewContext(fs.readFileSync(require.resolve('../src/pdf-annotations'),'utf8'),{module:mod,require:id=>id==='./library-writes'?require('../src/library-writes'):id==='./library-discovery'?require('../src/library-discovery'):id==='obsidian'?{parseYaml:JSON.parse}:id==='crypto'?require('crypto'):id==='./question-status'?{withoutWidgets:t=>t}:{},crypto,setTimeout,clearTimeout});
 const note=(metadata={},text='same')=>['---',JSON.stringify({type:'imported-annotation',annotation_id:'42R',source_page:5,annotation_kind:'comment',...metadata}),'---','','## My thoughts',text,''].join('\n');
 function trial(after){
  const file={path:'Annotations/n.md'},app={workspace:{getLeavesOfType:()=>[]},vault:{getAbstractFileByPath:()=>file,read:async()=>after}};

@@ -1,3 +1,4 @@
+const libraryWrites=require('./library-writes');
 const {dedicated:Scope}=require('./library-scope');
 const {Modal,Setting,Notice,parseYaml}=require('obsidian');
 const {randomUUID}=require('crypto');
@@ -78,7 +79,7 @@ module.exports=class ResultWorkflow {
  async upgrade(file){
   if(!file||this.app.vault.getAbstractFileByPath(file.path)!==file)throw Error('This result is no longer available.');
   for(const leaf of this.app.workspace.getLeavesOfType('markdown'))if(leaf.view.file===file)await leaf.view.save?.();
-  await this.app.vault.process(file,raw=>{
+  await libraryWrites(this.plugin).process(file,raw=>{
    const m=metadata(raw),next=ResultLayout.normalizeResult(raw,m);
    // Converting a template must not record a new reuse decision.
    return m.result_usage?next:next.replace(/^result_usage: "direct"\r?\n/m,'');
@@ -88,7 +89,7 @@ module.exports=class ResultWorkflow {
  async adapt(file){if(!file||this.app.vault.getAbstractFileByPath(file.path)!==file)throw Error('This result is no longer available.');
   for(const leaf of this.app.workspace?.getLeavesOfType?.('markdown')||[])if(leaf.view.file?.path===file.path&&typeof leaf.view.save==='function')await leaf.view.save();
   // One atomic note update preserves all provenance and existing research text.
-  await this.app.vault.process(file,raw=>ResultLayout.normalizeResult(raw,metadata(raw),'adaptation'));
+  await libraryWrites(this.plugin).process(file,raw=>ResultLayout.normalizeResult(raw,metadata(raw),'adaptation'));
   new Notice('Your adaptation is a draft. The source statement is preserved.');
   return this.write(file,'Proposed statement');
  }

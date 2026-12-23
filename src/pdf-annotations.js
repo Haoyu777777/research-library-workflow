@@ -1,3 +1,4 @@
+const libraryWrites=require('./library-writes');
 const discover=require('./library-discovery');
 const HighlightGeometry=require('./highlight-geometry');
 const {Notice,parseYaml}=require('obsidian');
@@ -141,7 +142,7 @@ module.exports=class PdfAnnotations {
             throw new Error('The PDF changed while saving. The newer copy was kept. Try the action again.');
           }
           checkWriter();
-          await this.app.vault.modifyBinary(file,bytes);
+          await libraryWrites(this.plugin).modifyBinary(file,bytes);
           const after=await this.deletions.inspect(file);
           // This PDF++ I/O entrypoint writes annotations. pdf-lib may add harmless
           // q/Q content wrappers on its first save; that is still the same paper.

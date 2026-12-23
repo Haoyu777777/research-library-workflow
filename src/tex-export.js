@@ -1,3 +1,4 @@
+const libraryWrites=require('./library-writes');
 const discover=require('./library-discovery');
 const {dedicated:Scope}=require('./library-scope');
 const Desktop=require('./desktop');
@@ -171,15 +172,15 @@ class Preview extends Modal{
     }
     if(controller.signal.aborted||!el.isConnected)return;
     status.setText('Saving export…');
-    if(!v.getAbstractFileByPath('Exports'))await v.createFolder('Exports');
+    if(!v.getAbstractFileByPath('Exports'))await libraryWrites(p).createFolder('Exports');
     const entries=await v.adapter.list('Exports');
     const existing=[...entries.files,...entries.folders].map(f=>f.split('/').pop());
     dir='Exports/'+Names.next(Desktop.fit(title,Desktop.room(v,'Exports',64)),existing.concat(p.exportLabels?.()||[]));
-    await v.createFolder(dir);
-    for(const image of images)await v.createBinary(dir+'/'+image.name,image.bytes);
-    if(bib)await v.create(dir+'/references.bib',bib);
-    await v.create(dir+'/main.tex',text);
-    if(pdf)opened=await v.createBinary(dir+'/main.pdf',pdf);
+    await libraryWrites(p).createFolder(dir);
+    for(const image of images)await libraryWrites(p).createBinary(dir+'/'+image.name,image.bytes);
+    if(bib)await libraryWrites(p).create(dir+'/references.bib',bib);
+    await libraryWrites(p).create(dir+'/main.tex',text);
+    if(pdf)opened=await libraryWrites(p).createBinary(dir+'/main.pdf',pdf);
    }catch{
     const message='Export incomplete. Check '+dir+' and available space.';
     if(el.isConnected)status.setText(message);else new Notice(message);
@@ -329,17 +330,17 @@ class SourceEditor extends Modal{
      await check();
      if(controller.signal.aborted)return;
      this.writing=true;
-     if(text!==this.text)await v.process(source,old=>{if(old!==this.text)throw Error(changed);return text;});
+     if(text!==this.text)await libraryWrites(p).process(source,old=>{if(old!==this.text)throw Error(changed);return text;});
      this.text=text;
      if((await readPdf(v,this.target)).hash!==before.hash)throw Error('Source saved. PDF changed elsewhere. Reopen the export.');
      if(before.file){
-      try{await v.modifyBinary(before.file,pdf);}
+      try{await libraryWrites(p).modifyBinary(before.file,pdf);}
       catch{throw Error('Source saved. Check the PDF and available disk space before retrying.');}
       opened=before.file;
-     }else opened=await v.createBinary(this.target,pdf);
+     }else opened=await libraryWrites(p).createBinary(this.target,pdf);
     }else{
      this.writing=true;
-     await v.process(source,old=>{if(old!==this.text)throw Error(changed);return text;});
+     await libraryWrites(p).process(source,old=>{if(old!==this.text)throw Error(changed);return text;});
      this.text=text;
      status.setText(Desktop.windows?'Source saved.':'Source saved · Compile PDF to update the document.');
      return;

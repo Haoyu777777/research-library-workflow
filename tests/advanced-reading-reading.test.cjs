@@ -30,12 +30,12 @@ test('quick jumps and paused sessions cannot replace progress',()=>{
 });
 const fs=require('node:fs');
 const source=fs.readFileSync(require.resolve('../src/main'),'utf8');
-const statusAction=Function('Scope','return ({'+source.slice(source.indexOf('  readingStatusAction(file){'),source.indexOf('  resultCopyAction('))+'}).readingStatusAction')(require('../src/library-scope').dedicated);
+const statusAction=Function('libraryWrites','Scope','return ({'+source.slice(source.indexOf('  readingStatusAction(file){'),source.indexOf('  resultCopyAction('))+'}).readingStatusAction')(require('../src/library-writes'),require('../src/library-scope').dedicated);
 function devices(saved){
  const ref={path:'References/Example.md'},live={source_pdf:'book.pdf',source_sha256:'one',reading_status:'read'};
  if(saved)live.reading_place={...saved};
  function open(){
-  const cached=structuredClone(live),local={},app={fileManager:{processFrontMatter:async(f,change)=>{assert.equal(f,ref);change(live)}},saveLocalStorage(){},workspace:{trigger(){}}};
+  const cached=structuredClone(live),local={},app={vault:{getAbstractFileByPath:()=>ref},fileManager:{processFrontMatter:async(f,change)=>{assert.equal(f,ref);change(live)}},saveLocalStorage(){},workspace:{trigger(){}}};
   const p={app,fields:()=>cached},reader=Object.assign(Object.create(Reading.prototype),{app,p,local,sessions:new Map(),ref:()=>ref,current:()=>({path:'book.pdf',page:12,total:22})});
   p.reading=reader;
   return {reader,local,cached,menu:()=>statusAction.call(p,ref)[0]};

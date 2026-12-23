@@ -1,3 +1,4 @@
+const libraryWrites=require('./library-writes');
 const discover=require('./library-discovery');
 const {dedicated:Scope}=require('./library-scope');
 const Desktop=require('./desktop');
@@ -298,11 +299,11 @@ module.exports=class AnnotationWorkflow {
         const base=`${root}/${NamingRules.safe(file.basename,Math.min(220,Desktop.room(this.app.vault,root,52)))}`;folder=base;let n=2;
         while(registry[folder]||Desktop.lookup(this.app.vault,folder))folder=`${base} (${n++})`;
       }
-      if(!this.app.vault.getAbstractFileByPath(root))await this.app.vault.createFolder(root);
-      if(!this.app.vault.getAbstractFileByPath(folder))await this.app.vault.createFolder(folder);
+      if(!this.app.vault.getAbstractFileByPath(root))await libraryWrites(this.plugin).createFolder(root);
+      if(!this.app.vault.getAbstractFileByPath(folder))await libraryWrites(this.plugin).createFolder(folder);
       const index=`${folder}/_Comments.md`,existing=this.app.vault.getAbstractFileByPath(index);
       if(!existing){
-        await this.app.vault.create(index,fm({type:'paper-annotation-index',source_pdf:file.path,source_sha256:version})+`# Paper comments\n\nComments are listed in PDF page order, then from top to bottom on each page.\n\n\`\`\`research-library\npaper-annotations\n\`\`\`\n`);
+        await libraryWrites(this.plugin).create(index,fm({type:'paper-annotation-index',source_pdf:file.path,source_sha256:version})+`# Paper comments\n\nComments are listed in PDF page order, then from top to bottom on each page.\n\n\`\`\`research-library\npaper-annotations\n\`\`\`\n`);
       }else if(this.plugin.fields(existing).type&&this.plugin.fields(existing).type!=='paper-annotation-index')throw new Error('The paper comments index name is already used by another note.');
       if(registry[folder]?.pdf!==file.path||registry[folder]?.version!==version){
         registry[folder]={pdf:file.path,version};
@@ -323,8 +324,8 @@ module.exports=class AnnotationWorkflow {
   async openLibrary(){
     const root=discover(this.plugin).scope.paths.annotations,path=root+'/All paper comments.md';
     if(!this.app.vault.getAbstractFileByPath(path)){
-      if(!this.app.vault.getAbstractFileByPath(root))await this.app.vault.createFolder(root);
-      await this.app.vault.create(path,fm({type:'annotation-catalog'})+'# Comments by paper\n\n```research-library\nannotation-library\n```\n');
+      if(!this.app.vault.getAbstractFileByPath(root))await libraryWrites(this.plugin).createFolder(root);
+      await libraryWrites(this.plugin).create(path,fm({type:'annotation-catalog'})+'# Comments by paper\n\n```research-library\nannotation-library\n```\n');
     }
     return this.openIndex(path);
   }
@@ -341,7 +342,7 @@ module.exports=class AnnotationWorkflow {
     if(registered&&/^p\d{4} - /.test(file.basename))return file;
     await this.plugin.pdfAnnotations.deletions.flushNote(file);
     const path=await this.uniquePath(pdf,m.annotation_title || file.basename,m.source_page,file.path,m.source_sha256);
-    if(path!==file.path)await this.app.fileManager.renameFile(file,path);
+    if(path!==file.path)await libraryWrites(this.plugin).renameFile(file,path);
     return file;
   }
   async organizeAll(){
@@ -387,11 +388,11 @@ module.exports=class AnnotationWorkflow {
       await new Promise(resolve=>setTimeout(resolve,0));leaf=sourceLeaf();if(!leaf)return this.ensureQuestionWidget(file,{create});
       // Edit the current buffer synchronously so a saved-file replacement cannot
       // overwrite keystrokes typed after an asynchronous read or move the caret.
-      const editor=leaf.view.editor,raw=editor.getValue();if(!allowed(fields(raw)))return false;const next=transform(raw);if(next===raw)return false;let at=0;while(at<raw.length&&raw[at]===next[at])at++;const count=next.length-raw.length;if(count<0||next.slice(0,at)+next.slice(at+count)!==raw)throw Error('Question controls could not be inserted without changing your writing.');const offset=pos=>{const lines=raw.split('\n');return lines.slice(0,pos.line).reduce((n,line)=>n+line.length+1,0)+pos.ch;},position=n=>{const lines=next.slice(0,n).split('\n');return {line:lines.length-1,ch:lines.at(-1).length};},selection=(editor.listSelections?.()||[{anchor:editor.getCursor('from'),head:editor.getCursor('to')}]).map(range=>({anchor:offset(range.anchor),head:offset(range.head)})),lines=raw.slice(0,at).split('\n');editor.replaceRange(next.slice(at,at+count),{line:lines.length-1,ch:lines.at(-1).length});const moved=selection.map(range=>({anchor:position(range.anchor>=at?range.anchor+count:range.anchor),head:position(range.head>=at?range.head+count:range.head)}));if(editor.setSelections)editor.setSelections(moved);else editor.setSelection(moved[0].anchor,moved[0].head);inserted=true;await leaf.view.save();
+      const editor=leaf.view.editor,raw=editor.getValue();if(!allowed(fields(raw)))return false;const next=transform(raw);if(next===raw)return false;libraryWrites(this.plugin).editorTarget(file,raw);let at=0;while(at<raw.length&&raw[at]===next[at])at++;const count=next.length-raw.length;if(count<0||next.slice(0,at)+next.slice(at+count)!==raw)throw Error('Question controls could not be inserted without changing your writing.');const offset=pos=>{const lines=raw.split('\n');return lines.slice(0,pos.line).reduce((n,line)=>n+line.length+1,0)+pos.ch;},position=n=>{const lines=next.slice(0,n).split('\n');return {line:lines.length-1,ch:lines.at(-1).length};},selection=(editor.listSelections?.()||[{anchor:editor.getCursor('from'),head:editor.getCursor('to')}]).map(range=>({anchor:offset(range.anchor),head:offset(range.head)})),lines=raw.slice(0,at).split('\n');editor.replaceRange(next.slice(at,at+count),{line:lines.length-1,ch:lines.at(-1).length});const moved=selection.map(range=>({anchor:position(range.anchor>=at?range.anchor+count:range.anchor),head:position(range.head>=at?range.head+count:range.head)}));if(editor.setSelections)editor.setSelections(moved);else editor.setSelection(moved[0].anchor,moved[0].head);inserted=true;await leaf.view.save();
     }else{
       // Rendering must never save an editor that is still loading.
       const raw=await this.app.vault.read(file);if(!allowed(fields(raw))||transform(raw)===raw)return false;let defer=false;
-      await this.app.vault.process(file,current=>{if(sourceLeaf()){defer=true;return current;}if(!allowed(fields(current)))return current;const next=transform(current);inserted=next!==current;return next;});if(defer)return this.ensureQuestionWidget(file,{create});
+      await libraryWrites(this.plugin).process(file,current=>{if(sourceLeaf()){defer=true;return current;}if(!allowed(fields(current)))return current;const next=transform(current);inserted=next!==current;return next;});if(defer)return this.ensureQuestionWidget(file,{create});
     }
     if(inserted){const saved=await this.app.vault.read(file);await this.plugin.pdfAnnotations.deletions.remember(file,fields(saved));await this.plugin.searchReview?.indexFile(file);}
     return inserted;
@@ -403,7 +404,7 @@ module.exports=class AnnotationWorkflow {
     const editor=leaf.view.editor;
     if(!editor||leaf.view.file!==file||this.app.workspace.activeLeaf!==leaf)return;
     const {line,ch,insertAt,add}=this.plugin.pageLayout.proofPosition(editor.getValue());
-    if(add)editor.replaceRange(add,insertAt);
+    if(add){libraryWrites(this.plugin).editorTarget(file,editor.getValue());editor.replaceRange(add,insertAt);}
     editor.setCursor({line,ch});editor.scrollIntoView({from:{line,ch},to:{line,ch}},true);editor.focus();
   }
   async writeQuestion(file){await this.ensureQuestionWidget(file,{create:true});const raw=await this.app.vault.read(file),heading=raw.match(/^#{2,6}\s+((?:Questions to check|Open questions))\s*$/mi)?.[1]||'Questions to check';const leaf=await this.openNote(file);await leaf.setViewState({type:'markdown',state:{file:file.path,mode:'source',source:false}});const editor=leaf.view.editor;if(editor){const lines=editor.getValue().split('\n'),start=lines.findIndex(line=>/^#{2,6}\s+/.test(line)&&line.replace(/^#{2,6}\s+/,'').trim()===heading),next=lines.findIndex((line,i)=>i>start&&/^#{1,6}\s/.test(line)),end=next<0?lines.length:next;let target=start+1;while(target<end&&!lines[target].trim())target++;if(lines[target]?.trim()==='```research-library'){target++;while(target<end&&lines[target].trim()!=='```')target++;target++;}while(target<end&&!lines[target].trim())target++;if(target>=end)target=Math.max(start+1,end-1);editor.setCursor({line:Math.max(0,target),ch:0});editor.focus();}return leaf;}
@@ -577,7 +578,7 @@ module.exports=class AnnotationWorkflow {
     this.attachReference(fields,reference);
     if(original&&source.comment)fields.annotation_comment=source.comment;
     const body=this.plugin.pageLayout.annotationBody(title,excerpt,fields.annotation_comment);
-    const note=await this.app.vault.create(path,fm(fields)+body);await this.plugin.pdfAnnotations.deletions.remember(note,fields);this.created.set(key,note.path);await this.openForWriting(note);return note;
+    const note=await libraryWrites(this.plugin).create(path,fm(fields)+body);await this.plugin.pdfAnnotations.deletions.remember(note,fields);this.created.set(key,note.path);await this.openForWriting(note);return note;
   }
   async previewHighlight(panel,mark){
     const host=panel.createDiv();
@@ -619,9 +620,9 @@ module.exports=class AnnotationWorkflow {
   async excerpt(page,rect,id){
     const canvas=await this.excerptCanvas(page,rect);
     const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/png'));if(!blob)throw new Error('Could not save the source excerpt.');
-    if(!(await this.app.vault.adapter.exists('Assets/Excerpts')))await this.app.vault.createFolder('Assets/Excerpts');
+    if(!(await this.app.vault.adapter.exists('Assets/Excerpts')))await libraryWrites(this.plugin).createFolder('Assets/Excerpts');
     const path=`Assets/Excerpts/${id}.png`,file=this.app.vault.getAbstractFileByPath(path),data=await blob.arrayBuffer();
-    if(file)await this.app.vault.modifyBinary(file,data);else await this.app.vault.createBinary(path,data);
+    if(file)await libraryWrites(this.plugin).modifyBinary(file,data);else await libraryWrites(this.plugin).createBinary(path,data);
     canvas.width=1;canvas.height=1;return path;
   }
   async openForWriting(file){
@@ -639,8 +640,8 @@ module.exports=class AnnotationWorkflow {
   async rename(file,title){
     const m=this.plugin.fields(file),pdf=this.app.vault.getAbstractFileByPath(m.source_pdf);if(!pdf)throw new Error('Source PDF not found.');
     const path=await this.uniquePath(pdf,title,m.source_page,file.path,m.source_sha256,true);
-    await this.app.vault.process(file,content=>content.replace(/^# .+$/m,`# ${title}`));
-    await this.plugin.update(file,{annotation_title:title,annotation_title_source:'user',naming_review:false});if(path!==file.path)await this.app.fileManager.renameFile(file,path);
+    await libraryWrites(this.plugin).process(file,content=>content.replace(/^# .+$/m,`# ${title}`));
+    await this.plugin.update(file,{annotation_title:title,annotation_title_source:'user',naming_review:false});if(path!==file.path)await libraryWrites(this.plugin).renameFile(file,path);
   }
   async openSource(file){
     const m=this.plugin.fields(file);await this.plugin.openPdf(m.source_link,file.path);
@@ -655,7 +656,7 @@ module.exports=class AnnotationWorkflow {
         const doc=documents.get(pdfFile.path),page=await doc.getPage(m.source_page),raw=await this.app.vault.read(file);
         const extracted=raw.match(/## Highlighted passage\s*\n([\s\S]*?)(?=\n## )/)?.[1]?.split('\n').filter(l=>l.startsWith('>')).map(l=>l.replace(/^> ?/,'')).join('\n') || '';
         const title=overrides[m.source_page] || this.title(m.annotation_comment,extracted,m.source_page),asset=await this.excerpt(page,m.annotation_rect,(await sha(new TextEncoder().encode(m.source_sha256+':'+m.annotation_id))).slice(0,20));
-        await this.app.vault.process(file,current=>{
+        await libraryWrites(this.plugin).process(file,current=>{
           let next=current.replace(/^# Highlight · page \d+$/m,`# ${title}\n\n\`\`\`research-library\nannotation\n\`\`\``);
           next=next.replace(/## Highlighted passage\s*\n[\s\S]*?(?=\n## )/,`## Source passage\n\n![[${asset}]]\n`);
           next=next.replace('## Your continuing notes','## My thoughts').replace('Write explanations, equations, questions, or proof ideas here.','');
@@ -663,7 +664,7 @@ module.exports=class AnnotationWorkflow {
         });
         await this.plugin.update(file,{annotation_title:title,naming_review:title.startsWith('Highlight — '),annotation_kind:this.kind(extracted),annotation_format:2,source_text:extracted,excerpt_image:asset});
         const old=file.path,path=await this.uniquePath(pdfFile,title,m.source_page,file.path,m.source_sha256);
-        if(path!==file.path)await this.app.fileManager.renameFile(file,path);changed.push({from:old,to:path});
+        if(path!==file.path)await libraryWrites(this.plugin).renameFile(file,path);changed.push({from:old,to:path});
       }
     }finally{for(const doc of documents.values())await doc.destroy();}
     return changed;
@@ -676,7 +677,7 @@ module.exports=class AnnotationWorkflow {
     const projects=this.plugin.projects?.paperIds(file.path) || [],fields={type:'imported-annotation',project:projects[0] || null,projects,origin:'imported-pdf',annotation_title:title,naming_review:title.startsWith('Highlight — '),annotation_kind:this.kind(text),annotation_format:2,source_pdf:file.path,source_sha256:version,source_page:pageNumber,source_link:`${file.path}#page=${pageNumber}&annotation=${annotation.id}`,source_text:text,annotation_id:annotation.id,annotation_rect:Array.from(annotation.rect),annotation_comment:comment,excerpt_image:asset,selection:'imported'};this.attachReference(fields,reference);
     const marker=this.plugin.pdfAnnotations.data.pdfStates[file.path]?.annotations.find(a=>a.page===pageNumber&&a.id===annotation.id);if(marker?.nm)fields.annotation_external_id=marker.nm;
     const body=this.plugin.pageLayout.annotationBody(title,asset,comment);
-    const note=await this.app.vault.create(path,fm(fields)+body);await this.plugin.pdfAnnotations.deletions.remember(note,fields);return true;
+    const note=await libraryWrites(this.plugin).create(path,fm(fields)+body);await this.plugin.pdfAnnotations.deletions.remember(note,fields);return true;
   }
   renderActions(el,file){
     if(!file||this.app.vault.getAbstractFileByPath(file.path)!==file)return;

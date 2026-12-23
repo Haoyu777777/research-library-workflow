@@ -1,3 +1,4 @@
+const libraryWrites=require('./library-writes');
 const discover=require('./library-discovery');
 const Desktop=require('./desktop');
 const {Modal,Setting,Notice,parseYaml}=require('obsidian');
@@ -77,7 +78,7 @@ module.exports=class Projects {
   all(){return discover(this.plugin).markdown('projects').map(f=>{const cached=this.plugin.fields(f),m=cached.type==='research-project'?cached:this.known[f.path] || {};return {id:m.project_id,title:m.title || f.basename,path:f.path};}).filter(p=>p.id).sort((a,b)=>a.title.localeCompare(b.title));}
   async initialize(){
     const folder=discover(this.plugin).scope.paths.projects;
-    if(!this.app.vault.getAbstractFileByPath(folder))await this.app.vault.createFolder(folder);
+    if(!this.app.vault.getAbstractFileByPath(folder))await libraryWrites(this.plugin).createFolder(folder);
     for(const file of discover(this.plugin).markdown('projects')){
       const raw=await this.app.vault.read(file),fm=parseYaml(raw.match(/^---\n([\s\S]*?)\n---/)?.[1] || '') || {};
       if(fm.type==='research-project'){this.known[file.path]=fm;continue;}
@@ -107,8 +108,8 @@ module.exports=class Projects {
     const base=this.slug(name);let id=base,n=2;while(projects.some(p=>p.id===id))id=base+'-'+n++;
     const folder=discover(this.plugin).scope.paths.projects;
     let path=folder+'/'+name+'.md';n=2;while(Desktop.lookup(this.app.vault,path))path=folder+'/'+name+' ('+n+++').md';
-    if(!this.app.vault.getAbstractFileByPath(folder))await this.app.vault.createFolder(folder);
-    const fields={type:'research-project',project_id:id,title:name},file=await this.app.vault.create(path,frontmatter(fields)+'# '+name+'\n\n'+this.layout()+'\n\n## Project notes\n\n');this.known[file.path]=fields;return {id,title:name,path:file.path};
+    if(!this.app.vault.getAbstractFileByPath(folder))await libraryWrites(this.plugin).createFolder(folder);
+    const fields={type:'research-project',project_id:id,title:name},file=await libraryWrites(this.plugin).create(path,frontmatter(fields)+'# '+name+'\n\n'+this.layout()+'\n\n## Project notes\n\n');this.known[file.path]=fields;return {id,title:name,path:file.path};
   }
   active(){return this.plugin.pdfAnnotations.data.activeProject || '*';}
   context(file){const m=this.plugin.fields(file);return m.project_id || this.active();}
@@ -121,10 +122,11 @@ module.exports=class Projects {
   }
   paperIds(pdf){const reference=this.plugin.references().find(f=>this.plugin.paperInfo(f).path===pdf);return reference?this.ids(this.plugin.fields(reference)):this.active()==='*'?[]:[this.active()];}
   paperFolderRoot(id){
-    if(id==='*')return 'Papers';
+    const {paths}=discover(this.plugin).scope;
+    if(id==='*')return paths.papers;
     const project=this.all().find(item=>item.id===id);
     if(!project)throw Error('Choose an existing project.');
-    return 'Papers/'+project.path.slice('Projects/'.length,-'.md'.length);
+    return paths.papers+'/'+project.path.slice(paths.projects.length+1,-'.md'.length);
   }
   folderForPaper(file){
     const path=this.plugin.paperInfo(file).path||this.plugin.fields(file).source_pdf;
@@ -153,7 +155,7 @@ module.exports=class Projects {
       throw Error('A file already uses that name.');
     }
     const path=root+'/'+name;
-    await this.app.vault.createFolder(path);
+    await libraryWrites(this.plugin).createFolder(path);
     return path;
   }
   contains(file,id){return !id||id==='*'||this.ids(this.plugin.fields(file)).includes(id);}

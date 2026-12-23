@@ -1,3 +1,4 @@
+const libraryWrites=require('./library-writes');
 const {dedicated:Scope}=require('./library-scope');
 const {Notice}=require('obsidian');
 const storeKey='research-library-progress-v1';
@@ -88,7 +89,7 @@ class ReadingProgress{
   if(!ref||!id)throw Error('This PDF needs a unique paper record and edition.');
   const seen=cached.reading_place&&{...cached.reading_place};
   const pos={edition:id,page,total,time:Date.now()};
-  await this.app.fileManager.processFrontMatter(ref,m=>{
+  await libraryWrites(this.p).processFrontMatter(ref,m=>{
    if(m.source_pdf!==path||edition(m)!==id)throw Error('The paper changed. Reopen the PDF first.');
    const saved=m.reading_place;
    if(valid(saved,id)!==valid(seen,id)||valid(saved,id)&&

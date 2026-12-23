@@ -1,3 +1,4 @@
+const libraryWrites=require('./library-writes');
 const {Modal,Notice}=require('obsidian');
 const G=require('./proof-graph');
 const statuses={check:'Check assumptions',direct:'Use directly',adapt:'Needs adaptation'};
@@ -271,7 +272,7 @@ module.exports=class ProofTracker{
       const {owner,graph}=snapshot(p,file);
       if(G.baseline(owner.m)!==baseline)throw Error('This proof changed. Reopen its dependencies.');
       graph.validate(owner,list);
-      await this.app.fileManager.processFrontMatter(file,m=>{
+      await libraryWrites(this.p).processFrontMatter(file,m=>{
         if(G.baseline(m)!==baseline)throw Error('Links changed while saving. Reopen this proof.');
         G.apply(m,list);
       });

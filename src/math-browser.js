@@ -1,3 +1,4 @@
+const libraryWrites=require('./library-writes');
 const {Modal,Component,MarkdownRenderer,Notice}=require('obsidian');
 const MathLibrary=require('./math-library');
 const ResultStatus=require('./result-status');
@@ -61,7 +62,7 @@ class Organize extends Modal{
       if(!review&&kind===entry.kind&&this.input.value===this.original){this.close();return;}
       await p.pdfAnnotations.deletions.flushNote(file);
       if(file.path!==path||this.app.vault.getAbstractFileByPath(path)!==file)throw Error('The note moved. Open the library again.');
-      await this.app.fileManager.processFrontMatter(file,current=>{
+      await libraryWrites(p).processFrontMatter(file,current=>{
         if(identity(current,field)!==identity(m,field))throw Error('This result changed. Reopen it before editing.');
         if(kind==='comment'&&review){
           current.math_title_ignored=entry.title;

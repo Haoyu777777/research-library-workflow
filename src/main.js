@@ -1,3 +1,4 @@
+const libraryWrites=require('./library-writes');
 const discover=require('./library-discovery');
 const {dedicated:Scope}=require('./library-scope');
 const PageLayout=require('./page-layout');
@@ -400,7 +401,7 @@ module.exports=class ResearchLibrary extends Plugin {
     await this.pdfAnnotations.deletions.flushNote(file);
     if(this.app.vault.getAbstractFileByPath(path)!==file||file.stat.mtime!==e.modified)
       throw Error('This result changed. Reopen Suggestions before deciding.');
-    await this.app.fileManager.processFrontMatter(file,m=>{
+    await libraryWrites(this).processFrontMatter(file,m=>{
       if(m.type!=='research-result'||m.selection!==e.m.selection||m.id!==e.m.id||['accepted','dismissed'].includes(m.selection))
         throw Error('The result decision changed. Reopen Suggestions.');
       m.selection=selection;
@@ -409,7 +410,7 @@ module.exports=class ResearchLibrary extends Plugin {
     new Notice(selection==='accepted'?'Saved for reference.':'Suggestion dismissed. Note kept.');
   }
   async setTranscriptionChecked(file,checked){await this.pdfAnnotations.deletions.flushNote(file);const raw=await this.app.vault.read(file),m=parseYaml(raw.match(/^---\r?\n([\s\S]*?)\r?\n---/)?.[1]||'')||{};if(m.type!=='research-result')throw Error('Open a saved result first.');await this.update(file,ResultStatus.checkUpdates(ResultLayout.published(raw),checked));await this.searchReview.indexFile(file);this.searchReview.emit();}
-  async update(file,fields){await this.app.fileManager.processFrontMatter(file,f=>Object.assign(f,fields));}
+  async update(file,fields){await libraryWrites(this).processFrontMatter(file,f=>Object.assign(f,fields));}
   async copyBibtex(path){
     const f=this.referenceFor(path);if(!f)throw new Error('Open a paper reference or linked result first.');
     const bib=await this.bibtexFor(f);
@@ -436,7 +437,7 @@ module.exports=class ResearchLibrary extends Plugin {
       title:read?(resume?'Mark as in progress':'Mark as unread'):'Mark as read',
       icon:read?'book-open':'book-check',
       action:async()=>{
-        await this.app.fileManager.processFrontMatter(file,m=>{
+        await libraryWrites(this).processFrontMatter(file,m=>{
           if(m.source_pdf!==metadata.source_pdf||m.source_sha256!==metadata.source_sha256||
              m.reading_status!==metadata.reading_status||Scope.isPrivate({file,m}))
             throw Error('The paper or reading status changed. Reopen the menu and try again.');
