@@ -1,3 +1,4 @@
+const {dedicated:Scope}=require('./library-scope');
 const Desktop=require('./desktop');
 const {Modal,Setting,Notice,parseYaml}=require('obsidian');
 const safe=value=>Desktop.portable(Desktop.fit(String(value).replace(/[\\/:*?"<>|#\[\]]/g,' ').replace(/\s+/g,' ').trim(),110));
@@ -84,7 +85,7 @@ module.exports=class Projects {
     }
     // Preserve project memberships on existing paper/result/annotation notes.
     for(const file of this.app.vault.getMarkdownFiles()){
-      const m=this.plugin.fields(file);if(!['research-project','research-result','research-annotation','imported-annotation','research-note'].includes(m.type)&&!file.path.startsWith('References/'))continue;
+      const m=this.plugin.fields(file);if(!['research-project','research-result','research-annotation','imported-annotation','research-note'].includes(m.type)&&!Scope.isReference(file.path))continue;
       if(!m.project||Array.isArray(m.projects))continue;
       await this.plugin.update(file,{projects:[m.project]});
     }

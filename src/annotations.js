@@ -1,3 +1,4 @@
+const {dedicated:Scope}=require('./library-scope');
 const Desktop=require('./desktop');
 const HighlightGeometry=require('./highlight-geometry');
 const HighlightEditing=require('./highlight-editing');
@@ -24,6 +25,14 @@ class TitleModal extends Modal {
 }
 
 module.exports=class AnnotationWorkflow {
+  attachReference(fields,reference){
+    if(reference)fields.reference=reference;
+    const parent=reference?{path:reference,m:this.plugin.fields(this.app.vault.getAbstractFileByPath(reference))}:null;
+    if(Scope.isPrivate({m:fields,parent})){
+      fields.local_processing_only=true;
+      fields.source_kind='draft';
+    }
+  }
   constructor(plugin){this.plugin=plugin;this.app=plugin.app;this.buttons=new Set();this.inFlight=null;this.created=new Map();}
   onload(){
     this.highlightEditing=new HighlightEditing(this);this.highlightEditing.onload();
@@ -557,7 +566,7 @@ module.exports=class AnnotationWorkflow {
     const path=await this.uniquePath(source.file,title,source.page,undefined,version);
     const reference=this.plugin.references().find(f=>this.plugin.paperInfo(f).path===source.file.path)?.path;
     const projects=this.plugin.projects?.paperIds(source.file.path) || [],fields={type:'research-annotation',project:projects[0] || null,projects,origin:'user',annotation_title:title,naming_review:title.startsWith('Highlight — '),annotation_kind:this.kind(source.text),annotation_format:2,source_pdf:source.file.path,source_sha256:version,source_page:source.page,source_link:`${source.file.path}#page=${source.page}&annotation=${marker.id}`,capture_source_link:source.sourceLink,annotation_id:marker.id,pdf_annotation_nm:marker.nm,source_quad_rects:source.rects || null,source_text:source.text,annotation_rect:source.rect,excerpt_image:excerpt,capture_key:key,created:new Date().toISOString(),selection:'personal-note'};
-    if(reference){fields.reference=reference;const parent=this.plugin.fields(this.app.vault.getAbstractFileByPath(reference));if(parent.local_processing_only)fields.local_processing_only=true;if(parent.record_kind==='draft')fields.source_kind='draft';}
+    this.attachReference(fields,reference);
     if(original&&source.comment)fields.annotation_comment=source.comment;
     const body=this.plugin.pageLayout.annotationBody(title,excerpt,fields.annotation_comment);
     const note=await this.app.vault.create(path,fm(fields)+body);await this.plugin.pdfAnnotations.deletions.remember(note,fields);this.created.set(key,note.path);await this.openForWriting(note);return note;
@@ -656,7 +665,7 @@ module.exports=class AnnotationWorkflow {
     const comment=annotation.contentsObj?.str || annotation.contents || '',title=this.title(comment,text,pageNumber);
     const key=await sha(new TextEncoder().encode(`${file.path}:${version}:${annotation.id}`)),asset=await this.excerpt(page,annotation.rect,key.slice(0,20)),path=await this.uniquePath(file,title,pageNumber,undefined,version);
     const reference=this.plugin.references().find(f=>this.plugin.paperInfo(f).path===file.path)?.path;
-    const projects=this.plugin.projects?.paperIds(file.path) || [],fields={type:'imported-annotation',project:projects[0] || null,projects,origin:'imported-pdf',annotation_title:title,naming_review:title.startsWith('Highlight — '),annotation_kind:this.kind(text),annotation_format:2,source_pdf:file.path,source_sha256:version,source_page:pageNumber,source_link:`${file.path}#page=${pageNumber}&annotation=${annotation.id}`,source_text:text,annotation_id:annotation.id,annotation_rect:Array.from(annotation.rect),annotation_comment:comment,excerpt_image:asset,selection:'imported'};if(reference){fields.reference=reference;const parent=this.plugin.fields(this.app.vault.getAbstractFileByPath(reference));if(parent.local_processing_only)fields.local_processing_only=true;if(parent.record_kind==='draft')fields.source_kind='draft';}
+    const projects=this.plugin.projects?.paperIds(file.path) || [],fields={type:'imported-annotation',project:projects[0] || null,projects,origin:'imported-pdf',annotation_title:title,naming_review:title.startsWith('Highlight — '),annotation_kind:this.kind(text),annotation_format:2,source_pdf:file.path,source_sha256:version,source_page:pageNumber,source_link:`${file.path}#page=${pageNumber}&annotation=${annotation.id}`,source_text:text,annotation_id:annotation.id,annotation_rect:Array.from(annotation.rect),annotation_comment:comment,excerpt_image:asset,selection:'imported'};this.attachReference(fields,reference);
     const marker=this.plugin.pdfAnnotations.data.pdfStates[file.path]?.annotations.find(a=>a.page===pageNumber&&a.id===annotation.id);if(marker?.nm)fields.annotation_external_id=marker.nm;
     const body=this.plugin.pageLayout.annotationBody(title,asset,comment);
     const note=await this.app.vault.create(path,fm(fields)+body);await this.plugin.pdfAnnotations.deletions.remember(note,fields);return true;
@@ -666,7 +675,7 @@ module.exports=class AnnotationWorkflow {
     el.addClass('research-annotation-toolbar');
     const m=this.plugin.fields(file);
     const notes=this.paperNotes(m.source_pdf,m.source_sha256),index=notes.findIndex(note=>note.path===file.path),pdf=this.app.vault.getAbstractFileByPath(m.source_pdf);
-    const context=['PDF page '+m.source_page,index>=0?'Comment '+(index+1)+' of '+notes.length:null,m.local_processing_only?'Local only':null].filter(Boolean).join(' · ');
+    const context=['PDF page '+m.source_page,index>=0?'Comment '+(index+1)+' of '+notes.length:null,Scope.isPrivate(m)?'Local only':null].filter(Boolean).join(' · ');
     const alerts=el.createDiv({cls:'rl-page-alerts'});
     const detached=this.plugin.pdfAnnotations.deletions.links[file.path]?.status==='detached';
     if(detached)alerts.createEl('p',{text:'PDF highlight missing. Your comment is saved.',cls:'research-meta',attr:{role:'status'}});

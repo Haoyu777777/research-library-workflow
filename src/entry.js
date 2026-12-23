@@ -1,3 +1,4 @@
+const {dedicated:Scope}=require('./library-scope');
 const {Modal,Setting,Notice,PluginSettingTab,parseYaml,apiVersion}=require('obsidian');
 const Core=require('./main');
 const Start=require('./onboarding');
@@ -65,8 +66,8 @@ class SetupModal extends Modal {
  if(status.ok&&!status.ready){new Setting(el).setName('Set up this empty vault').setDesc('Create research folders and enable PDF++ deletion confirmations. No existing collection will be migrated.').addToggle(c=>c.setValue(this.accepted).onChange(v=>{this.accepted=v;this.startButton?.setDisabled(!v);}));}
  if(status.ok&&(!status.ready||this.plugin.activeCore))new Setting(el).setName('Local backups').setDesc('Save verified ZIPs outside this vault. Backups may contain private files.').addToggle(c=>c.setValue(status.ready?status.backupsEnabled:this.backups).onChange(async v=>{this.backups=v;if(status.ready)await this.plugin.setBackups(v);}));
  new Setting(el).addButton(c=>c.setButtonText('Close').onClick(()=>this.close())).addButton(c=>c.setButtonText('Check again').onClick(()=>this.draw()));
- if(status.ok&&!status.ready)new Setting(el).addButton(c=>{this.startButton=c;c.setButtonText('Create my research library').setCta().setDisabled(!this.accepted).onClick(async()=>{c.setDisabled(true);try{await this.plugin.initializeCollection(this.backups);Start.setVisible(this.plugin,true);this.close();await this.plugin.open('Home.md');}catch(error){new Notice(error.message,8000);c.setDisabled(!this.accepted);}});});
- if(status.ready&&status.ok)new Setting(el).addButton(c=>c.setButtonText('Open library').setCta().onClick(async()=>{await this.plugin.activate();this.close();await this.plugin.open('Home.md');}));
+ if(status.ok&&!status.ready)new Setting(el).addButton(c=>{this.startButton=c;c.setButtonText('Create my research library').setCta().setDisabled(!this.accepted).onClick(async()=>{c.setDisabled(true);try{await this.plugin.initializeCollection(this.backups);Start.setVisible(this.plugin,true);this.close();await this.plugin.open(Scope.paths.home);}catch(error){new Notice(error.message,8000);c.setDisabled(!this.accepted);}});});
+ if(status.ready&&status.ok)new Setting(el).addButton(c=>c.setButtonText('Open library').setCta().onClick(async()=>{await this.plugin.activate();this.close();await this.plugin.open(Scope.paths.home);}));
  }
 }
 class Settings extends PluginSettingTab {
@@ -86,8 +87,8 @@ class Settings extends PluginSettingTab {
  }
 }
 module.exports=class ResearchLibraryDistribution extends Core {
- async open(path){const leaf=await super.open(path);if(path==='Home.md'||path.startsWith('Help/'))await leaf.setViewState({type:'markdown',state:{file:path,mode:'preview'}});return leaf;}
- async onload(){this.addSettingTab(new Settings(this.app,this));this.addCommand({id:'explore-example',name:'Explore example',callback:()=>Start.example(this)});this.addCommand({id:'open-setup',name:'Set up research library',callback:()=>this.showSetup()});this.setupIcon=this.addRibbonIcon('library','Research library setup',()=>this.activeCore?this.open('Home.md'):this.showSetup());this.register(()=>{this.disposed=true;this.exampleModal?.close();this.setupModal?.close();});this.app.workspace.onLayoutReady(()=>{this.startupTask=(async()=>{
+ async open(path){const leaf=await super.open(path);if(path===Scope.paths.home||Scope.under(path,'help'))await leaf.setViewState({type:'markdown',state:{file:path,mode:'preview'}});return leaf;}
+ async onload(){this.addSettingTab(new Settings(this.app,this));this.addCommand({id:'explore-example',name:'Explore example',callback:()=>Start.example(this)});this.addCommand({id:'open-setup',name:'Set up research library',callback:()=>this.showSetup()});this.setupIcon=this.addRibbonIcon('library','Research library setup',()=>this.activeCore?this.open(Scope.paths.home):this.showSetup());this.register(()=>{this.disposed=true;this.exampleModal?.close();this.setupModal?.close();});this.app.workspace.onLayoutReady(()=>{this.startupTask=(async()=>{
    let status;
    try{status=await this.setupStatus();}catch{if(!this.disposed)this.showSetup();return;}
    if(this.disposed)return;
@@ -96,7 +97,7 @@ module.exports=class ResearchLibraryDistribution extends Core {
   })().catch(error=>new Notice('Research Library: '+error.message,8000));});}
  showSetup(){this.setupModal?.close();this.setupModal=new SetupModal(this);this.setupModal.open();}
  async setupStatus(){
-  const {vault}=this.app,home=vault.getAbstractFileByPath('Home.md');
+  const {vault}=this.app,home=vault.getAbstractFileByPath(Scope.paths.home);
   const marked=!!(home&&fm(await vault.read(home)).research_library_distribution===MARKER);
   const {value:data,revision,recovering}=await this.storage().inspect();
   const action=Upgrade.plan(data,marked,this.manifest.version);
@@ -121,7 +122,7 @@ module.exports=class ResearchLibraryDistribution extends Core {
   data.distributionSetup={...data.distributionSetup,backupsEnabled:enabled};
   await this.pdfAnnotations.deletions.save();
  }
- async initializeCollection(backupsEnabled=false){if(this.initializing)throw Error('Setup is already running.');this.initializing=true;const created=[];let saved=false;try{const status=await this.setupStatus();if(status.upgrade)throw Error('Use Back up and upgrade for this library.');if(status.ready){if(!status.ok)throw Error(status.reason);await this.activate();return;}if(!status.ok)throw Error(status.reason);const files={...guides,'Home.md':'---\ntype: research-home\nresearch_library_distribution: '+MARKER+'\n---\n\n# Research library\n\n```research-library\nhome\n```\n','Search and review.md':'---\ntype: research-search\n---\n\n# Search and review\n\n```research-library\nsearch-review\n```\n'};
+ async initializeCollection(backupsEnabled=false){if(this.initializing)throw Error('Setup is already running.');this.initializing=true;const created=[];let saved=false;try{const status=await this.setupStatus();if(status.upgrade)throw Error('Use Back up and upgrade for this library.');if(status.ready){if(!status.ok)throw Error(status.reason);await this.activate();return;}if(!status.ok)throw Error(status.reason);const files={...guides,[Scope.paths.home]:'---\ntype: research-home\nresearch_library_distribution: '+MARKER+'\n---\n\n# Research library\n\n```research-library\nhome\n```\n',[Scope.paths.review]:'---\ntype: research-search\n---\n\n# Search and review\n\n```research-library\nsearch-review\n```\n'};
  // Preflight every destination before writing. Never overwrite existing files.
  for(const path of Object.keys(files))if(await this.app.vault.adapter.exists(path))throw Error('Setup stopped: '+path+' already exists. Use an empty vault.');
   const vault=this.app.vault;
@@ -134,7 +135,7 @@ module.exports=class ResearchLibraryDistribution extends Core {
     const file=await vault.create(path,text);
     created.push({path,file,text});
   }
-  for(const folder of ['Papers','References','Annotations','Results','Assets','Projects'])if(!vault.getAbstractFileByPath(folder))await vault.createFolder(folder);
+  for(const folder of Scope.initialFolders)if(!vault.getAbstractFileByPath(folder))await vault.createFolder(folder);
   if(await this.loadData())throw Error('Library settings appeared during setup. Finish syncing and reopen the vault.');
   await this.saveData({distributionSetup:{version:1,pluginVersion:this.manifest.version,backupsEnabled:!!backupsEnabled}});
   saved=true;

@@ -1,3 +1,4 @@
+const {dedicated:Scope}=require('./library-scope');
 const Health=require('./library-health');
 const {Notice,Modal,Setting}=require('obsidian');
 const fs=require('fs').promises,path=require('path'),os=require('os'),crypto=require('crypto');
@@ -161,7 +162,7 @@ module.exports=class LibraryMaintenance {
   for(const f of v.getMarkdownFiles()){
    const m=p.fields(f);
    const kind=['research-annotation','imported-annotation'].includes(m.type)?'annotation':
-    m.type==='research-result'?'result':m.type==='paper-annotation-index'?'index':f.path.startsWith('References/')?'paper':null;
+    m.type==='research-result'?'result':m.type==='paper-annotation-index'?'index':Scope.isReference(f.path)?'paper':null;
    if(!kind)continue;
    const pdf=typeof m.source_pdf==='string'&&m.source_pdf?m.source_pdf:kind==='paper'?p.paperInfo(f).path:null;
    records.push({kind,m,path:f.path,pdf});

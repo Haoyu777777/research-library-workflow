@@ -1,3 +1,4 @@
+const {dedicated:Scope}=require('./library-scope');
 const {Modal,Notice}=require('obsidian');
 const Scan=require('./housekeeping-scan');
 const labels={duplicates:'Identical copies',empty:'Empty notes',pdf:'Unregistered PDFs',excerpt:'Unlinked excerpts'};
@@ -41,7 +42,7 @@ async function scan(p,stale){
       if(ext==='md'){
         const raw=opened.get(path)??await v.read(f);
         notes.set(path,raw);hashes.set(path,Scan.digest(raw));
-        if(path.startsWith('References/')){
+        if(Scope.isReference(path)){
           const paper=p.paperInfo(f);if(paper.file)registered.add(paper.file.path);
         }
         for(const m of raw.matchAll(/\[\[([^|\]#]+)|\]\(([^)#]+)/g)){

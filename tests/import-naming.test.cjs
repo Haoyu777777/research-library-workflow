@@ -186,3 +186,16 @@ test('Inbox scan skips registered and unchanged ignored papers but shows changed
   const service=new PaperImport({app:{vault},references:()=>[{path:'example.md'}],pdfAnnotations:{data:{paperInboxIgnored:ignored}}});
   assert.deepEqual(Array.from(await service.pending(),f=>f.path),['changed.pdf','new.pdf']);
 });
+
+test('Conflicting draft evidence blocks online lookup and reserved draft destinations',async()=>{
+ const service=new PaperImport({app:{vault:{getAbstractFileByPath:()=>({children:[]})}}});
+ let calls=0;
+ service.get=service.lookup=async()=>{calls++;throw Error('unexpected request');};
+ const local={recordKind:'reading',source_pdf:'Library/Drafts/PDFs/Tree.pdf',identifier:'example'};
+ assert.match((await service.enrich(local)).message,/stays local/);
+ await assert.rejects(service.sourcePage('https://example.org',local),/classification/);
+ assert.equal(calls,0);
+ assert.equal(service.folderKind({record_kind:'reading'},'References/Drafts/Tree.md'),'draft');
+ assert.throws(()=>service.importFolders({recordKind:'reading',paperFolder:'Papers/Drafts'}));
+ assert.throws(()=>service.importFolders({recordKind:'reading',collection:'Drafts'}));
+});

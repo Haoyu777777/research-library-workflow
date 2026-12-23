@@ -1,3 +1,4 @@
+const {dedicated:Scope}=require('./library-scope');
 // A view of the indexed paper versions. The native file tree stays untouched.
 const VIEW='research-library-folders';
 const compare=(a,b)=>a.localeCompare(b,undefined,{numeric:true,sensitivity:'base'});
@@ -107,7 +108,7 @@ function install(p,Search){
    const host=this.contentEl;host.empty();host.addClass('rl-folders');
    const top=host.createDiv({cls:'rl-folder-links'});
    const button=(el,title,action)=>p.button(el,title,action);
-   button(top,'Home',()=>p.open('Home.md'));
+   button(top,'Home',()=>p.open(Scope.paths.home));
    for(const tab of ['Notebook','Review'])button(top,tab,()=>p.openSection(tab,p.projects.active()));
    button(top,'Help',()=>p.openHelp());
    const scope=host.createDiv({cls:'rl-folder-scope'});

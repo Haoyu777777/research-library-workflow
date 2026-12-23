@@ -1,3 +1,4 @@
+const {dedicated:Scope}=require('./library-scope');
 const {Notice,Modal,Setting,parseYaml}=require('obsidian');
 const contentStream=require('./pdf-content-stream');
 const Recovery=require('./recovery-journal');
@@ -70,7 +71,7 @@ module.exports=class DeletionSync {
     // Include papers whose last mark was removed. Their paper note still
     // needs a verified edition even when no annotation notes remain.
     for(const note of notes){
-      if(!note.path.startsWith('References/'))continue;
+      if(!Scope.isReference(note.path))continue;
       const pdf=this.plugin.fields(note)?.source_pdf;
       if(pdf&&this.journal&&!paths.has(pdf)){
         const state=this.states[pdf];

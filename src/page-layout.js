@@ -1,3 +1,4 @@
+const {dedicated:Scope}=require('./library-scope');
 // Presentation only. Never rewrite existing Markdown to remove empty prompts.
 const proofTitle='Possible changes / proof ideas';
 const emptyOriginal=new Set(['*No typed comment was attached.*','*No typed comment was attached to this highlight.*']);
@@ -16,7 +17,7 @@ function sections(text){
  return {lines,unclosed:!!fence||math,heads:heads.map((h,i)=>({...h,end:heads[i+1]?.line??lines.length}))};
 }
 function blankRanges(path,raw){
- const annotation=path.startsWith('Annotations/'),paper=path.startsWith('References/');
+ const annotation=path.startsWith('Annotations/'),paper=Scope.isReference(path);
  if(!annotation&&!paper)return [];
  const {lines,heads}=sections(raw),ranges=[];
  if(!raw.includes('```research-library\n'+(annotation?'annotation':'paper')+'\n```'))return [];

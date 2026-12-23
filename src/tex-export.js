@@ -1,3 +1,4 @@
+const {dedicated:Scope}=require('./library-scope');
 const Desktop=require('./desktop');
 const {Modal,Notice}=require('obsidian');
 const Compiler=require('./tex-compile');
@@ -40,7 +41,7 @@ async function prepare(p,selected,work){
   });
   const page=blocks.length&&m.type==='research-note'?'\\clearpage\n':'';
   const parts=[page+'\\RLheading{'+Format.latex(e.title)+'}'];
-  if(e.localOnly)warnings.add('Includes private material. Check before sharing.');
+  if(Scope.isPrivate(e))warnings.add('Includes private material. Check before sharing.');
   if(m.type==='research-note'){
    const note=render(body.replace(/^# .+$/m,''));
    if(!note)throw Error('Write some text in '+e.title+' before exporting.');
@@ -128,7 +129,7 @@ class ExportModal extends Modal{
     box.checked=this.selected.has(e.file);
     box.onchange=()=>{if(box.checked)this.selected.add(e.file);else this.selected.delete(e.file);count();};
     const desc=label.createDiv({text:e.title});
-    desc.createEl('small',{text:[e.type==='note'?'Notebook':e.kind,source,e.localOnly?'Private':''].filter(Boolean).join(' · ')});
+    desc.createEl('small',{text:[e.type==='note'?'Notebook':e.kind,source,Scope.isPrivate(e)?'Private':''].filter(Boolean).join(' · ')});
    }
    if(!list.childElementCount)list.createEl('p',{text:'No matching items. Save a result, classify a passage or write a notebook entry.'});
   };

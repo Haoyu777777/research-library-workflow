@@ -1,6 +1,11 @@
 # Changelog
 
-## Unreleased — 0.4.0
+## Unreleased — 0.4.1
+
+- Centralize library paths and paper ownership checks. Continue to require a dedicated vault.
+- Keep linked comments and results private when a draft syncs out of order or has conflicting metadata.
+
+## 0.4.0 — Windows and macOS alpha
 
 - Keep search order consistent with the selected sort, separate saved statements from suggestions and preserve transcription checks on statements with diagrams.
 - Preserve keyboard focus on paper filters and confine research typography to library pages.
@@ -8,7 +13,7 @@
 
 - Explore a fictional paper, comments, an adaptation, a proof dependency and a notebook question without creating example files.
 - Follow four first steps on Home in new vaults. Dismiss the panel or bring it back through More → Getting started.
-- Clarify empty library views and point installation instructions to the 0.3.0 desktop ZIP.
+- Clarify empty library views.
 
 ## 0.3.0 — Windows and macOS alpha
 

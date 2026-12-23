@@ -11,6 +11,9 @@ function plan(data,marked,target){
  if(!next)return blocked('Check the installed plugin version and reopen the vault.');
  if(!data&&!marked)return {kind:'new'};
  if(!setup||!marked)return blocked('Home and the library settings do not match. Finish syncing or restore a backup before continuing.');
+ if((Object.hasOwn(setup,'libraryRoot')&&setup.libraryRoot!=='')||
+    (Object.hasOwn(setup,'mode')&&setup.mode!=='dedicated'))
+  return blocked('This plugin version requires a dedicated library vault.');
  if(setup.version!==1)return blocked('Unsupported library format. Check for a compatible plugin release before opening this library.');
  if(!Object.hasOwn(setup,'pluginVersion'))return {kind:'upgrade',from:'legacy',target};
  const previous=version(setup.pluginVersion);

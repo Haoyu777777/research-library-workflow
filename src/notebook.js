@@ -1,3 +1,4 @@
+const {dedicated:Scope}=require('./library-scope');
 const Desktop=require('./desktop');
 const {Modal}=require('obsidian');
 const {randomUUID}=require('crypto');
@@ -131,7 +132,7 @@ module.exports=class Notebook{
    }))});
   }
   const names=p.projects.all().filter(t=>m.projects?.includes(t.id)).map(t=>t.title);
-  const actions=p.pageToolbar(el,{pinned:m.review_pinned,context:[names.join(', ')||'No project',m.notebook_archived?'Archived':'',m.local_processing_only?'Local only':''].filter(Boolean).join(' · '),
+  const actions=p.pageToolbar(el,{pinned:m.review_pinned,context:[names.join(', ')||'No project',m.notebook_archived?'Archived':'',Scope.isPrivate(m)?'Local only':''].filter(Boolean).join(' · '),
    primary:{title:'Notebook',action:()=>this.open(m.projects?.[0]||'*')},
    secondary:[{title:'Dependencies',action:()=>p.proofs.open(file)}],menu,label:'More note actions'});
   actions.insertBefore(kind,actions.querySelector('.research-more-button'));

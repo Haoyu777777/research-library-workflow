@@ -1,12 +1,12 @@
+const {dedicated:Scope}=require('./library-scope');
 // Prepare asynchronous note controls offscreen. Ordinary autosave/index events
 // must not remove focused buttons, reopen menus or resize the editor widget.
 module.exports=class StableNoteView {
   static managedPage(file,cache){
     if(!file)return false;
     const m=cache?.frontmatter;
-    return file.path==='Home.md'||file.path==='Search and review.md'||file.path.startsWith('Help/')||
-      (file.path.startsWith('References/')&&!!m?.source_pdf)||
-      /^(?:research-(?:annotation|citation-list|draft|home|note|project|result|search)|annotation-catalog|imported-annotation|paper-annotation-index|project-review-sheet)$/.test(m?.type);
+    return file.path===Scope.paths.home||file.path===Scope.paths.review||Scope.under(file.path,'help')||
+      Scope.ownsNote(file.path,m);
   }
   static hasPageTitle(file,cache){
     if(!file||!cache)return false;

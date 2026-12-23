@@ -1,3 +1,4 @@
+const {dedicated:Scope}=require('./library-scope');
 const Desktop=require('./desktop');
 const {Modal,Setting,ButtonComponent,Notice,FileView,parseYaml}=require('obsidian');
 const {randomUUID,createHash}=require('crypto');
@@ -52,10 +53,10 @@ module.exports=class Citations {
  lastList(project){try{return localStorage.getItem('research-citations:'+this.app.vault.adapter.basePath+':'+project);}catch{return null;}}
  async read(file){const raw=await this.app.vault.read(file);return {file,raw,m:header(raw)};}
  async lists(){const out=[];for(const f of this.app.vault.getMarkdownFiles().filter(f=>f.path.startsWith('Citation lists/'))){const r=await this.read(f);if(r.m.type==='research-citation-list')out.push(r);}return out.sort((a,b)=>String(a.m.title).localeCompare(String(b.m.title)));}
- paperId(m){return m.record_kind==='draft'||m.local_processing_only?null:m.id||m.citekey||null;}
- canAdd(file,reference){return !!this.paperId(this.plugin.fields(reference))&&(file===reference||this.plugin.fields(file).selection!=='dismissed');}
+ paperId(m,file){return Scope.isPrivate({file,m})?null:m.id||m.citekey||null;}
+ canAdd(file,reference){return !!this.paperId(this.plugin.fields(reference),reference)&&(file===reference||this.plugin.fields(file).selection!=='dismissed');}
  catalog(){const papers=[],results=[],byKey=new Map(),duplicates=new Set();const add=row=>{if(byKey.has(row.key))duplicates.add(row.key);else byKey.set(row.key,row);};
-  for(const file of this.plugin.references()){const m=this.plugin.fields(file),id=this.paperId(m);if(!id)continue;const row={kind:'paper',key:'paper:'+id,id,file,title:m.title||file.basename,detail:[labelAuthors(m),m.issued?.['date-parts']?.[0]?.[0]||m.year||'Year unknown',m.pdf_version].filter(Boolean).join(' · ')};row.paper=row;papers.push(row);add(row);}
+  for(const file of this.plugin.references()){const m=this.plugin.fields(file),id=this.paperId(m,file);if(!id)continue;const row={kind:'paper',key:'paper:'+id,id,file,title:m.title||file.basename,detail:[labelAuthors(m),m.issued?.['date-parts']?.[0]?.[0]||m.year||'Year unknown',m.pdf_version].filter(Boolean).join(' · ')};row.paper=row;papers.push(row);add(row);}
   for(const file of this.plugin.results('*')){const m=this.plugin.fields(file);if(m.selection==='dismissed')continue;const source=this.plugin.referenceFor(file.path),paper=papers.find(p=>p.file===source);if(!paper)continue;const id=m.id||m.transcription_id,row={kind:'result',key:id?'result:'+id:'path:'+file.path,id,file,paper,title:m.title||file.basename,detail:[m.kind||'result',m.selection==='accepted'?'Saved result':'Suggestion — not accepted',paper.title].join(' · ')};results.push(row);add(row);}
   papers.sort((a,b)=>a.title.localeCompare(b.title));results.sort((a,b)=>a.title.localeCompare(b.title));return {papers,results,byKey,duplicates};
  }

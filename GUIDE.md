@@ -6,10 +6,10 @@
 
 | Symptom | What to check |
 | --- | --- |
-| I cannot find the plugin in Browse. | Download the [0.3.0 desktop ZIP](https://github.com/Haoyu777777/research-library-workflow/releases/download/0.3.0/research-library-workflow-0.3.0-desktop-alpha.zip). The source ZIP is for developers. |
+| I cannot find the plugin in Browse. | Download the [0.4.0 desktop ZIP](https://github.com/Haoyu777777/research-library-workflow/releases/download/0.4.0/research-library-workflow-0.4.0-desktop-alpha.zip). The source ZIP is for developers. |
 | The plugin does not appear after I copy it. | Check that `.obsidian/plugins/research-library-workflow/main.js` exists beside `manifest.json` and `styles.css`. Remove an extra level of nesting if needed. If you changed the vault configuration folder, use its `plugins` directory. Reload Obsidian. |
 | Setup does not offer Create my research library. | Read the reason above the buttons. Enable PDF++, move the default Welcome note outside an empty test vault if needed, then select **Check again**. Keep existing collections intact. |
-| I cannot highlight selected text. | Check that PDF++ is enabled and allows native PDF editing. Open an editable local copy of the PDF. In the development build, right-click the selected passage and choose **Why can’t I mark this PDF?** for details. |
+| I cannot highlight selected text. | Check that PDF++ is enabled and allows native PDF editing. Open an editable local copy of the PDF. Right-click the selected passage and choose **Why can’t I mark this PDF?** for details. |
 | How do I write on an earlier highlight? | Open **Home → Comments**, choose the paper and select **Add comment**. In a comment, **More → Keep highlight only** removes the comment while retaining the mark. |
 | A highlight or link is missing. | Check that the same PDF version is available locally. Open **Home → More → Library Health → Check PDFs**. Compare any saved copies before restoring them. |
 | I removed an item from review. | Search for the original note on Home. Removing an item from the review sheet keeps the note. After a confirmed annotation deletion, try **Undo annotation deletion** in the command palette. |
@@ -50,7 +50,7 @@ Open **Home → More → AI transcription settings → Find local models**. Disc
 
 ## Upgrading a public installation
 
-**Upgrading to the 0.3.0 alpha or a newer development build.** This procedure applies to an existing public Research Library installation, including the setup format used by 0.1.1 and 0.2.0.
+**Upgrading to the 0.4.0 alpha or a newer development build.** This procedure applies to an existing public Research Library installation, including the setup format used by 0.1.1 and 0.2.0.
 
 1. Finish syncing, close the vault on every device and keep a copy of your previous plugin files. Replace only `main.js`, `manifest.json` and `styles.css`. Preserve the plugin folder and all user data in it.
 2. Open the vault on one computer. **Later** leaves the plugin inactive. Run **Set up research library** to return. **Back up and upgrade** creates and verifies a one-time local ZIP before recording the version. Allow space for a temporary copy and the archive. The daily backup preference stays unchanged.

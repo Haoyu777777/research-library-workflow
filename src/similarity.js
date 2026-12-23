@@ -1,13 +1,11 @@
+const {dedicated:Scope}=require('./library-scope');
 const {canonical}=require('./math-search');
 const stop=new Set(('not arxiv edition reading draft source imported version snapshot local pdf comment typed attached page about above after again all also and any are assume assumptions authors because before between both can check comment comments theorem corollary could definition details does each equation every example exists for from given has have here highlight highlighted idea ideas implies into its just lemma let math may more must need notes only original other page paper passage possible proof proposition question questions result results saved see should show since some source statement such suppose text than that the their then there these they this those thoughts thus use used using want what when where which will with would your begin end left right frac mathrm mathbb mathcal mathbf operatorname cdot dots ldots sqrt langle rangle leq geq').split(' '));
 function usable(e){
  return !!e&&!e.dismissed&&!e.m.notebook_archived&&
   (['paper','draft','annotation'].includes(e.type)||e.type==='result'&&e.m.selection==='accepted'||e.m.type==='research-note');
 }
-// A synced comment can arrive before the private paper that owns it.
-const privateItem=e=>!!(e.localOnly||e.m.local_processing_only||e.type==='draft'||e.m.record_kind==='draft'||
- e.parent?.m?.record_kind==='draft'||e.parent?.m?.local_processing_only||
- e.m.source_pdf?.startsWith?.('Drafts/')||e.m.reference?.startsWith?.('References/Drafts/'));
+const privateItem=Scope.isPrivate;
 // Match these spelling variants only inside recognizable notation. A free τ,
 // a different group index or a prime power must not become the same feature.
 function words(line){

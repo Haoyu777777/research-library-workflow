@@ -1,3 +1,4 @@
+const {dedicated:Scope}=require('./library-scope');
 const {createHash}=require('crypto');
 const digest=data=>createHash('sha256').update(data).digest('hex');
 const ignored=path=>path.split('/').some(s=>s.startsWith('.'))||/^(?:Help|Templates|Exports|Sources|_Naming staging)\//i.test(path);
@@ -27,7 +28,7 @@ function inspect({files,notes,links,registered,protectedNames,protectedNotes,has
     if(pdf)pdfs.push(path);
     if(notes.has(path)&&!notes.get(path).trim()){
       if(!/^(?:References|Annotations|Results|Drafts|Projects|Inbox)\//i.test(path)&&
-        !['Home.md','Search and review.md'].includes(path)&&!links.has(path)&&!protectedNotes.has(path))empty.push(path);
+        ![Scope.paths.home,Scope.paths.review].includes(path)&&!links.has(path)&&!protectedNotes.has(path))empty.push(path);
       continue;
     }
     if(!hash||(!pdf&&!notes.has(path)))continue;

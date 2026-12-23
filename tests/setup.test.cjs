@@ -8,6 +8,7 @@ test('Every maintained guide links only to installed guide/page targets and vali
 function distribution(){
   const files=new Map(),deleted=[],mod={exports:{}};
   const modules={
+    './library-scope':require('../src/library-scope'),
     obsidian:{Modal:class{},PluginSettingTab:class{},Notice:class{}},
     './setup-policy':require('../src/setup-policy'),'./main':class{},
     './guide-assets':{'Help/A.md':'A','Help/B.md':'B','Help/C.md':'C','Help/D.md':'D'}

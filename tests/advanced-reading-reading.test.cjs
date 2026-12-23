@@ -30,7 +30,7 @@ test('quick jumps and paused sessions cannot replace progress',()=>{
 });
 const fs=require('node:fs');
 const source=fs.readFileSync(require.resolve('../src/main'),'utf8');
-const statusAction=Function('return ({'+source.slice(source.indexOf('  readingStatusAction(file){'),source.indexOf('  resultCopyAction('))+'}).readingStatusAction')();
+const statusAction=Function('Scope','return ({'+source.slice(source.indexOf('  readingStatusAction(file){'),source.indexOf('  resultCopyAction('))+'}).readingStatusAction')(require('../src/library-scope').dedicated);
 function devices(saved){
  const ref={path:'References/Example.md'},live={source_pdf:'book.pdf',source_sha256:'one',reading_status:'read'};
  if(saved)live.reading_place={...saved};

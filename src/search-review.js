@@ -1,3 +1,4 @@
+const {dedicated:Scope}=require('./library-scope');
 const ResultLayout=require('./result-layout');
 const {Modal,Setting,Notice,MarkdownRenderChild,parseYaml}=require('obsidian');
 const {createHash}=require('crypto');
@@ -41,7 +42,7 @@ function questionSections(body){
  return found.filter(Boolean).join('\n\n');
 }
 function makeEntry(file,raw,m){
- let type;if(['research-annotation','imported-annotation'].includes(m.type))type='annotation';else if(m.type==='research-result')type='result';else if(file.path.startsWith('References/'))type=m.record_kind==='draft'?'draft':'paper';else if(m.type==='research-project'||m.type==='research-note'||/^(Notes|Proofs)\//.test(file.path))type='note';else return null;
+ let type;if(['research-annotation','imported-annotation'].includes(m.type))type='annotation';else if(m.type==='research-result')type='result';else if(Scope.isReference(file.path))type=Scope.isPrivate({file,m})?'draft':'paper';else if(m.type==='research-project'||m.type==='research-note'||/^(Notes|Proofs)\//.test(file.path))type='note';else return null;
  const body=raw.replace(/^---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/,''),parts=sections(body);
  const excluded=new Set(['source passage','your original comment','bibliography','reference details','your annotations','annotations','published statement','statement','source']);
  const ownText=Object.entries(parts).filter(([name])=>!excluded.has(name)).map(([,value])=>value).join('\n').trim();
@@ -52,7 +53,7 @@ function enrich(entry,parent,projectIDs){
  const hasQuestions=kind==='question'||!!entry.questionSection.trim(),resolved=hasQuestions&&m.question_status==='resolved'&&(!m.resolved_question_hash||m.resolved_question_hash===fingerprint(questionText));
  const context=parent?.m || m,authors=authorNames(context.author).join(', ');
  const metadata=[entry.title,context.title,authors,m.citekey,context.citekey,context.pdf_version,context.original_relative_path,m.collection,context.collection,...projectIDs].filter(Boolean).join(' ');
- return {...entry,parent,authors,kind,projectIDs,questionText,hasQuestions,resolved,pinned:m.review_pinned===true,dismissed:entry.type==='result'&&m.selection==='dismissed',needsReview:['paper','draft'].includes(entry.type)?m.metadata_status!=='checked':entry.type==='result'&&m.selection==='accepted'&&ResultStatus.transcriptionState(m,entry.statement)!=='checked',localOnly:!!(m.local_processing_only||context.local_processing_only),fields:{title:normalize(entry.title),noteTitle:['paper','draft'].includes(entry.type)?'':bibliographic(entry.title),writing:normalize(entry.ownText),statement:normalize(entry.statement),comment:normalize(entry.originalComment),passage:normalize(entry.passage),metadata:normalize(metadata),paperTitle:bibliographic(context.title),author:bibliographic(authorAliases(context.author)),filename:bibliographic([entry.path,context.source_pdf,context.original_relative_path].filter(Boolean).join(' '))}};
+ return {...entry,parent,authors,kind,projectIDs,questionText,hasQuestions,resolved,pinned:m.review_pinned===true,dismissed:entry.type==='result'&&m.selection==='dismissed',needsReview:['paper','draft'].includes(entry.type)?m.metadata_status!=='checked':entry.type==='result'&&m.selection==='accepted'&&ResultStatus.transcriptionState(m,entry.statement)!=='checked',localOnly:Scope.isPrivate({...entry,parent}),fields:{title:normalize(entry.title),noteTitle:['paper','draft'].includes(entry.type)?'':bibliographic(entry.title),writing:normalize(entry.ownText),statement:normalize(entry.statement),comment:normalize(entry.originalComment),passage:normalize(entry.passage),metadata:normalize(metadata),paperTitle:bibliographic(context.title),author:bibliographic(authorAliases(context.author)),filename:bibliographic([entry.path,context.source_pdf,context.original_relative_path].filter(Boolean).join(' '))}};
 }
 function queryEntries(entries,state){
  const tokens=terms(state.q).filter(t=>!/^[-–—]+$/.test(t)&&(!(state.target==='papers'||['title','author'].includes(state.match))||bibliographic(t))),weights={title:8,noteTitle:8,writing:5,statement:5,comment:4,passage:3,metadata:1,paperTitle:12,author:10,filename:2};

@@ -1,3 +1,4 @@
+const {dedicated:Scope}=require('./library-scope');
 const Start=require('./onboarding');
 // One project scope, shared by each Home section and the inline search.
 const tabs=['Papers','Comments','Results','Notebook','Review'];
@@ -108,7 +109,7 @@ function render(p,el,bar,refs,{Search,Reading,menu}){
    }
   }
   const tools=body.createDiv({cls:'research-actions rl-home-paperbar'});
-  const drafts=sources.filter(f=>p.fields(f).record_kind==='draft').length;
+  const drafts=sources.filter(f=>Scope.isPrivate({file:f,m:p.fields(f)})).length;
   tools.createSpan({cls:'rl-home-summary',text:[['paper',sources.length-drafts],['draft',drafts]].map(([word,n])=>n+' '+word+(n===1?'':'s')).join(' · ')});
   if(!hasAdd)button(tools,'Add paper',addPaper,true);
   button(tools,'New folder',newFolder);

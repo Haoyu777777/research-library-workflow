@@ -1,3 +1,4 @@
+const {dedicated:Scope}=require('./library-scope');
 const {Notice}=require('obsidian');
 const storeKey='research-library-progress-v1';
 const edition=m=>m.source_sha256||null;
@@ -10,7 +11,7 @@ function latest(m,local){
  return [local,m.reading_place].filter(pos=>valid(pos,id)).sort((a,b)=>b.time-a.time)[0];
 }
 function state(m,pos){
- if(m.record_kind==='draft')return 'draft';
+ if(Scope.isPrivate(m))return 'draft';
  if(m.reading_status==='read')return 'read';
  return pos||m.reading_status==='reading'?'progress':'unread';
 }
@@ -29,7 +30,7 @@ class ReadingProgress{
  get(m){return latest(m,this.local[edition(m)]);}
  label(m){
   const pos=this.get(m);
-  return pos?'Resume · p. '+pos.page:m.record_kind==='draft'?'Read draft':'Read PDF';
+  return pos?'Resume · p. '+pos.page:Scope.isPrivate(m)?'Read draft':'Read PDF';
  }
  refresh(){if(this.dirty){this.dirty=false;this.app.workspace.trigger('research-reading-updated');}}
  pause(path){this.sessions.set(path,{paused:true});this.pending=null;}

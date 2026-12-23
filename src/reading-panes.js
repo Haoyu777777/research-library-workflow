@@ -1,3 +1,4 @@
+const {dedicated:Scope}=require('./library-scope');
 // Only route the library's own navigation. Leave auxiliary windows and sidebars alone.
 const pathOf=l=>l.view?.file?.path||l.getViewState?.().state?.file;
 const kind=l=>l.getViewState?.().type||l.view.getViewType();
@@ -57,7 +58,7 @@ function install(p){
   if(!row||row.querySelector('input,[contenteditable=true]'))return;
   const file=v.getAbstractFileByPath(row.dataset.path);
   if(!file||!['pdf','md'].includes(file.extension))return;
-  if(!/^(?:Papers|Drafts|Annotations|Results|References|Notes|Projects|Review|Exports)\//.test(file.path)&&file.path!=='Home.md')return;
+  if(!/^(?:Papers|Drafts|Annotations|Results|References|Notes|Projects|Review|Exports)\//.test(file.path)&&file.path!==Scope.paths.home)return;
   event.preventDefault();event.stopPropagation();
   p.run(()=>file.extension==='pdf'?p.openReadingTab(file,{fresh:false}):p.open(file.path));
  },true);
