@@ -255,6 +255,11 @@ module.exports=class ResearchLibraryDistribution extends Core {
     if(!status.folder.scope.active())throw Error(Folder.mismatch);
     this.libraryScope=status.folder.scope;
     this.folderIdentity=status.folder.identity;
+    const Naming=require('./naming'),check=new Naming(this),unfinished=await check.interrupted();
+    if(unfinished){
+     check.reviewInterrupted(unfinished);
+     throw Error('Library paused until the interrupted rename has been checked.');
+    }
    }
    this.setupIcon?.remove();this.requireCurrentSetup=true;await super.onload();await this.projectReady;await this.annotationWorkflow.organizationReady;await this.searchReview.ready;this.activeCore=true;})();try{return await this.activating;}finally{this.activating=null;}}
 };

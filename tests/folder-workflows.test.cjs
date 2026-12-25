@@ -212,3 +212,152 @@ test('interrupted shared move rolls back both files and reference before retry',
  assert.equal(ref.path,note);assert.equal(pdf.path,source);assert.equal(ref.data,original);
  assert.equal(JSON.parse(log.get(naming.journalPath())).phase,'rolled back');
 });
+
+async function exchange(target,insensitive=false){
+ const h=movingFixture(),{naming,vault,files,ref,pdf,book,plugin}=h;
+ const put=(name,data)=>{const f={path:root+'/'+name,extension:name.split('.').pop(),data};files.set(f.path,f);return f;};
+ const second=put('Papers/Bird.pdf',Buffer.from('second paper'));
+ const other=put('References/Bird.md','---\nrecord_kind: reading\ntitle: Bird\nsource_pdf: '+second.path+'\n---\nSecond note');
+ const comment=put('Annotations/Tree/A.md','---\ntype: research-annotation\nsource_pdf: '+pdf.path+'\nsource_link: '+pdf.path+'#page=2&annotation=4R\n---\nObservation');
+ const result=put('Results/Tree/B.md','---\ntype: research-result\nreference: '+ref.path+'\nsource_annotation: '+comment.path+'\nsource_pdf: '+pdf.path+'\n---\nArgument');
+ const list=put('Citation lists/List.md','---\ntype: research-citation-list\npaper_ids: ["one","two"]\n---\n[['+ref.path+'|first]] [['+other.path+'|second]]');
+ if(insensitive){
+  vault.getAbstractFileByPathInsensitive=name=>[...files.values()].find(f=>f.path.toLowerCase()===name.toLowerCase());
+  const exists=vault.adapter.exists;
+  vault.adapter.exists=name=>exists(name)||!!vault.getAbstractFileByPathInsensitive(name);
+ }
+ const rename=vault.rename;
+ vault.rename=(f,to)=>{
+  assert(!files.has(to)&&!vault.getAbstractFileByPathInsensitive?.(to),'occupied target');
+  rename(f,to);
+ };
+ const pairs=[[pdf,target+'.pdf'],[ref,target+'.md']];
+ if(target==='Bird')pairs.push([second,'Tree.pdf'],[other,'Tree.md']);
+ if(target==='Chain')pairs.splice(0,pairs.length,[pdf,'Bird.pdf'],[second,'Cloud.pdf'],[ref,'Bird.md'],[other,'Cloud.md']);
+ const plan={id:'fixture',moves:pairs.map(([f,t])=>({from:f.path,to:f.path.replace(/[^/]+$/,t)})),records:await naming.records(),groups:[],titles:[],links:{}};
+ return {...h,plan,comment,result,list,second,other};
+}
+for(const target of ['tree','Bird','Chain'])test('shared library preserves identity and links during '+target,async()=>{
+ const h=await exchange(target,true),{naming,plan,pdf,ref,book,plugin,comment,result,list,second,other,files}=h;
+ const out=await naming.apply(plan);
+ assert.equal(out.moves,plan.moves.length);
+ assert.equal(pdf.path,plan.moves[0].to);
+ assert.equal(plugin.fields(ref).source_pdf,pdf.path);
+ assert.equal(plugin.fields(other).source_pdf,second.path);
+ assert.equal(plugin.fields(comment).source_link,pdf.path+'#page=2&annotation=4R');
+ assert.equal(plugin.fields(result).reference,ref.path);
+ assert.equal(plugin.fields(result).source_pdf,pdf.path);
+ assert.deepEqual(plugin.fields(list).paper_ids,['one','two']);
+ assert(list.data.includes('[['+ref.path+'|first]] [['+other.path+'|second]]'));
+ assert(book.data.includes('[['+ref.path+'|source]]'));
+ assert.equal(files.get(pdf.path).data,bytes);
+ assert.equal(String(files.get(second.path).data),'second paper');
+ assert(![...files.keys()].some(k=>k.includes('rl-move-')));
+ assert.equal(files.get('Papers/Tree.pdf').data,'untouched');
+});
+test('a provider failure after each staging or final rename rolls back a swap',async()=>{
+ for(let at=1;at<=8;at++){
+  const {vault,files,naming,plan,log}=await exchange('Bird',true),rename=vault.rename;
+  const original=[...files].filter(([,f])=>!f.children).map(([path,f])=>[path,f,f.data]);
+  let count=0;
+  vault.rename=(f,to)=>{rename(f,to);if(++count===at)throw Error('interrupted');};
+  await assert.rejects(naming.apply(plan),/Original paths restored/);
+  for(const [path,f,data] of original){assert.equal(files.get(path),f);assert.equal(f.data,data);}
+  assert.equal(JSON.parse(log.get(naming.journalPath())).phase,'rolled back');
+ }
+});
+test('a foreign case collision and duplicate targets stop before any file moves',async()=>{
+ for(const clash of ['unrelated','duplicate']){
+  const {naming,plan,pdf,source,vault,log}=await exchange('Bird',true);
+  plan.moves[0].to=clash==='duplicate'?plan.moves[2].to.toUpperCase().replace(/^.*PAPERS\//,root+'/Papers/'):root+'/Papers/foreign.pdf';
+  if(clash==='unrelated')vault.create(root+'/Papers/Foreign.pdf','unrelated');
+  await assert.rejects(naming.apply(plan),/unavailable/);
+  assert.equal(pdf.path,source);assert.equal(log.size,0);
+ }
+});
+
+test('the real preview handles a case-only correction and then has nothing left to move',async()=>{
+ const {naming,pdf,ref,files,vault,book}=movingFixture();
+ vault.getAbstractFileByPathInsensitive=name=>[...files.values()].find(f=>f.path.toLowerCase()===name.toLowerCase());
+ await naming.apply(await naming.plan());
+ const canonical=pdf.path;
+ await vault.rename(pdf,canonical.toLowerCase().replace(/^.*papers\//,root+'/Papers/'));
+ ref.data=ref.data.replace(canonical,pdf.path);
+ book.data+='\n[['+pdf.path+']]';
+ const plan=await naming.plan();
+ assert(plan.moves.some(m=>m.from===pdf.path&&m.to===canonical));
+ await naming.apply(plan);
+ assert.equal(pdf.path,canonical);
+ assert.deepEqual((await naming.plan()).moves,[]);
+});
+test('an ordinary folder move preserves code and rebases relative links to stationary notes',async()=>{
+ const {naming,ref,dest,book,source}=movingFixture();
+ const example='~~~md\n[['+source+']]\n~~~\n'+String.fromCharCode(96)+'[['+source+']]'+String.fromCharCode(96);
+ book.data+='\n'+example;
+ ref.data+='\n[idea](../Notes/Idea.md#thought)';
+ await naming.apply(await naming.planPaperMove(ref,dest));
+ assert(ref.data.endsWith('[idea](../../../Notes/Idea.md#thought)'));
+ assert(book.data.endsWith(example));
+});
+test('rollback of link updates after a shared swap restores every original byte',async()=>{
+ const {naming,vault,plan,files,result}=await exchange('Bird',true);
+ const originals=[...files].filter(([,f])=>!f.children).map(([p,f])=>[p,f,f.data]);
+ const process=vault.process;
+ let injected=false;
+ vault.process=(file,fn)=>{
+  process(file,fn);
+  if(file===result&&!injected){injected=true;throw Error('provider error after save');}
+ };
+ await assert.rejects(naming.apply(plan),/Original paths restored/);
+ assert(injected);
+ for(const [p,f,data] of originals){assert.equal(files.get(p),f);assert.equal(f.data,data);}
+});
+test('unfinished moves block a second operation and require verified originals after restart',async()=>{
+ const {naming,plan,plugin,pdf,source,vault,log,ref}=await exchange('Bird',true);
+ const rename=vault.rename;
+ let count=0;
+ vault.rename=(f,to)=>{if(count++>0)throw Error('offline');rename(f,to);};
+ await assert.rejects(naming.apply(plan),/interrupted/);
+ const restarted=new (require('../src/naming'))(plugin);
+ const entry=await restarted.interrupted();
+ assert.equal(entry.data.phase,'recovery needed');
+ assert.equal(entry.data.moves[0].stage,pdf.path);
+ assert.equal(plugin.paperImport.eligible(pdf),false);
+ await assert.rejects(restarted.apply(plan),/unfinished/);
+ await assert.rejects(restarted.verifyOriginals(entry),/Restore/);
+ rename(pdf,source);
+ const original=ref.data;ref.data+='new edit';
+ await assert.rejects(restarted.verifyOriginals(entry),/does not match/);
+ assert.equal(ref.data,original+'new edit');
+ ref.data=original;
+ log.set(naming.journalPath(),entry.raw+' ');
+ await assert.rejects(restarted.verifyOriginals(entry),/journal changed/);
+ await restarted.verifyOriginals(await restarted.interrupted());
+ assert.equal(await restarted.interrupted(),null);
+});
+test('on-disk shared swap preserves PDF bytes and unrelated files',async t=>{
+ const path=require('node:path'),base=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'library-move-'));
+ t.after(()=>fs.rmSync(base,{recursive:true,force:true}));
+ const {files,naming,plan,vault,pdf,second,ref}=await exchange('Bird');
+ const disk=name=>path.join(base,name);
+ for(const [name,f] of files){
+  fs.mkdirSync(disk(f.children?name:path.dirname(name)),{recursive:true});
+  if(!f.children)fs.writeFileSync(disk(name),f.data);
+ }
+ for(const dir of ['Papers','References']){
+  const path=root+'/'+dir;
+  if(!files.has(path))files.set(path,{path,children:[]});
+ }
+ const {rename,process,createFolder}=vault;
+ vault.adapter.getBasePath=()=>base;
+ vault.createFolder=p=>{fs.mkdirSync(disk(p),{recursive:true});return createFolder(p);};
+ vault.readBinary=f=>fs.readFileSync(disk(f.path));
+ vault.read=f=>fs.readFileSync(disk(f.path),'utf8');
+ vault.rename=(f,to)=>{assert(!fs.existsSync(disk(to)));fs.renameSync(disk(f.path),disk(to));rename(f,to);};
+ vault.process=(f,fn)=>{process(f,fn);fs.writeFileSync(disk(f.path),f.data);};
+ await naming.apply(plan);
+ assert.deepEqual(vault.readBinary(pdf),bytes);
+ assert.equal(String(vault.readBinary(second)),'second paper');
+ assert(vault.read(ref).includes(pdf.path));
+ assert.equal(fs.readFileSync(disk('Papers/Tree.pdf'),'utf8'),'untouched');
+});

@@ -30,6 +30,18 @@ Open the paper note → **More → Organize → Edit paper details**. Verify the
 
 For a larger cleanup, use **Home → More → Preview naming changes**. Review old/new paths before applying; applying creates a local backup. A stable library should propose no further changes on the next preview. Avoid bulk manual renaming of linked library files.
 
+## Rename or reorganize safely in a shared vault
+
+Finish syncing and close the vault on other devices. Use **Preview naming changes** to correct capitalization or exchange paper names. Use **Move to folder** on a paper for organization. The plugin can use temporary filenames during a swap. Do not edit or move files while it works.
+
+A name used by an unrelated file stays protected. If another note outside the library links to a moving file, review that link first. Private drafts stay in the draft area.
+
+## If a move stops
+
+The plugin tries to reverse the changes. If you see **Review interrupted rename** on reopening, keep the backup and all copies. Wait for sync. Compare the listed original, temporary and destination paths. Restore the originals and any linked notes from the pre-move backup if necessary. Do not overwrite later edits or discard files you have not compared.
+
+Choose **Verify restored files** and reopen the vault. Verification checks the paths and contents against the saved fingerprints. It never overwrites a paper. A mismatch keeps the library paused for review.
+
 Keep the metadata evidence you review with each paper. Current importing instructions are in [[Help/Library setup|Adding papers and projects]].
 
 [[Help/Start here|Help]] · [[Home|Library]]

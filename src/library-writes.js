@@ -132,6 +132,21 @@ function writes(plugin){
   await vault.rename(file,to);
   if(restore)moves.delete(file);else moves.set(file,{vault,from:name,to,registered:true});
  }
+ // Bind the entire route while the original reference still owns this PDF.
+ // Neither stage nor rollback can authorize an arbitrary third destination.
+ function paperRoute(file,paths){
+  const route=[...paths],origin=route[0];
+  live(file,origin);lib.requirePDF(file,origin);
+  if(!scope.root||route.length<2||route.length>3||route.some(name=>
+     !scope.paperPDF(name)||scope.isPrivatePath(name)!==scope.isPrivatePath(origin)))
+   stop('Choose a folder in the same paper or draft area.');
+  return async(from,to)=>{
+   if(!route.some((name,i)=>i>0&&((name===from&&route[i-1]===to)||(name===to&&route[i-1]===from))))
+    stop('Unexpected paper move.');
+   live(file,from);check(to,true);
+   await vault.rename(file,to);
+  };
+ }
  async function renameFile(file,to){
   const name=file.path;live(file,name);
   if(scope.root){
@@ -203,7 +218,7 @@ function writes(plugin){
    return text;
   });
  }
- return {movePaper,setupRoot,seed:(name,text)=>create('create',name,text,'setup'),checkFile:live,editorTarget,ensureFolder,moveIncoming,createPaper:(n,data)=>create('createBinary',n,data,'paper'),create:(n,data)=>create('create',n,data),createBinary:(n,data)=>create('createBinary',n,data),
+ return {paperRoute,movePaper,setupRoot,seed:(name,text)=>create('create',name,text,'setup'),checkFile:live,editorTarget,ensureFolder,moveIncoming,createPaper:(n,data)=>create('createBinary',n,data,'paper'),create:(n,data)=>create('create',n,data),createBinary:(n,data)=>create('createBinary',n,data),
   createFolder:n=>create('createFolder',n),process,processFrontMatter,modifyBinary,replace,renameFile,trash,rollback,removeStaging};
 }
 module.exports=writes;

@@ -433,7 +433,7 @@ module.exports=class PaperImport {
   this.plugin.register(()=>{this.closed=true;for(const timer of this.timers.values())clearTimeout(timer);this.timers.clear();});
   this.app.workspace.onLayoutReady(()=>{this.ready=(async()=>{await this.plugin.projectReady;await this.ensureTemplate();const pending=await this.pending();if(!this.closed&&pending.length)this.notice(pending.length+' PDFs need metadata confirmation.');})();this.ready.catch(error=>this.plugin.run(()=>{throw error;}));});
  }
- eligible(file){return discover(this.plugin).pdf(file);}
+ eligible(file){return discover(this.plugin).pdf(file)&&!/(?:^|\/)rl-move-[\da-f]{16}\.pdf$/i.test(file.path);}
  forgetPDF(path){
   for(const items of [this.timers,this.notified])for(const key of items.keys()){
    if(key===path||key.startsWith(path+'/')){
