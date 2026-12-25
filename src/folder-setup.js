@@ -20,6 +20,7 @@ const missing='Choose an existing parent folder and match its spelling. Only the
 async function preview(vault,root,guides,platform=process.platform){
  let scope;
  try{
+  if(/(?:^|\/)drafts(?:\/|$)/i.test(root))return {error:'Choose a library folder outside Drafts to keep reading papers separate from private drafts.'};
   scope=inFolder(root,vault.configDir||'.obsidian');
   if(/[\u202a-\u202e\u2066-\u2069]/.test(root)||root.split('/').some(name=>Buffer.byteLength(name)>255))
    return {error:invalid};

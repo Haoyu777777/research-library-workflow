@@ -18,7 +18,9 @@ class PaperProjectsModal extends Modal {
   onOpen(){this.modalEl.addClass('research-dialog');
     this.titleEl.setText('Projects for this paper');this.contentEl.createEl('p',{text:this.projects.plugin.fields(this.file).title || this.file.basename});
     const selected=new Set(this.projects.ids(this.projects.plugin.fields(this.file)));
-    for(const project of this.projects.all())new Setting(this.contentEl).setName(project.title).addToggle(c=>c.setValue(selected.has(project.id)).onChange(v=>v?selected.add(project.id):selected.delete(project.id)));
+    const available=this.projects.all();
+    const missing=[...selected].filter(id=>!available.some(p=>p.id===id)).map(id=>({id,title:'Missing project · '+id+' (uncheck to remove)'}));
+    for(const project of [...available,...missing])new Setting(this.contentEl).setName(project.title).addToggle(c=>c.setValue(selected.has(project.id)).onChange(v=>v?selected.add(project.id):selected.delete(project.id)));
     new Setting(this.contentEl).addButton(c=>c.setButtonText('Save projects').setCta().onClick(()=>this.projects.plugin.run(async()=>{await this.projects.assign(this.file,[...selected]);this.close();new Notice('Paper projects updated.');}))).addButton(c=>c.setButtonText('Cancel').onClick(()=>this.close()));
   }
 }
@@ -80,7 +82,7 @@ module.exports=class Projects {
     const folder=discover(this.plugin).scope.paths.projects;
     if(!this.app.vault.getAbstractFileByPath(folder))await libraryWrites(this.plugin).createFolder(folder);
     for(const file of discover(this.plugin).markdown('projects')){
-      const raw=await this.app.vault.read(file),fm=parseYaml(raw.match(/^---\n([\s\S]*?)\n---/)?.[1] || '') || {};
+      const raw=(await this.app.vault.read(file)).replace(/\r\n?/g,'\n'),fm=parseYaml(raw.match(/^---\n([\s\S]*?)\n---/)?.[1] || '') || {};
       if(fm.type==='research-project'){this.known[file.path]=fm;continue;}
       if(!raw.includes('```research-library\nproject\n```'))continue;
       const id=this.slug(file.basename),fields={type:'research-project',project_id:id,title:file.basename};this.known[file.path]=fields;await this.plugin.update(file,fields);

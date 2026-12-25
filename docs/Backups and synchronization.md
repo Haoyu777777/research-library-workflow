@@ -1,5 +1,15 @@
 # Backups and synchronization
 
+## After an interrupted PDF edit
+
+Before changing a library PDF, the plugin saves and verifies a temporary copy of the original in local application data outside the vault. This protection runs even when daily backups are off. Allow enough free space for one extra copy per PDF being edited. Successful verified saves remove the temporary copy.
+
+If you see a recovery notice, run **Show PDF recovery copies** in the command palette on the same computer. Open the saved PDF and compare it with the current paper. Keep both versions until you know which edits survived. The plugin never replaces a synced PDF at startup. Keep these copies private, especially for drafts, and delete them from the recovery folder after checking. A file ending in .partial is incomplete.
+
+For a missing comment or highlight, run **Review annotation recovery** first. A queued deletion pauses if the highlight changed or its identity is ambiguous.
+
+## Library backups
+
 **Regular folder backups** These ZIPs include supported library files, private drafts and a recovery journal. Back up unrelated notes, unimported files and vault settings separately. Inspect the ZIP in an empty location outside sync. Keep `library.json` and `files/` together. For a plugin upgrade, use the separate upgrade ZIP described below.
 
 Local backups are off by default. To enable them, open Settings → Research Library Workflow → Open setup and turn on Local backups. The backup command creates a ZIP and hash manifest outside the vault, and can run daily while enabled. Keep these files private. Each backup is extracted and checked against the snapshot before the ZIP is published.
@@ -15,7 +25,7 @@ Synchronization is supplied by your chosen external service. Research Library do
 
 1. In **Settings → Research Library Workflow → Upgrade backups**, choose **Show in File Explorer** or **Show in Finder** on the computer that upgraded. The Windows folder is `%LOCALAPPDATA%\Research Library Workflow\Upgrade Backups`. The macOS folder is `~/Library/Application Support/Research Library Workflow/Upgrade Backups`. Keep the ZIP and its manifest private. The filename shows the version you upgraded to.
 2. Close the vault on every device. Copy the ZIP into a new, empty folder outside sync and extract it there. Keep your working vault intact. Changes after the backup stay in the working vault.
-3. For a **folder library**, use the extracted folder containing both `.obsidian` and your library path. Its minimal setup retains the previous version and library identity. The archive includes supported research files and passive recovery history. Unrelated notes, unimported files, pending operations, preferences and plugin code stay out. Local backups start off in the copy. For a **dedicated vault**, the snapshot includes the newly installed plugin files and previous data. In either case, install only `main.js`, `manifest.json` and `styles.css` there with the previous release. In Finder, press Command–Shift–Period to see the hidden `.obsidian/plugins/research-library-workflow` folder. Keep the restored settings and recovery files.
+3. For a **folder library**, use the extracted folder containing your library path and your Obsidian configuration folder (normally `.obsidian`). Use the same configuration folder name when restoring. Its minimal setup retains the previous version and library identity. The archive includes supported research files and passive recovery history. Unrelated notes, unimported files, pending operations, preferences and plugin code stay out. Local backups start off in the copy. For a **dedicated vault**, the snapshot includes the newly installed plugin files and previous data. In either case, install only `main.js`, `manifest.json` and `styles.css` there with the previous release. In Finder, press Command–Shift–Period to see the hidden `.obsidian/plugins/research-library-workflow` folder. Keep the restored settings and recovery files.
 4. Open the extracted folder as a separate vault. Install PDF++ if needed and enable it before Research Library. Check notes, PDF links, highlights, settings and custom commands. Reconcile later edits before choosing which copy to keep. Avoid opening a live upgraded vault with older builds, which may lack downgrade protection.
 
 ## Check files and sync setup

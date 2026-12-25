@@ -5,13 +5,18 @@ const names = list => (list || []).map(a => typeof a==='string'?a:a.literal || [
 function sameWork(local, candidate) {
  if (norm(local.title).length<16 || norm(local.title)!==norm(candidate.title)) return false;
  const a=names(local.author), b=names(candidate.author);
- if(!a.length || !b.length)return false;
- return a.every(name=>b.some(other=>{
+ if(!a.length||a.length!==b.length)return false;
+ return a.every(name=>{
+  const match=b.findIndex(other=>{
   if(norm(name)===norm(other))return true;
   const tokens=s=>clean(s).toLowerCase().normalize('NFKD').replace(/\p{M}/gu,'').match(/[\p{L}]{2,}/gu)||[];
   const x=tokens(name),y=tokens(other);
-  return x.length>1&&y.length>1&&x.every(t=>y.includes(t));
- }));
+  return x.length>1&&x.length===y.length&&x.sort().join(' ')===y.sort().join(' ');
+  });
+  if(match<0)return false;
+  b.splice(match,1);
+  return true;
+ });
 }
 function fromCSL(c, source) {
  const first=v=>Array.isArray(v)?v[0]:v;

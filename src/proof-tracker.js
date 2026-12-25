@@ -152,7 +152,9 @@ class ProofModal extends Modal{
         this.changed.add(d);d.status='check';delete d.stamp;
         box.createEl('small',{text:'Source changed. Recheck the assumptions.'});
       }
-      if(g.walk(d.target,indirect).has(this.id))box.createEl('small',{text:'Circular dependency detected.'});
+      const reachable=g.walk(d.target);
+      for(const target of reachable)indirect.add(target);
+      if(reachable.has(this.id))box.createEl('small',{text:'Circular dependency detected.'});
       const select=box.createEl('select',{cls:'dropdown',attr:{'aria-label':'How to use '+e.title}});
       for(const [value,text]of Object.entries(statuses))select.createEl('option',{value,text});
       select.value=d.status;

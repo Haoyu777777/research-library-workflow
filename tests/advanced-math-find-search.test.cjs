@@ -23,3 +23,7 @@ test('definitions, drafts, comments and dismissed records',()=>{
  assert.equal(record({...e,kind:'definition'}).group,'Definitions');
  assert.equal(find([record({...e,type:'annotation',originalComment:'Try product theorem'})],'product')[0].group,'Comments');
 });
+test('a single blackboard symbol does not match letters buried in words',()=>{
+ const rows=[make('Zero','factorization'),make('Group','SL₂(ℤ)')];
+ for(const q of ['\\ZZ','ℤ','\\mathbb{Z}'])assert.deepEqual(find(rows,q).map(r=>r.title),['Group']);
+});

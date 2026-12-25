@@ -41,7 +41,7 @@ module.exports=class AnnotationWorkflow {
     this.plugin.pdfAnnotations.data.annotationPaperFolders ||= {};
     this.plugin.addCommand({id:'browse-annotations',name:'Browse comments by paper',callback:()=>this.plugin.run(()=>this.openLibrary())});
     this.plugin.addCommand({id:'organize-annotations',name:'Organize annotation notes by paper',callback:()=>this.plugin.run(()=>this.organizeAll())});
-    this.plugin.addCommand({id:'comment-on-pdf-selection',name:'Comment on selected PDF passage',hotkeys:[{modifiers:['Mod','Shift'],key:'m'}],callback:()=>this.plugin.run(()=>this.capture())});
+    this.plugin.addCommand({id:'comment-on-pdf-selection',name:'Comment on selected PDF passage',callback:()=>this.plugin.run(()=>this.capture())});
     this.plugin.addCommand({id:'delete-annotation',name:'Delete current annotation and PDF highlight',checkCallback:checking=>{const f=this.app.workspace.getActiveFile();if(!this.isAnnotation(f))return false;if(!checking)this.plugin.run(()=>this.plugin.pdfAnnotations.deletions.requestDeleteNote(f));return true;}});
     this.plugin.addCommand({id:'rename-annotation',name:'Rename current annotation',checkCallback:checking=>{const f=this.app.workspace.getActiveFile();if(!this.isAnnotation(f))return false;if(!checking)new TitleModal(this,f).open();return true;}});
     this.plugin.registerEvent(this.app.workspace.on('pdf-menu',(menu,data)=>this.pdfMenu(menu,data)));
@@ -652,14 +652,18 @@ module.exports=class AnnotationWorkflow {
     if(!alreadyOpen){if(leaf.view?.getViewType()==='markdown'&&typeof leaf.view.save==='function')await leaf.view.save();await leaf.openFile(file,{active:true});}
     if(leaf.view.getMode?.()!=='source')await leaf.setViewState({type:'markdown',state:{file:file.path,mode:'source',source:false}});
     this.app.workspace.setActiveLeaf(leaf,{focus:true});
+    if(leaf.view?.file?.path!==file.path||!leaf.view.editor){
+      new Notice('The comment is saved. Open the annotation again when the editor is ready.');return;
+    }
     const editor=leaf.view.editor,lines=editor.getValue().split('\n'),index=lines.findIndex(l=>l==='## My thoughts');
     if(index>=0){let end=index+1;while(end+1<lines.length&&!/^## /.test(lines[end+1]))end++;while(end>index+2&&!lines[end].trim())end--;const line=Math.min(Math.max(index+2,end),lines.length-1);editor.setCursor({line,ch:lines[line]?.length || 0});editor.scrollIntoView({from:{line,ch:0},to:{line,ch:0}},true);}
     editor.focus();
   }
   async rename(file,title){
+    await this.plugin.pdfAnnotations.deletions.flushNote(file);
     const m=this.plugin.fields(file),pdf=this.app.vault.getAbstractFileByPath(m.source_pdf);if(!pdf)throw new Error('Source PDF not found.');
     const path=await this.uniquePath(pdf,title,m.source_page,file.path,m.source_sha256,true);
-    await libraryWrites(this.plugin).process(file,content=>content.replace(/^# .+$/m,`# ${title}`));
+    await libraryWrites(this.plugin).process(file,content=>content.replace(/^# .+$/m,()=>`# ${title}`));
     await this.plugin.update(file,{annotation_title:title,annotation_title_source:'user',naming_review:false});if(path!==file.path)await libraryWrites(this.plugin).renameFile(file,path);
   }
   async openSource(file){
@@ -676,7 +680,7 @@ module.exports=class AnnotationWorkflow {
         const extracted=raw.match(/## Highlighted passage\s*\n([\s\S]*?)(?=\n## )/)?.[1]?.split('\n').filter(l=>l.startsWith('>')).map(l=>l.replace(/^> ?/,'')).join('\n') || '';
         const title=overrides[m.source_page] || this.title(m.annotation_comment,extracted,m.source_page),asset=await this.excerpt(page,m.annotation_rect,(await sha(new TextEncoder().encode(m.source_sha256+':'+m.annotation_id))).slice(0,20));
         await libraryWrites(this.plugin).process(file,current=>{
-          let next=current.replace(/^# Highlight · page \d+$/m,`# ${title}\n\n\`\`\`research-library\nannotation\n\`\`\``);
+          let next=current.replace(/^# Highlight · page \d+$/m,()=>`# ${title}\n\n\`\`\`research-library\nannotation\n\`\`\``);
           next=next.replace(/## Highlighted passage\s*\n[\s\S]*?(?=\n## )/,`## Source passage\n\n![[${asset}]]\n`);
           next=next.replace('## Your continuing notes','## My thoughts').replace('Write explanations, equations, questions, or proof ideas here.','');
           return next;

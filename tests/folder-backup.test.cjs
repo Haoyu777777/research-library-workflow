@@ -156,6 +156,7 @@ test('stale folder consent and corrupt recovery history stop before publishing',
 test('folder upgrade produces an isolated rollback vault for the previous version',
  {skip:!['darwin','win32'].includes(process.platform)},async t=>{
  const {service,status,home,data,plugin,saved}=upgradeFixture(t);
+ plugin.app.vault.configDir='.custom-config';
  const before=JSON.stringify(data);
  const {zip,revision}=await service.folderUpgrade(status);
  assert.equal(revision,status.revision);
@@ -168,7 +169,7 @@ test('folder upgrade produces an isolated rollback vault for the previous versio
  else execFileSync('/usr/bin/ditto',['-x','-k',zip,dest]);
  const root=path.join(dest,fs.readdirSync(dest)[0]);
  const restored=p=>fs.readFileSync(path.join(root,p),'utf8');
- const dir='.obsidian/plugins/research-library-workflow/';
+ const dir='.custom-config/plugins/research-library-workflow/';
  const info=JSON.parse(fs.readFileSync(zip+'.manifest.json'));
  assert.equal(info.format,'folder-upgrade-v1');
  for(const file of Object.keys(info.files)){

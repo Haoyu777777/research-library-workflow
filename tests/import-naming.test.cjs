@@ -9,7 +9,7 @@ const importerPath = require.resolve('../src/paper-import');
 const localRequire = createRequire(importerPath);
 const pluginModule = { exports: {} };
 vm.runInNewContext(fs.readFileSync(importerPath, 'utf8'), {
-  module: pluginModule, Buffer, crypto,
+  module: pluginModule, Buffer, crypto, URL, AbortController, setTimeout, clearTimeout,
   require: name => name === 'obsidian' ? { Modal: class {}, parseYaml: JSON.parse } : localRequire(name),
 });
 const PaperImport = pluginModule.exports;
@@ -198,4 +198,64 @@ test('Conflicting draft evidence blocks online lookup and reserved draft destina
  assert.equal(service.folderKind({record_kind:'reading'},'References/Drafts/Tree.md'),'draft');
  assert.throws(()=>service.importFolders({recordKind:'reading',paperFolder:'Papers/Drafts'}));
  assert.throws(()=>service.importFolders({recordKind:'reading',collection:'Drafts'}));
+});
+test('filename limits terminate and directional overrides cannot disguise extensions',()=>{
+ assert.throws(()=>rules.safe('paper',-1),/budget/);
+ assert.equal(rules.safe('notes\u202epdf'),'notespdf');
+ assert.equal(rules.normalCase('TITLE Ⓜ0Ⓜ'),'TITLE Ⓜ0Ⓜ');
+});
+test('only public addresses can be selected by the downloader',async()=>{
+ for(const ip of ['0.0.0.0','127.0.0.1','192.168.1.3','10.0.0.1','169.254.1.1','172.16.1.1','100.64.0.1','::1'])
+  assert.equal(PaperImport.publicAddress(ip),false);
+ assert.equal(PaperImport.publicAddress('8.8.8.8'),true);
+ for(const url of ['https://localhost','https://127.1/paper','https://[::1]','http://example.org'])
+  await assert.rejects(PaperImport.prototype.get(url),/public HTTPS/);
+});
+test('BibTeX keeps identifier punctuation and rejects structural breakouts',()=>{
+ const meta={author:['Alex Example'],doi:'10.1234/a_b',url:'https://example.org/a_b?q=x&n=2#frag'};
+ const text=PaperImport.bibtex(meta,'Example_1');
+ assert.ok(text.includes(meta.doi)&&text.includes(meta.url)&&text.includes('Alex Example'));
+ assert.throws(()=>PaperImport.bibtex(meta,'x},y'),/key/);
+ assert.throws(()=>PaperImport.bibtex({...meta,bibtexType:'misc{other'},'x'),/type/);
+ assert.throws(()=>PaperImport.bibtex({...meta,bibtexExtras:{note:'{ok}}'}},'x'),/fields/);
+});
+test('exact title alone cannot override an incomplete or different author list',()=>{
+ const {sameWork}=require('../src/bibliography');
+ const title='A Fictional Study of Graphs';
+ const a={title,author:['Rae Green']};
+ assert.equal(sameWork(a,{title,author:['Rae Green','Ali Lake']}),false);
+ assert.equal(sameWork(a,{title,author:['Rae Green-Lake']}),false);
+ assert.equal(sameWork(a,{title,author:['Green, Rae']}),true);
+});
+test('broken reference does not poison the healthy import index',async()=>{
+ const a={path:'References/A.md'},b={path:'References/B.md'},warnings=[];
+ const vault={read:async file=>file===a?'---\n{\n---':'---\n{"title":"Graph"}\n---'};
+ const rows=await PaperImport.prototype.referenceFields.call({plugin:{app:{vault}},app:{vault},notice:s=>warnings.push(s)},[a,b]);
+ assert.equal(rows.get(b.path).title,'Graph');assert.equal(rows.has(a.path),false);assert.equal(warnings.length,1);
+});
+test('download rechecks redirect destinations, rejects private DNS and limits response bytes offline',async()=>{
+ const m={exports:{}},events=require('node:events');
+ let mode='ok',count=0;
+ const fake={
+  dns:{lookup:(name,opts,cb)=>cb(null,mode==='local'?'127.0.0.1':'8.8.8.8')},
+  https:{get:(target,opts,resolve)=>{
+   count++;
+   const req=new events.EventEmitter();
+   queueMicrotask(()=>opts.lookup(target.hostname,{},err=>{
+    if(err)return req.emit('error',err);
+    resolve({statusCode:mode==='redirect'?302:200,headers:{location:'https://127.0.0.1/'},destroy(){},
+     async *[Symbol.asyncIterator](){yield mode==='large'?{length:32*1024*1024}:Buffer.from('{"test":true}');}});
+   }));
+   return req;
+  }}
+ };
+ vm.runInNewContext(fs.readFileSync(importerPath,'utf8'),{
+  module:m,Buffer,URL,AbortController,setTimeout,clearTimeout,
+  require:id=>id==='obsidian'?{Modal:class{}}:fake[id]||localRequire(id)
+ });
+ const get=()=>m.exports.prototype.get('https://example.org/reading');
+ assert.equal((await get()).json.test,true);
+ mode='redirect';await assert.rejects(get(),/public HTTPS/);assert.equal(count,2);
+ mode='local';await assert.rejects(get(),/public IPv4/);
+ mode='large';await assert.rejects(get(),/30 MB/);
 });

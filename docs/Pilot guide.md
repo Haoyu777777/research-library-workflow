@@ -13,7 +13,7 @@ Use the PDF reader's find command to search text anywhere in that PDF. Library s
 ## Highlight and write a comment
 
 1. Select the passage in the PDF.
-2. Right-click and choose **Add comment**, click the PDF toolbar's comment icon, or press **Ctrl+Shift+M or ⌘⇧M**.
+2. Right-click and choose **Add comment**, click the PDF toolbar's comment icon, or run **Comment on selected PDF passage** from the command palette.
 3. A standard Markdown annotation opens beside the PDF. Write under **My thoughts**; choose **More → Add question** for open questions. Save a result to develop an adaptation.
 
 The note has a source image and link. The highlight/comment is also stored in the vault PDF. With no selected passage, the PDF toolbar's comment icon creates a page note.

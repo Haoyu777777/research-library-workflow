@@ -34,7 +34,9 @@ module.exports=class HighlightEditing{
   return lib.annotationPDF(op.pdf)&&(!op.note||lib.annotationPath(op.note))&&
    [op.oldExcerpt,op.excerpt].every(path=>!path||lib.scope.under(path,'assets'));
  }
- async fields(note){if(!discover(this.plugin).annotationPath(note?.path))throw Error('Choose a library annotation.');const raw=await this.app.vault.read(note);return parseYaml(raw.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/)?.[1]||'')||{};}
+ async fields(note,result=false){
+  const lib=discover(this.plugin);
+  if(result?!lib.scope.under(note?.path,'results')||!note.path.endsWith('.md'):!lib.annotationPath(note?.path))throw Error('Choose a library annotation.');const raw=await this.app.vault.read(note);return parseYaml(raw.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/)?.[1]||'')||{};}
  async flushReadyNote(note){for(const leaf of this.app.workspace.getLeavesOfType('markdown').filter(l=>l.view.file===note&&l.view.getMode?.()==='source')){const raw=leaf.view.editor?.getValue()||'',m=parseYaml(raw.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/)?.[1]||'')||{};if(!m.source_pdf)throw Error('The source-note editor is loading or its source metadata was removed. Open the note before retrying.');}await this.plugin.pdfAnnotations.deletions.flushNote(note);}
  onload(){
   this.plugin.pdfAnnotations.data.highlightUpdateOperations ||= {};
@@ -183,7 +185,8 @@ module.exports=class HighlightEditing{
   // Bind only while the original capture still matches. Never infer an older,
   // already-expanded relationship from a filename or PDF object number.
   for(const result of this.plugin.results()){
-   await this.flushReadyNote(result);if(!eligible(await this.fields(result)))continue;
+   if(!eligible(await this.fields(result,true)))continue;
+   await this.flushReadyNote(result);if(!eligible(await this.fields(result,true)))continue;
    await libraryWrites(this.plugin).processFrontMatter(result,current=>{if(eligible(current))current.source_annotation_marker=stable;});
   }
  }

@@ -64,6 +64,7 @@ class PdfModal extends Modal {
 module.exports=class ResearchLibrary extends Plugin {
   storage(){
     const ProtectedData=require('./protected-data');
+    if(typeof this.app.vault.adapter.getBasePath!=='function')throw Error('Research Library needs a local desktop vault for protected saves.');
     return this.protectedData??=new ProtectedData(require('path').join(this.app.vault.adapter.getBasePath(),this.manifest.dir),msg=>new Notice(msg,8000));
   }
   async loadData(){

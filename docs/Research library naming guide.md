@@ -26,7 +26,7 @@ Use **Edit title → Rename note** on an annotation to keep its displayed name, 
 
 ## Correct a paper name
 
-Open the paper note → **More → Organize → Edit paper details**. Correct title/authors/year/version, inspect **Proposed filenames**, and **Confirm update**. This uses reviewed metadata rather than asking you to rename each PDF, note and folder separately.
+Open the paper note → **More → Organize → Edit paper details**. Verify the source and choose **Confirm update**. This saves metadata and keeps filenames unchanged. To rename files, use **Home → More → Preview naming changes** with backups enabled.
 
 For a larger cleanup, use **Home → More → Preview naming changes**. Review old/new paths before applying; applying creates a local backup. A stable library should propose no further changes on the next preview. Avoid bulk manual renaming of linked library files.
 

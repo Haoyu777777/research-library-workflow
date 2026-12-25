@@ -119,7 +119,7 @@ module.exports=class LibraryMaintenance {
    await fs.rename(partial+'.json',metadata);
    try{await fs.rename(partial,zip);}catch(error){await fs.rm(metadata,{force:true});throw error;}
    if(upgradeTo)return {zip,revision:folderRevision||inventory[Desktop.relative(this.plugin.manifest.dir)+'/data.json']};
-   localStorage.setItem(this.backupKey(false),JSON.stringify({at:Date.now(),zip}));if(!quiet)new Notice('Backup saved in '+destination);return {zip,manifest:zip+'.manifest.json',fileCount:Object.keys(inventory).length};
+   this.lastBackup={at:Date.now(),zip};try{localStorage.setItem(this.backupKey(false),JSON.stringify(this.lastBackup));}catch{new Notice('Backup saved. The next automatic backup time could not be stored.');}if(!quiet)new Notice('Backup saved in '+destination);return {zip,manifest:zip+'.manifest.json',fileCount:Object.keys(inventory).length};
   }finally{
    for(const file of [partial,partial+'.json'])await fs.rm(file,{force:true}).catch(()=>{});
    await fs.rm(temporary,{recursive:true,force:true});
@@ -128,6 +128,7 @@ module.exports=class LibraryMaintenance {
  async dailyBackup(){
   if(!this.plugin.pdfAnnotations?.data?.distributionSetup?.backupsEnabled)return;
   let previous;try{previous=JSON.parse(localStorage.getItem(this.backupKey(false)));}catch{}
+  if(this.lastBackup&&(!previous||this.lastBackup.at>previous.at))previous=this.lastBackup;
   if(!previous||Date.now()-previous.at>24*60*60*1000)await this.backup({quiet:true});
  }
  async status(){

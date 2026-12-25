@@ -14,6 +14,8 @@
 
 Local inspection runs offline. Choose **Reading source** to enable online actions. **Find citation details → Find missing details** can send the title and authors to citation services. For private PDFs, choose **My own draft** and enter details manually.
 
+For online lookup or download, use a public HTTPS site with an IPv4 address on the standard port. Downloads are limited to 30 MB and five redirects. For other sources, attach a local PDF. Choose the document type before starting a lookup. You can change it again after the request finishes.
+
 The importer suggests a title from the PDF and its filename and tidies all-caps headings. Review the metadata and **Proposed filenames** before saving. The PDF and paper note share the **Authors - Year - Title - Version** name. Open **File paths** to see both destinations.
 
 On **Home**, choose a **Project**, then select **New folder**. The folder opens in the **Folder** filter. **Add paper** uses that destination for a new import. For a saved paper, open **More → Organize → Move to folder**, choose the destination, and confirm. This moves the PDF and paper note together and updates links from annotations and saved results. Choose **All folders** to see the full project.
@@ -34,4 +36,4 @@ Open this complete research vault in Obsidian and use Home. Enable Research Libr
 
 ## Correct metadata or incomplete BibTeX
 
-Open a paper note and choose More → Organize → Edit paper details. Review the metadata and source/version match, inspect Proposed filenames, then Confirm update. Use Additional citation fields under Edit details and sources for venue, volume, issue or pages. Unknown fields remain unknown until verified.
+Open the paper note → **More → Organize → Edit paper details**. Verify the source and choose **Confirm update**. This saves metadata and keeps filenames unchanged. To rename files, use **Home → More → Preview naming changes** with backups enabled.

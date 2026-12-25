@@ -17,7 +17,7 @@ If the entry has too little information or the wrong author, correct the paper t
 
 Results contribute their source paper's entry. Selecting several results from the same paper includes that source once. The count distinguishes selected items from unique source papers. The picker uses reading-source records; private draft sources are excluded from this standard export flow.
 
-**Save list** stores an editable note under **Citation lists**. **Export .bib** writes under **Exports** and opens a bibliography view inside Obsidian, so a separate application is not needed. Copy the exported file's contents or use the file with your LaTeX manuscript.
+**Save list** stores an editable note under **Citation lists**. **Export .bib** writes under **Exports** and opens a bibliography view inside Obsidian, so a separate application is not needed. To reopen it in a shared vault, use **More → Open exported file** on the citation list. Copy the exported file's contents or use the file with your LaTeX manuscript.
 
 ## Update an export
 

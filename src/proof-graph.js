@@ -41,7 +41,9 @@ function graph(entries){
     if(e)for(const d of edges(e.m))walk(d.target,seen);
     return seen;
   }
-  function incoming(id){return id?entries.filter(e=>edges(e.m).some(d=>d.target===id)):[];}
+  function incoming(id){return id?entries.filter(e=>{
+    try{return edges(e.m).some(d=>d.target===id);}catch{return false;}
+  }):[];}
   function validate(owner,list){
     const from=key(owner.m);
     if(from&&get(from)!==owner)throw Error('This note has a duplicate identity.');

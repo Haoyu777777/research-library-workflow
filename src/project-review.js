@@ -27,7 +27,7 @@ class ChooseItems extends Modal {
 module.exports=class ProjectReview {
  constructor(plugin){this.plugin=plugin;this.app=plugin.app;this.opening=new Map();this.selectionQueue=Promise.resolve();}
  project(id){const p=this.plugin.projects.all().find(p=>p.id===id);if(!p)throw Error('Choose an existing research project.');return p;}
- rows(){return [...this.plugin.searchReview.records.keys()].map(path=>this.plugin.searchReview.entry(path)).filter(Boolean);}
+ rows(){const s=this.plugin.searchReview,refs=s.references?.();return [...s.records.keys()].map(path=>s.entry(path,refs)).filter(Boolean);}
  eligible(row){return row?.type==='annotation'||row?.type==='result'&&row.m.selection==='accepted'||row?.type==='note'&&row.m.type==='research-note';}
  member(row,id){return row.projectIDs.includes(id);}
  selected(row,id){return ids(row.m).includes(id);}

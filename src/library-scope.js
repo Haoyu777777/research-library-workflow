@@ -17,7 +17,7 @@ const initial=['papers','references','annotations','results','assets','projects'
 const below=(path,folder)=>path.startsWith(folder+'/');
 function valid(path){
  return typeof path==='string'&&path.split('/').every(part=>part&&part.trim()===part&&
-  !part.startsWith('.')&&portable(part)===part&&!/[\x7f]/.test(part));
+  !part.startsWith('.')&&portable(part)===part&&!/[\x7f\u200b\u202a-\u202e\u2066-\u2069]/.test(part));
 }
 function linkPath(value){
  if(typeof value!=='string')return null;
@@ -56,7 +56,7 @@ function create(root,configDir,active=()=>true){
   if(!contains(full)||!/[.]md$/i.test(full))return false;
   if(full===paths.home)return m?.type==='research-home'&&m.research_library_distribution===MARKER;
   if(full===paths.review)return m?.type==='research-search';
-  if(isReference(full))return importablePDF(m?.source_pdf)&&(under(m.source_pdf,'papers')||under(m.source_pdf,'drafts'));
+  if(isReference(full))return importablePDF(m?.source_pdf)&&under(m.source_pdf,under(full,'draftReferences')?'drafts':'papers');
   const key=noteTypes.get(m?.type);
   return !!key&&under(full,key);
  }

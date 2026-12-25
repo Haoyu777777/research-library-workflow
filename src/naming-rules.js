@@ -3,6 +3,7 @@ const Desktop=require('./desktop');
 const bytes=value=>Buffer.byteLength(value,'utf8');
 function normalCase(value,kind='title'){
  const text=String(value||''), math=[];
+ if(/Ⓜ\d+Ⓜ/.test(text))return text;
  const bare=text.replace(/\$[^$]*\$|\\[A-Za-z]+(?:\{[^}]*\})?|\b(?:PSL|PGL|SL|GL|SU|SO|SP|Sp|EL)(?:\s*_\s*\{?\d+\}?|\d+)?\s*\([^()]*\)/g,notation=>{
   math.push(notation.replace(/(\w)\s+\(\s*([^()]*?)\s*\)$/, '$1($2)'));
   return 'Ⓜ'+(math.length-1)+'Ⓜ';
@@ -28,7 +29,7 @@ function normalCase(value,kind='title'){
  const restored=out.replace(/Ⓜ(\d+)Ⓜ/g,(_,n)=>math[Number(n)]);
  return kind==='title'?restored.replace(/\(\s*([A-Z])\s*\)/g,'($1)'):restored;
 }
-function safe(value,limit=220){let text=String(value || '').normalize('NFKC').replace(/\\(?:mathbb|mathrm|mathsf|mathcal|mathbf|operatorname|text)\s*/g,'').replace(/[$_{}]/g,'').replace(/\s*[:：]\s*/g,' - ').replace(/[\\/*?"<>|#\[\]]/g,' ').replace(/\s+/g,' ').replace(/^[. ]+|[. ]+$/g,'');while(bytes(text)>limit)text=Array.from(text).slice(0,-1).join('');return Desktop.portable(text.trim().replace(/[. ]+$/g,'')) || 'Untitled';}
+function safe(value,limit=220){if(!Number.isSafeInteger(limit)||limit<1)throw Error('Invalid filename budget.');let text=String(value || '').normalize('NFKC').replace(/[\u202a-\u202e\u2066-\u2069]/g,'').replace(/\\(?:mathbb|mathrm|mathsf|mathcal|mathbf|operatorname|text)\s*/g,'').replace(/[$_{}]/g,'').replace(/\s*[:：]\s*/g,' - ').replace(/[\\/*?"<>|#\[\]]/g,' ').replace(/\s+/g,' ').replace(/^[. ]+|[. ]+$/g,'');while(bytes(text)>limit)text=Array.from(text).slice(0,-1).join('');return Desktop.portable(text.trim().replace(/[. ]+$/g,'')) || 'Untitled';}
 function authors(value){const list=Array.isArray(value)?value:value?[value]:[];const names=list.map(a=>{if(typeof a==='string')return a.includes(',')?a.split(',').slice(1).join(',').trim()+' '+a.split(',')[0].trim():a;return a?.literal || [a?.given,a?.family].filter(Boolean).join(' ');}).map(n=>String(n).replace(/\s+/g,' ').trim()).filter(Boolean).map(n=>normalCase(n,'author'));if(!names.length)return 'Unattributed';let label=names.length<=3?names.join(' and '):names.slice(0,2).join(' and ')+' et al';if(bytes(label)>90&&names.length>1)label=names[0]+' et al';return safe(normalCase(label,'author'),90);}
 function year(m){const y=m.year || m.issued?.['date-parts']?.[0]?.[0];return /^\d{4}$/.test(String(y || ''))?String(y):'Undated';}
 function edition(m){let value=String(m.edition || m.pdf_version || 'Local copy').trim();const arxiv=value.match(/^arxiv(?:\s*:|\s|\/).*?v(\d+)$/i);if(arxiv)return 'arXiv v'+arxiv[1];if((m.recordKind || m.record_kind)==='draft'&&/^Draft snapshot\s*[—-]/i.test(value)){const tail=value.replace(/^Draft snapshot\s*[—-]\s*/i,''),key=s=>safe(s).toLowerCase().replace(/[^\p{L}\p{N}]/gu,'');if(key(tail)===key(m.title)||key(tail)===key(String(m.originalRelativePath || m.original_relative_path || '').split('/').at(-1).replace(/\.pdf$/i,'')))value='Draft snapshot';}return safe(value,64);}

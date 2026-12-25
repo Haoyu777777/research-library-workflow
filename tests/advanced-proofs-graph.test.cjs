@@ -29,3 +29,13 @@ test('malformed records rejected and historic loops terminate',()=>{
  assert.throws(()=>G.edges({proof_dependencies:[null]}));const a=result('a','b'),b=result('b','a');
  assert.equal(G.graph([a,b]).walk('r:a').size,2);
 });
+test('a malformed unrelated proof cannot prevent reverse lookup',()=>{
+ const a=result('a','b'),b=result('b'),bad=result('bad');
+ bad.m.proof_dependencies='invalid';
+ assert.deepEqual(G.graph([bad,a,b]).incoming('r:b'),[a]);
+ assert.throws(()=>G.edges(bad.m),/Unrecognized/);
+});
+test('blackboard symbols export both in prose and inside existing math',()=>{
+ const {latex}=require('../src/tex-format');
+ assert.equal(latex('ℤ and $x∈ℤ$').trim(),'$\\mathbb{Z}$ and $x∈\\mathbb{Z}$');
+});

@@ -94,7 +94,7 @@ async function prepare(p,selected,work){
   const names=[].concat(m.author||[]).map(a=>typeof a==='string'?a:a.literal||[a.given,a.family].filter(Boolean).join(' ')).join(', ');
   const arxiv=m.arxiv_id||m.arxiv;
   const detail=[names,paper.title,m['container-title']||m.journal,m.issued?.['date-parts']?.[0]?.[0]||m.year,m.DOI||m.doi||(arxiv?'arXiv:'+arxiv:m.pdf_version)].filter(Boolean).join('. ');
-  return '\\bibitem{'+key+'} '+Format.latex(detail.replace(/\b(SL|GL|PSL|PGL|Sp)_([a-zA-Z]|\d+)\((Z|R|C|Q)\)/g,(_,g,n,k)=>'$\\mathrm{'+g+'}_{'+n+'}(\\mathbb{'+k+'})$'));
+  return '\\bibitem{'+key+'} '+Format.latex(detail.replace(/\$\$[^$]*\$\$|\$[^$]*\$|\\\([^)]*?\\\)|\b(SL|GL|PSL|PGL|Sp)_([a-zA-Z]|\d+)\((Z|R|C|Q)\)/g,(_,g,n,k)=>!g?_:'$\\mathrm{'+g+'}_{'+n+'}(\\mathbb{'+k+'})$'));
  }).join('\n');
  const text=Format.document(blocks.join('\n\n'),defs?await v.read(defs):'',refs);
  return {text,bib,images,name:Names.suggest(titles),warnings:[...warnings],count:keys.size};
@@ -275,13 +275,18 @@ async function checkPdf(bytes){
  }finally{await doc.destroy();}
 }
 class SourceEditor extends Modal{
+ sourceText(){
+  const value=this.area.value.replace(/\r\n?/g,'\n');
+  if(value===this.text.replace(/\r\n?/g,'\n'))return this.text;
+  return this.text.includes('\r\n')?value.replace(/\n/g,'\r\n'):value;
+ }
  constructor(p,item,source,text,original){
   super(p.app);Object.assign(this,{p,item,source,text,original});
   this.target=source.path.replace(/\.tex$/,'.pdf');
  }
  close(){
   if(this.writing)return;
-  if(this.area&&this.area.value!==this.text&&!this.discard){
+  if(this.area&&this.sourceText()!==this.text&&!this.discard){
    this.confirm.hidden=false;return;
   }
   super.close();
@@ -306,7 +311,7 @@ class SourceEditor extends Modal{
   };
   const run=async mode=>{
    if(this.busy)return;
-   const text=area.value;
+   const text=this.sourceText();
    if(!text.trim()){status.setText('Enter LaTeX source first.');return;}
    this.busy=true;confirm.hidden=true;area.readOnly=true;
    save.disabled=true;if(compile)compile.disabled=true;
@@ -351,7 +356,7 @@ class SourceEditor extends Modal{
     return;
    }finally{
     this.writing=this.busy=area.readOnly=false;if(preview)preview.disabled=compile.disabled=false;
-    save.disabled=area.value===this.text;
+    save.disabled=this.sourceText()===this.text;
    }
    this.close();new Notice('Saved source and PDF.');
    await p.openReadingTab(opened,{beside:true});
@@ -365,7 +370,7 @@ class SourceEditor extends Modal{
    try{Desktop.reveal(v,source);}catch(error){status.setText(error.message);}
   });
   save.disabled=true;
-  area.oninput=()=>{save.disabled=area.value===this.text;confirm.hidden=true;status.setText('');};
+  area.oninput=()=>{save.disabled=this.sourceText()===this.text;confirm.hidden=true;status.setText('');};
   area.onkeydown=e=>{if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='s'){e.preventDefault();e.stopPropagation();if(!save.disabled)save.click();}};
  }
 }

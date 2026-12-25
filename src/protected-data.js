@@ -46,6 +46,7 @@ module.exports=class ProtectedData{
     try{value=parse(bytes);}catch{
       await new Promise(resolve=>setTimeout(resolve,500));
       const retry=await read(this.file);
+      if(!bytes&&!retry)throw Error('Library settings are missing. Wait for sync or restore data.json from a verified backup before reopening.');
       if(!bytes||!retry?.equals(bytes))throw Error(changed);
       const backup=await read(this.copy);
       if(!backup)throw Error('Library data damaged. No verified recovery copy available.');
@@ -70,8 +71,13 @@ module.exports=class ProtectedData{
     await this.mirror(bytes);
     return value;
   }
-  async save(value,expected=this.expected){
+  async save(value,expected){
     const bytes=Buffer.from(JSON.stringify(value,null,2));
+    const job=(this.writes||Promise.resolve()).then(()=>this.writeBytes(bytes,expected));
+    this.writes=job.catch(()=>{});
+    return job;
+  }
+  async writeBytes(bytes,expected=this.expected){
     parse(bytes);
     const before=await read(this.file);
     if((before?hash(before):null)!==expected)throw Error(changed);

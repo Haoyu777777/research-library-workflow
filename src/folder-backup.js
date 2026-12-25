@@ -100,7 +100,7 @@ async function collect(plugin,scope,base,snapshot,upgrade=false){
  const settings=JSON.stringify({format:1,libraryRoot:scope.root,pluginVersion:plugin.manifest.version,recovery:journal});
  const files=[[journal,raw],['library.json',settings]];
  if(upgrade){
-  const dir='.obsidian/plugins/research-library-workflow/';
+  const dir=(plugin.app.vault.configDir||'.obsidian')+'/plugins/research-library-workflow/';
   const {libraryId,pluginVersion}=data.distributionSetup;
   const distributionSetup={version:1,mode:'folder',libraryRoot:scope.root,libraryId,pluginVersion,backupsEnabled:false};
   files[0]=[dir+journal,raw];

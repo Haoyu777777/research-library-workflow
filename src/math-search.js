@@ -27,7 +27,7 @@ function find(rows,q){
   const found=new Set();let score=0,preview='',best=0;
   for(const {weight,lines} of row.fields)for(const {key,raw} of lines){
    let n=0,at=-1;
-   for(const t of terms){const i=key.indexOf(t);if(i<0)continue;found.add(t);n++;if(at<0)at=i;}
+   for(const t of terms){const i=/^[a-z]$/.test(t)?key.search(new RegExp('(?<![\\p{L}\\p{N}])'+t+'(?![\\p{L}\\p{N}])','u')):key.indexOf(t);if(i<0)continue;found.add(t);n++;if(at<0)at=i;}
    if(!n)continue;
    const rank=weight*n+(key.includes(phrase)?10:0)+(key===phrase?12:0);
    score=Math.max(rank,score);

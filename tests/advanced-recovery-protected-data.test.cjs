@@ -43,3 +43,11 @@ test('first use, rejected empty save, and intact data with a damaged mirror',asy
  await fs.truncate(store.copy,3);assert.deepEqual(await open().load(),data);
  await fs.truncate(store.file,0);assert.deepEqual(await open().load(),data);
 });
+test('overlapping saves serialize distinct snapshots without losing the recovery mirror',async t=>{
+ const {store,open,data}=await setup(t);
+ const first=store.save({...data,revision:1}),second=store.save({...data,revision:2});
+ await Promise.all([first,second]);
+ assert.equal((await open().load()).revision,2);
+ await fs.truncate(store.file,0);
+ assert.equal((await open().load()).revision,2);
+});

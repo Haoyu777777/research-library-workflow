@@ -85,7 +85,7 @@ test('library-only confirmation can cancel deletion without touching the PDF',as
  let prompts=0;
  owner.loadedPdfRevision=async()=> 'revision';
  owner.deletions.confirmPdfDeletion=async(f,n)=>{assert.equal(f,paper);assert.equal(n,4);prompts++;return false;};
- await native.deleteAnnotation(paper,4,'8R');
+ assert.equal(await native.deleteAnnotation(paper,4,'8R'),false);
  assert.equal(prompts,1);
  assert.deepEqual(calls,[]);
 });
@@ -151,4 +151,135 @@ test('a stale link cannot rewrite a different note at the same path',async()=>{
  sync.save=async()=>{};
  await sync.accept(paper,{annotations:[{nm:'mark',id:'9R',page:2}]},'edition');
  assert.equal(owner.data.annotationLinks[note.path].id,'2R');
+});
+
+test('Windows comment sections produce the same popup as LF, including math',()=>{
+ const {owner}=fixture(),raw='## My thoughts\nUse $x$.\n## Questions to check\nWhy?\n## Possible changes / proof ideas\nCheck equality.';
+ const expected='My thoughts\nUse $x$.\n\nQuestions to check\nWhy?\n\nPossible changes / proof ideas\nCheck equality.';
+ for(const text of [raw,raw.replaceAll('\n','\r\n')])assert.equal(owner.contents(text,{}),expected);
+});
+test('a short write restores the previous PDF, while a competing edit survives',async()=>{
+ for(const foreign of [false,true]){
+  const {owner,paper,plugin}=fixture(true),v=plugin.app.vault;
+  const before=Buffer.from('previous'),after=Buffer.from('new contents');
+  let disk=before,calls=0;
+  v.readBinary=async()=>disk;
+  v.modifyBinary=async(f,b)=>{
+   if(calls++===0){disk=Buffer.from(foreign?'other':'new');throw Error('interrupted');}
+   disk=b;
+  };
+  await assert.rejects(owner.writePDF(paper,before,after,require('crypto').createHash('sha256').update(after).digest('hex'),()=>{}),foreign?/changed/:/restored/);
+  assert.equal(String(disk),foreign?'other':'previous');
+  assert.equal(calls,foreign?1:2);
+ }
+});
+test('pending removal follows renamed folder, intermediate moves never edit notes',async()=>{
+ const {owner,paper,plugin}=fixture(),sync=owner.deletions;
+ sync.save=async()=>{};
+ const note='Annotations/Old/N.md',link={note,pdf:paper.path,page:1};
+ sync.pending[note]={...link};sync.links[note]={...link};
+ await sync.renamed({path:'Annotations/New'},'Annotations/Old');
+ assert.equal(sync.pending[note],undefined);
+ assert.equal(sync.pending['Annotations/New/N.md'].note,'Annotations/New/N.md');
+ plugin.naming={applying:true};
+ plugin.update=()=>assert.fail('stage must not edit');
+ await sync.renamed({path:'Papers/New.pdf',extension:'pdf'},paper.path);
+ assert.equal(sync.pending['Annotations/New/N.md'].pdf,'Papers/New.pdf');
+});
+test('an interrupted Undo retains the original pending item and remains retryable',async()=>{
+ const {owner,paper}=fixture(),sync=owner.deletions;
+ const note='Annotations/Test.md',link={note,pdf:paper.path,page:1,version:'v',nm:'stable'};
+ const record={key:'a',link,status:'deleted',body:'saved',snapshot:{}};
+ owner.data.annotationDeletionHistory.push(record);
+ sync.pending[note]=link;
+ sync.idle=sync.save=async()=>{};
+ sync.inspect=async()=>({annotations:[]});sync.versionForState=()=>link.version;
+ owner.io={process:async()=>{throw Error('interrupted');}};
+ await assert.rejects(sync.undo('a'),/interrupted/);
+ assert.equal(record.status,'deleted');assert.equal(sync.pending[note],link);
+});
+test('checkpoint failure and a concurrent edit during preparation both stop PDF writes',async()=>{
+ for(const conflict of [true,false]){
+  const {plugin,owner,paper,native}=fixture(true),sync=owner.deletions;
+  let disk=Buffer.from('original'),warnings=0;
+  const currentHash=require('crypto').createHash('sha256').update(disk).digest('hex');
+  sync.inspect=async()=>({annotations:[],currentHash});sync.versionForState=()=>1;
+  plugin.app.vault.readBinary=async()=>disk;
+  native.read=async(f,cb)=>cb({save:async()=>Buffer.from('intended'),getPages:()=>[]});
+  owner.checkpoint=async()=>{
+   if(!conflict)throw Error('no space');
+   disk=Buffer.from('newer');
+   return ()=>assert.fail('checkpoint discarded');
+  };
+  owner.warnCheckpoint=()=>warnings++;
+  await assert.rejects(owner.io.process(paper,()=>{},{preserveHighlights:true}),conflict?/changed during recovery/:/no space/);
+  assert.equal(warnings,Number(conflict));
+  assert.equal(String(disk),conflict?'newer':'original');
+ }
+});
+test('pending delete refuses changed, ambiguous, relocated and recycled highlights',()=>{
+ const {owner}=fixture(),sync=owner.deletions;
+ const mark={nm:'id',id:'3R',page:1,snapshot:{text:'original'}},record={snapshot:mark.snapshot};
+ const target=(entries,link=mark)=>sync.deletionTarget({annotations:entries},link,record);
+ assert.equal(target([mark]),mark);
+ for(const marks of [[mark,mark],[{...mark,page:2}],[{...mark,snapshot:{text:'changed'}}]])
+  assert.throws(()=>target(marks),/ambiguous/);
+ assert.throws(()=>target([mark],{...mark,nm:null}),/ambiguous/);
+ assert.equal(target([]),null);
+});
+test('retry rechecks the snapshot in the PDF queue and never deletes a replacement',async()=>{
+ const {owner,paper}=fixture(),s=owner.deletions;
+ const note='Annotations/Old.md',link={note,pdf:paper.path,nm:'x',page:1,id:'5R',version:'v',confirmedDeletionKey:'q'};
+ const mark={...link,snapshot:{text:'old'}};
+ s.pending[note]=link;
+ owner.data.annotationDeletionHistory.push({key:'q',status:'deleted',reason:'confirmed-note',link,snapshot:mark.snapshot});
+ s.inspect=async()=>({annotations:[mark]});s.versionForState=()=>link.version;
+ owner.activeVersions.set(paper.path,link.version);
+ owner.io={process:async(f,cb)=>cb({}, {annotations:[{...mark,snapshot:{text:'edited'}}]})};
+ await assert.rejects(s.retry(paper.path),/ambiguous/);
+ assert.equal(s.pending[note],link);
+});
+test('a restored note cancels a queued delete even after the PDF document was prepared',async()=>{
+ for(const restore of [false,true]){
+  const {owner,paper,add}=fixture(),s=owner.deletions;
+  const note='Annotations/Entry.md',link={note,pdf:paper.path,nm:'key',page:1,id:'2R',version:'edition',confirmedDeletionKey:'a'};
+  const marker={...link,snapshot:{text:'unchanged'}};
+  s.pending[note]=link;s.save=async()=>{};
+  owner.data.annotationDeletionHistory.push({key:'a',status:'deleted',reason:'confirmed-note',link,snapshot:marker.snapshot});
+  s.inspect=async()=>({annotations:[marker]});s.versionForState=()=>link.version;
+  s.matchesSnapshot=()=>true;
+  owner.activeVersions.set(paper.path,link.version);
+  let saved=false;
+  owner.find=()=>({id:link.id,ref:'target'});
+  owner.io={process:async(f,cb,{beforeCommit})=>{
+   cb({getPage:()=>({node:{removeAnnot:ref=>assert.equal(ref,'target')}})},await s.inspect());
+   if(restore)add(note,{});
+   beforeCommit();
+   saved=true;
+  }};
+  if(restore)await assert.rejects(s.retry(paper.path),/paused/);
+  await s.retry(paper.path);
+  assert.equal(saved,!restore);
+  assert.equal(s.pending[note],undefined);
+ }
+});
+test('only successful readback, inspection and reconciliation discard the recovery copy',async()=>{
+ for(const fail of [false,true]){
+  const {owner,paper,plugin,native}=fixture(),s=owner.deletions;
+  let disk=Buffer.from('before'),removed=0,warnings=0;
+  s.inspect=async()=>({annotations:[],currentHash:require('crypto').createHash('sha256').update(disk).digest('hex')});
+  s.versionForState=()=>1;
+  s.accept=async()=>{assert.equal(removed,0);if(fail)throw Error('reconcile failed');};
+  owner.checkpoint=async(name,bytes)=>{
+   assert.equal(name,paper.path);assert.equal(bytes.toString(),'before');
+   return async()=>{removed++;};
+  };
+  owner.warnCheckpoint=()=>warnings++;
+  native.read=async(f,cb)=>cb({getPages:()=>[],save:async()=>Buffer.from('after')});
+  plugin.app.vault.readBinary=async()=>disk;
+  plugin.app.vault.modifyBinary=async(f,b)=>{disk=b;};
+  const job=owner.io.process(paper,()=>{},{preserveHighlights:true});
+  if(fail)await assert.rejects(job,/reconcile failed/);else await job;
+  assert.equal(removed,Number(!fail));assert.equal(warnings,Number(fail));
+ }
 });

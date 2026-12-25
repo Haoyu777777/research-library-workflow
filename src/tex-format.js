@@ -3,8 +3,9 @@ const sub='₀₁₂₃₄₅₆₇₈₉₊₋₌₍₎ₐₑₕᵢⱼₖₗₘ
 const sup='⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁼⁽⁾ⁱⁿ';
 const scripts=new RegExp('['+sub+']+|['+sup+']+','gu');
 const script=t=>(sub.includes(t[0])?'_':'^')+'{'+t.normalize('NFKC').replaceAll('−','-')+'}';
+const blackboard=c=>'\\mathbb{'+({'ℤ':'Z','ℚ':'Q','ℝ':'R','ℂ':'C','ℕ':'N','𝔽':'F'})[c]+'}';
 function prose(text){
- return esc(text).replace(new RegExp('([a-zA-Z]?)(['+sub+sup+']+)','gu'),(_,base,t)=>'$'+(base||'{}')+t.replace(scripts,script)+'$');
+ return esc(text).replace(/[ℤℚℝℂℕ𝔽]/gu,c=>'$'+blackboard(c)+'$').replace(new RegExp('([a-zA-Z]?)(['+sub+sup+']+)','gu'),(_,base,t)=>'$'+(base||'{}')+t.replace(scripts,script)+'$');
 }
 function latex(raw,link=()=>null,citation=null){
  const text=raw.replace(/\r\n?/g,'\n').replace(/^\x60{3}(?:research-library|bibtex)[^\n]*\n[\s\S]*?^\x60{3}[ \t]*$/gm,'')
@@ -22,7 +23,7 @@ function latex(raw,link=()=>null,citation=null){
   }else if(part.startsWith('[[')){
    const [path,alias]=part.slice(2,-2).split('|'),key=link?.(path.split('#')[0]);
    value=prose(alias||path.split('/').pop().split('#')[0])+(key?'~\\cite{'+key+'}':'');
-  }else value=part.replace(scripts,script);
+  }else value=part.replace(/[ℤℚℝℂℕ𝔽]/gu,blackboard).replace(scripts,script);
   return '\0'+(tokens.push(value)-1)+'\0';
  });
  const inline=t=>prose(t).replace(/\*\*([^*\n]+)\*\*/g,'\\textbf{$1}').replace(/\0(\d+)\0/g,(_,i)=>tokens[Number(i)]);

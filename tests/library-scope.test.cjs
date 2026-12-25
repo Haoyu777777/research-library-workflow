@@ -89,3 +89,10 @@ test('Related research excludes the nested private passage until explicit local 
  assert.deepEqual(related(source,[passage]),[]);
  assert.equal(related(source,[passage],true)[0].private,true);
 });
+test('reference ownership requires matching draft and paper areas',()=>{
+ const pub=nested.path('References/A.md'),draft=nested.path('References/Drafts/B.md');
+ const a={source_pdf:nested.path('Papers/A.pdf')},b={source_pdf:nested.path('Drafts/PDFs/B.pdf')};
+ assert(nested.ownsNote(pub,a)&&nested.ownsNote(draft,b));
+ assert(!nested.ownsNote(draft,a)&&!nested.ownsNote(pub,b));
+ assert(!nested.contains(nested.root+'/References/A\u202e.md'));
+});

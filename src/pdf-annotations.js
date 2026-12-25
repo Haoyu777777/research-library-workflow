@@ -21,6 +21,7 @@ module.exports=class PdfAnnotations {
       }
     }
     this.data=data||{};this.data.pdfRevisions ||= {};this.data.pendingCommentSync ||= {};this.noteRevision=Math.max(0,...Object.values(this.data.pendingCommentSync).filter(Number.isFinite));this.stopped=false;
+    require('./pdf-checkpoint').install(this,discover(this.plugin).scope.root,Notice);
     this.deletions=new DeletionSync(this);await this.deletions.loadJournal();this.deletions.onload();
     this.plugin.registerEvent(this.app.vault.on('modify',file=>{
       if(file.extension!=='md'||!discover(this.plugin).scope.under(file.path,'annotations')||this.plugin.naming?.applying)return;
@@ -50,7 +51,7 @@ module.exports=class PdfAnnotations {
     for(const event of ['create','rename','modify'])this.plugin.registerEvent(this.app.vault.on(event,file=>{if(discover(this.plugin).manages(file))resume();}));
     this.plugin.addCommand({id:'sync-pdf-comments',name:'Sync comments to PDFs',callback:()=>this.plugin.run(()=>this.syncNow())});
     this.plugin.register(()=>{this.stopped=true;for(const t of this.timers.values())clearTimeout(t);});
-    this.app.workspace.onLayoutReady(()=>{if(this.stopped)return;this.install();this.deletions.ready=this.deletions.initialize();this.deletions.ready.then(resume).catch(e=>this.plugin.run(()=>{throw e;}));});
+    this.app.workspace.onLayoutReady(()=>{if(this.stopped)return;try{this.install();this.deletions.ready=this.deletions.initialize();}catch(e){this.deletions.ready=Promise.reject(e);}this.deletions.ready.then(resume).catch(e=>this.plugin.run(()=>{throw e;}));});
   }
   editingNote(file){
     // Keep the neighbouring PDF stable for the entire editing session, including
@@ -114,7 +115,7 @@ module.exports=class PdfAnnotations {
     const native=plus.lib.highlight.writeFile.getPdfIo(),originalProcess=native.process;
     const lib=discover(this.plugin),owner=this;
     // Internal calls must never fall through to the unguarded native writer.
-    const processLibrary=(file,callback,{nativeDeletion,preserveHighlights=false}={})=>{
+    const processLibrary=(file,callback,{nativeDeletion,preserveHighlights=false,beforeCommit}={})=>{
       const path=file.path;
       const checkWriter=()=>{
         lib.requirePDF(file,path);
@@ -128,6 +129,9 @@ module.exports=class PdfAnnotations {
           throw new Error('The PDF changed before deletion. Reopen the PDF and select the highlight again.');
         }
         const confirmedMarker=nativeDeletion?.confirmed&&before.annotations.find(mark=>mark.page===nativeDeletion.page&&mark.id===nativeDeletion.id);
+        if(confirmedMarker?.nm&&before.annotations.filter(a=>a.nm===confirmedMarker.nm).length!==1)
+          throw Error('More than one highlight has this identity. Both were kept.');
+        let discard;
         this.activeVersions.set(path,version);
         try{
           const {result,bytes}=await this.io.read(file,async doc=>{
@@ -138,11 +142,19 @@ module.exports=class PdfAnnotations {
           });
           const writtenHash=await hash(bytes);
           checkWriter();
-          if(this.app.vault.getAbstractFileByPath(file.path)!==file||await hash(await this.app.vault.readBinary(file))!==before.currentHash){
+          const previous=await this.app.vault.readBinary(file);
+          if(this.app.vault.getAbstractFileByPath(file.path)!==file||await hash(previous)!==before.currentHash){
             throw new Error('The PDF changed while saving. The newer copy was kept. Try the action again.');
           }
           checkWriter();
-          await libraryWrites(this.plugin).modifyBinary(file,bytes);
+          if(this.checkpoint){
+            discard=await this.checkpoint(path,previous);
+            if(await hash(await this.app.vault.readBinary(file))!==before.currentHash)
+              throw Error('The PDF changed during recovery preparation. The newer file was kept.');
+            checkWriter();
+          }
+          beforeCommit?.();
+          await this.writePDF(file,previous,bytes,writtenHash,checkWriter);
           checkWriter();
           const after=await this.deletions.inspect(file);
           checkWriter();
@@ -152,7 +164,11 @@ module.exports=class PdfAnnotations {
           const ours=after.currentHash===writtenHash;
           await this.deletions.accept(file,after,ours?version:this.deletions.versionForState(file,after),ours&&confirmedMarker?{before,marker:confirmedMarker}:null);
           if(!ours)throw new Error('The PDF was replaced during the save. Your saved notes were kept. Reopen the PDF and try again.');
+          if(discard)await discard().catch(()=>this.warnCheckpoint());
           return result;
+        }catch(error){
+          if(discard)this.warnCheckpoint();
+          throw error;
         }finally{this.activeVersions.delete(path);}
       });
     };
@@ -177,20 +193,20 @@ module.exports=class PdfAnnotations {
         const path=file.path;
         return confirm(file,page,id,path);
       }
-      const confirm=(file,page,id,path)=>this.plugin.run(async()=>{
+      const confirm=async(file,page,id,path)=>{
         lib.requirePDF(file,path);
         const warned=plus.settings.warnEveryAnnotationDelete===true;
         // Start reading the loaded documents before any await or queue wait.
         // A newer PDF can reuse the same object ID for a different highlight.
         const revision=await this.loadedPdfRevision(file);
-        if(!warned&&!await this.deletions.confirmPdfDeletion(file,page))return;
+        if(!warned&&!await this.deletions.confirmPdfDeletion(file,page))return false;
         lib.requirePDF(file,path);
         return processLibrary(file,doc=>{
           const target=doc.getPage(page-1),ref=this.io.findAnnotationRef(target,id);
           if(!ref)throw new Error('This highlight is no longer in the PDF. Reopen the PDF before deleting a highlight.');
           target.node.removeAnnot(ref);
         },{nativeDeletion:{page,id:String(id),revision,confirmed:true}});
-      });
+      };
       native.deleteAnnotation=confirmedDelete;
       this.plugin.register(()=>{if(native.deleteAnnotation===confirmedDelete)native.deleteAnnotation=original;});
     }
@@ -332,7 +348,30 @@ module.exports=class PdfAnnotations {
       };
     }catch{return null;}
   }
+  async writePDF(file,previous,bytes,expected,check){
+    const vault=this.app.vault,writes=libraryWrites(this.plugin);
+    let failure;
+    try{await writes.modifyBinary(file,bytes);}catch(e){failure=e;}
+    check();
+    const actual=new Uint8Array(await vault.readBinary(file));
+    const equal=(a,b)=>a.length===b.length&&a.every((v,i)=>b[i]===v);
+    if(await hash(actual)===expected)return;
+    if(equal(actual,new Uint8Array(previous)))throw failure||Error('PDF save failed. The original is unchanged.');
+    // Only repair a short write of our own output, never a competing edit.
+    const intended=new Uint8Array(bytes);
+    if(actual.length<intended.length&&equal(actual,intended.subarray(0,actual.length))){
+      check();
+      if(equal(actual,new Uint8Array(await vault.readBinary(file)))){
+        check();
+        await writes.modifyBinary(file,previous);
+        if(equal(new Uint8Array(await vault.readBinary(file)),new Uint8Array(previous)))
+          throw Error('Incomplete PDF save. The original was restored. Retry the edit.');
+      }
+    }
+    throw Error('The PDF changed during the save. Check the file and backup before retrying.');
+  }
   contents(raw,m){
+    raw='\n'+raw.replace(/\r\n?/g,'\n');
     const sections=['My thoughts','Questions to check','Possible changes / proof ideas'],parts=[];
     for(const heading of sections){
       const start=raw.indexOf(`\n## ${heading}\n`);if(start<0)continue;
