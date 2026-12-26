@@ -17,7 +17,7 @@ module.exports=class PdfAnnotations {
     if(!data||!Object.keys(data).length){
       // A short read during Drive replacement must never become an empty save.
       if(await adapter.exists(path)){
-        data=JSON.parse(await adapter.read(path));
+        data=JSON.parse((await adapter.read(path)).replace(/^\uFEFF/,''));
         if(!data||!Object.keys(data).length)throw Error('Library settings are empty. Wait for sync and reopen the vault.');
       }
     }
@@ -75,7 +75,7 @@ module.exports=class PdfAnnotations {
   async syncNow(path){
     await this.deletions.ready;
     const files=new Set(this.app.workspace.getLeavesOfType('markdown').map(l=>l.view.file).filter(f=>discover(this.plugin).scope.under(f?.path,'annotations')&&(!path||f.path===path)));
-    for(const file of files){await this.deletions.flushNote(file);const raw=await this.app.vault.read(file),m=parseYaml(raw.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/)?.[1]||'')||{};if(['research-annotation','imported-annotation'].includes(m.type)&&!this.data.pendingCommentSync[file.path]){this.data.pendingCommentSync[file.path]=++this.noteRevision;this.emitSyncState();await this.deletions.save();}}
+    for(const file of files){await this.deletions.flushNote(file);const raw=await this.app.vault.read(file),m=parseYaml(raw.match(/^\uFEFF?---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/)?.[1]||'')||{};if(['research-annotation','imported-annotation'].includes(m.type)&&!this.data.pendingCommentSync[file.path]){this.data.pendingCommentSync[file.path]=++this.noteRevision;this.emitSyncState();await this.deletions.save();}}
     const result=await this.syncPending(true,path);new Notice(result.blocked?'PDF update pending. '+result.problems[0]:result.remaining?'PDF update still pending.':'PDF comments synced.');return result;
   }
   async flushPending(force=false,onlyPath){
@@ -282,8 +282,16 @@ module.exports=class PdfAnnotations {
   setString(dict,name,text){
     const io=this.install(),ctx=dict.context;
     // Use PDF++'s own pdf-lib string class (Unicode-safe, same library instance).
-    io.setAuthorToAnnotation(dict,'Research notes');
-    const Hex=dict.get(ctx.obj('T')).constructor;dict.set(ctx.obj(name),Hex.fromText(String(text)));
+    const key=ctx.obj('T'),author=dict.get(key);
+    try{
+      io.setAuthorToAnnotation(dict,'Research notes');
+      const Hex=dict.get(key).constructor;dict.set(ctx.obj(name),Hex.fromText(String(text)));
+    }finally{
+      // Stamping a stable name on an existing mark must preserve even an indirect author.
+      if(name==='NM'){
+        if(author===undefined)dict.delete(key);else dict.set(key,author);
+      }
+    }
   }
   async ensure(source,key,title){
     await this.deletions.ready;
@@ -300,10 +308,7 @@ module.exports=class PdfAnnotations {
         let name=(dict.lookup?.(context.obj('NM'))??dict.get(context.obj('NM')))?.decodeText?.()||null;
         if(source.annotationId&&name&&!source.annotationNm)throw Error('This PDF mark now has a different identity.');
         if(!name&&source.annotationId&&source.revision){
-          const author=(dict.lookup?.(context.obj('T'))??dict.get(context.obj('T')));
           this.setString(dict,'NM',nm);
-          if(author)dict.set(context.obj('T'),author);
-          else dict.delete(context.obj('T'));
           name=nm;
         }
         return {id:existing.id,nm:name};
@@ -325,7 +330,7 @@ module.exports=class PdfAnnotations {
     await this.deletions.ready;
     await this.deletions.flushNote(note);
     if(this.app.vault.getAbstractFileByPath(note.path)!==note)throw Error('The comment is no longer in the library.');
-    const raw=await this.app.vault.read(note),m=parseYaml(raw.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/)?.[1]||'')||{};
+    const raw=await this.app.vault.read(note),m=parseYaml(raw.match(/^\uFEFF?---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/)?.[1]||'')||{};
     const link=this.deletions.linkFor(note,m),pdf=link&&this.app.vault.getAbstractFileByPath(link.pdf);
     const prefix=link&&`${link.pdf}#page=${link.page}&selection=`;
     if(m.type!=='research-annotation'||!link?.nm?.startsWith('research-')||
@@ -351,7 +356,7 @@ module.exports=class PdfAnnotations {
   commentInputs(raw){
     if(!raw)return null;
     try{
-      const m=parseYaml(raw.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/)?.[1]||'');
+      const m=parseYaml(raw.match(/^\uFEFF?---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/)?.[1]||'');
       if(!['research-annotation','imported-annotation'].includes(m?.type))return null;
       const digest=values=>require('crypto').createHash('sha256').update(JSON.stringify(values)).digest('hex');
       return {
@@ -439,7 +444,7 @@ module.exports=class PdfAnnotations {
     if(this.plugin.naming?.applying||this.deletions.suppressed?.has(file.path))return false;
     await this.deletions.ready;
     if(!discover(this.plugin).current(file,path))return;
-    const raw=await this.app.vault.read(file),m=parseYaml(raw.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/)?.[1]||'')||{};
+    const raw=await this.app.vault.read(file),m=parseYaml(raw.match(/^\uFEFF?---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/)?.[1]||'')||{};
     if(!['research-annotation','imported-annotation'].includes(m.type))return;
     if(!m.annotation_id)throw new Error('The note has no linked PDF highlight yet.');
     if(!discover(this.plugin).annotationPath(file.path)||!discover(this.plugin).validSources(m)||!discover(this.plugin).annotationPDF(m.source_pdf))throw Error('The source PDF is outside the library.');

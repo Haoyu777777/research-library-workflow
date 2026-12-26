@@ -14,12 +14,25 @@ function bibtexBlocks(text){
  return blocks;
 }
 const bibtex=text=>bibtexBlocks(text)[0]?.bib;
-function replaceBibtex(text,bib){
+function replaceBibtex(text,bib,eol=text.includes('\r\n')?'\r\n':'\n'){
  const block=bibtexBlocks(text)[0];if(!block)return null;
- const replacement=[block.ticks+'bibtex',...String(bib).split('\n'),block.ticks].map(l=>block.quote+l).join('\n');
+ const replacement=[block.ticks+'bibtex',...String(bib).split('\n'),block.ticks].map(l=>block.quote+l).join(eol)+(text[block.end-1]==='\r'?'\r':'');
  return text.slice(0,block.start)+replacement+text.slice(block.end);
 }
-function upsertBibtex(text,bib){const updated=replaceBibtex(text,bib);if(updated!==null)return updated;const blocks=referenceBlocks(text);if(blocks.length>1)throw Error('Multiple reference sections need review.');const block='```bibtex\n'+bib+'\n```';if(blocks.length){const r=blocks[0];return text.slice(0,r.start)+reference(r.content+'\n\n'+block)+'\n'+text.slice(r.end);}const last=sections(text).at(-1);return text.trimEnd()+'\n\n'+(cleanName(last?.name)==='reference details'?'':'## Reference details\n\n')+reference(block)+'\n';}
+function upsertBibtex(text,bib,eol=text.includes('\r\n')?'\r\n':'\n'){
+ const updated=replaceBibtex(text,bib,eol);if(updated!==null)return updated;
+ const blocks=referenceBlocks(text);
+ if(blocks.length>1)throw Error('Multiple reference sections need review.');
+ const block='```bibtex\n'+bib+'\n```';
+ if(blocks.length){
+  const r=blocks[0],content=reference(r.content+'\n\n'+block).replace(/\r?\n/g,eol);
+  return text.slice(0,r.start)+content+eol+text.slice(r.end);
+ }
+ const last=sections(text).at(-1);
+ const gap=text.endsWith(eol+eol)?'':text.endsWith(eol)?eol:eol+eol;
+ const heading=cleanName(last?.name)==='reference details'?'':'## Reference details'+eol+eol;
+ return text+gap+heading+reference(block).replace(/\r?\n/g,eol)+eol;
+}
 function referenceBlocks(text){
  const lines=String(text).split('\n'),out=[];let offset=0,heading='',fence=null;
  for(let i=0;i<lines.length;i++){

@@ -294,7 +294,7 @@ module.exports=class ResearchLibrary extends Plugin {
     if(!discover(this).pdf(file))throw new Error('The linked PDF is not available locally.');
     const origin=discover(this).scope.contains(sourcePath)&&this.app.vault.getAbstractFileByPath(sourcePath);
     if(origin?.extension==='md'){
-      const read=async f=>parseYaml((await this.app.vault.read(f)).match(/^---\r?\n([\s\S]*?)\r?\n---/)?.[1]||'')||{},m=await read(origin);
+      const read=async f=>parseYaml((await this.app.vault.read(f)).match(/^\uFEFF?---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/)?.[1]||'')||{},m=await read(origin);
       const linked=['research-result','research-annotation','imported-annotation'].includes(m.type);
       if(linked&&m.source_pdf&&m.source_pdf!==file.path)throw Error('This note points to a different source PDF. Check the saved source link.');
       if(linked&&m.type!=='research-result'&&m.source_sha256&&await this.pdfAnnotations.versionFor(file)!==m.source_sha256){
@@ -437,7 +437,7 @@ module.exports=class ResearchLibrary extends Plugin {
     await this.searchReview.indexFile(file);
     if(!this.disposed)this.searchReview.emit();
   }
-  async setTranscriptionChecked(file,checked){await this.pdfAnnotations.deletions.flushNote(file);const raw=await this.app.vault.read(file),m=parseYaml(raw.match(/^---\r?\n([\s\S]*?)\r?\n---/)?.[1]||'')||{};if(m.type!=='research-result')throw Error('Open a saved result first.');await this.update(file,ResultStatus.checkUpdates(ResultLayout.published(raw),checked));await this.searchReview.indexFile(file);this.searchReview.emit();}
+  async setTranscriptionChecked(file,checked){await this.pdfAnnotations.deletions.flushNote(file);const raw=await this.app.vault.read(file),m=parseYaml(raw.match(/^\uFEFF?---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/)?.[1]||'')||{};if(m.type!=='research-result')throw Error('Open a saved result first.');await this.update(file,ResultStatus.checkUpdates(ResultLayout.published(raw),checked));await this.searchReview.indexFile(file);this.searchReview.emit();}
   async update(file,fields){await libraryWrites(this).processFrontMatter(file,f=>Object.assign(f,fields));}
   async copyBibtex(path){
     const f=this.referenceFor(path);if(!f)throw new Error('Open a paper reference or linked result first.');
@@ -488,7 +488,7 @@ module.exports=class ResearchLibrary extends Plugin {
     }}];
   }
   async bibtexFor(file){
-    const raw=await this.app.vault.read(file),canonical=parseYaml(raw.match(/^---\r?\n([\s\S]*?)\r?\n---/)?.[1]||'')||{};if(canonical.bibliography_version===1)return this.paperImport.bibtexForRecord(canonical);const cached=bibtexBlock(raw);if(cached)return cached;
+    const raw=await this.app.vault.read(file),canonical=parseYaml(raw.match(/^\uFEFF?---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/)?.[1]||'')||{};if(canonical.bibliography_version===1)return this.paperImport.bibtexForRecord(canonical);const cached=bibtexBlock(raw);if(cached)return cached;
     throw new Error('Update this paper’s bibliography before exporting its citation.');
   }
   async copyCitation(path,locator=''){const f=this.referenceFor(path);const key=this.fields(f).citekey || this.fields(f).id;if(!key)throw new Error('No saved citation key.');await navigator.clipboard.writeText(CitationLocator.format(key,locator));new Notice('Citation command copied.');}
@@ -755,7 +755,10 @@ module.exports=class ResearchLibrary extends Plugin {
   async importAnnotations(file,options={}){
     await loadPdfJs();
     await this.pdfAnnotations.deletions.reconcile(file);
-    const version=await this.pdfAnnotations.versionFor(file),data=await this.app.vault.readBinary(file);
+    const state=this.pdfAnnotations.data.pdfStates[file.path],data=await this.app.vault.readBinary(file);
+    if(!state?.version||require('crypto').createHash('sha256').update(new Uint8Array(data)).digest('hex')!==state.currentHash)
+      throw Error('The PDF changed. Reopen it before importing annotations.');
+    const imports=this.annotationWorkflow.importIndex(file,state);
     const pdf=await window.pdfjsLib.getDocument({data:new Uint8Array(data),cMapPacked:true,cMapUrl:'/lib/pdfjs/cmaps/',standardFontDataUrl:'/lib/pdfjs/standard_fonts/',isEvalSupported:false}).promise;
     let count=0,skipped=0;
     try{
@@ -764,11 +767,12 @@ module.exports=class ResearchLibrary extends Plugin {
         const page=await pdf.getPage(n),annotations=(await page.getAnnotations()).filter(a=>['Highlight','Text','FreeText','Underline','StrikeOut','Squiggly'].includes(a.subtype));
         if(!annotations.length){page.cleanup();continue;}const text=await page.getTextContent();
         for(const a of annotations){
-          const existing=this.annotationWorkflow.annotations().some(f=>{const m=this.fields(f);return m.source_pdf===file.path&&m.source_sha256===version&&m.annotation_id===a.id;});
-          if(existing){skipped++;continue;}
+          const marker=imports.match(n,a);
+          if(imports.seen.has(marker)){skipped++;continue;}
           const bounds=a.rect,overlap=item=>{const x=item.transform?.[4],y=item.transform?.[5],height=item.height||10;return typeof x==='number'&&x<bounds[2]&&x+(item.width||0)>bounds[0]&&y<bounds[3]&&y+height>bounds[1];};
           const snippet=text.items.filter(overlap).map(i=>i.str).join(' ').trim();
-          if(await this.annotationWorkflow.importAnnotation(file,version,n,a,page,snippet))count++;else skipped++;
+          await this.annotationWorkflow.importAnnotation(file,state,marker,a,page,snippet);
+          imports.seen.add(marker);count++;
         }
         page.cleanup();
       }

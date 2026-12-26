@@ -313,7 +313,7 @@ module.exports=class AnnotationWorkflow {
         const index=this.app.vault.getAbstractFileByPath(path+'/_Comments.md');
         if(index?.extension!=='md')return null;
         const raw=await this.app.vault.read(index);
-        return parseYaml(raw.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/)?.[1]||'')||{};
+        return parseYaml(raw.match(/^\uFEFF?---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/)?.[1]||'')||{};
       };
       let folder;
       for(const path of registered)if(matches(await readIndex(path))){folder=path;break;}
@@ -367,7 +367,7 @@ module.exports=class AnnotationWorkflow {
     if(!lib.current(file,pathBeforeRead))return;
     // Newly restored files can precede metadata-cache updates. Read their saved
     // frontmatter so Undo also restores notes directly into the right folder.
-    const raw=await this.app.vault.read(file),m=parseYaml(raw.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/)?.[1] || '') || {};
+    const raw=await this.app.vault.read(file),m=parseYaml(raw.match(/^\uFEFF?---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/)?.[1] || '') || {};
     if(!lib.current(file,pathBeforeRead)||!lib.validSources(m)||!lib.scope.importablePDF(m.source_pdf))return;
     if(!['research-annotation','imported-annotation'].includes(m.type)||!m.source_sha256)return;
     const pdf=this.app.vault.getAbstractFileByPath(m.source_pdf);if(!pdf)return;
@@ -435,7 +435,7 @@ module.exports=class AnnotationWorkflow {
   }
   async ensureQuestionWidget(file,{create=false}={}){
     if(this.closed||file?.extension!=='md'||this.app.vault.getAbstractFileByPath(file.path)!==file)return false;
-    const allowed=m=>['research-annotation','imported-annotation','research-result'].includes(m.type)||(create&&m.type==='research-note'),fields=raw=>parseYaml(raw.match(/^---\r?\n([\s\S]*?)\r?\n---/)?.[1]||'')||{},transform=create?QuestionLayout.addSection:QuestionLayout.forDisplay;
+    const allowed=m=>['research-annotation','imported-annotation','research-result'].includes(m.type)||(create&&m.type==='research-note'),fields=raw=>parseYaml(raw.match(/^\uFEFF?---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/)?.[1]||'')||{},transform=create?QuestionLayout.addSection:QuestionLayout.forDisplay;
     const sourceLeaf=()=>{const leaves=this.app.workspace.getLeavesOfType('markdown').filter(leaf=>leaf.view.file===file&&leaf.view.getMode?.()==='source'&&leaf.view.editor);return leaves.find(leaf=>leaf===this.app.workspace.activeLeaf)||leaves[0];};
     let inserted=false,leaf=sourceLeaf();
     if(leaf){
@@ -772,14 +772,43 @@ module.exports=class AnnotationWorkflow {
     }finally{for(const doc of documents.values())await doc.destroy();}
     return changed;
   }
-  async importAnnotation(file,version,pageNumber,annotation,page,text){
+  importIndex(file,state){
+    const byId=new Map(),byName=new Map(),seen=new Set();
+    const put=(map,key,mark)=>map.set(key,map.has(key)?null:mark);
+    for(const mark of state.annotations){
+      put(byId,mark.page+':'+mark.id,mark);
+      if(mark.nm)put(byName,mark.nm,mark);
+    }
+    for(const note of this.annotations()){
+      const m=this.plugin.fields(note);
+      if(m.source_pdf!==file.path||m.source_sha256!==state.version)continue;
+      const name=m.pdf_annotation_nm||m.annotation_external_id;
+      const mark=name?byName.get(name):byId.get(m.source_page+':'+m.annotation_id);
+      if(!mark)continue;
+      if(name||(!mark.nm&&mark.rect?.length===4&&m.annotation_rect?.length===4&&
+         mark.rect.every((v,i)=>Math.abs(v-m.annotation_rect[i])<.15)))seen.add(mark);
+    }
+    return {seen,match(page,a){
+      const mark=byId.get(page+':'+a.id);
+      if(!a.id||!mark||mark.subtype!=='/'+a.subtype||(mark.nm&&byName.get(mark.nm)!==mark))
+        throw Error('Cannot identify a PDF mark uniquely on page '+page+'. Check the PDF before importing again.');
+      return mark;
+    }};
+  }
+  async importAnnotation(file,state,marker,annotation,page,text){
     discover(this.plugin).requirePDF(file);
-    const existing=this.annotations().find(f=>{const m=this.plugin.fields(f);return m.source_pdf===file.path&&m.source_sha256===version&&m.annotation_id===annotation.id;});if(existing)return false;
+    const version=state.version,pageNumber=marker.page;
+    const check=()=>{
+      if(this.plugin.pdfAnnotations.data.pdfStates[file.path]?.currentHash!==state.currentHash)
+        throw Error('The PDF changed during import. Reopen it and try again.');
+    };
+    check();
     const comment=annotation.contentsObj?.str || annotation.contents || '',title=this.title(comment,text,pageNumber);
-    const key=await sha(new TextEncoder().encode(`${file.path}:${version}:${annotation.id}`)),asset=await this.excerpt(page,annotation.rect,key.slice(0,20)),path=await this.uniquePath(file,title,pageNumber,undefined,version);
+    // A recycled PDF object number must never overwrite an older note's excerpt.
+    const asset=await this.excerpt(page,annotation.rect,crypto.randomUUID().replace(/-/g,'').slice(0,20)),path=await this.uniquePath(file,title,pageNumber,undefined,version);
     const reference=this.plugin.references().find(f=>this.plugin.paperInfo(f).path===file.path)?.path;
     const projects=this.plugin.projects?.paperIds(file.path) || [],fields={type:'imported-annotation',project:projects[0] || null,projects,origin:'imported-pdf',annotation_title:title,naming_review:title.startsWith('Highlight — '),annotation_kind:this.kind(text),annotation_format:2,source_pdf:file.path,source_sha256:version,source_page:pageNumber,source_link:`${file.path}#page=${pageNumber}&annotation=${annotation.id}`,source_text:text,annotation_id:annotation.id,annotation_rect:Array.from(annotation.rect),annotation_comment:comment,excerpt_image:asset,selection:'imported'};this.attachReference(fields,reference);
-    const marker=this.plugin.pdfAnnotations.data.pdfStates[file.path]?.annotations.find(a=>a.page===pageNumber&&a.id===annotation.id);if(marker?.nm)fields.annotation_external_id=marker.nm;
+    check();if(marker.nm)fields.annotation_external_id=marker.nm;
     const body=this.plugin.pageLayout.annotationBody(title,asset,comment);
     const note=await libraryWrites(this.plugin).create(path,fm(fields)+body);await this.plugin.pdfAnnotations.deletions.remember(note,fields);return true;
   }

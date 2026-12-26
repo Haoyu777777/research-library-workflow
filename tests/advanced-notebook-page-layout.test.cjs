@@ -43,3 +43,15 @@ test('proof insertion and empty prompts use the note’s existing Windows line e
  assert.equal(proofPosition(raw).add,'## Possible changes / proof ideas\r\n\r\n');
  assert.equal(blankRanges(path,raw+'## Open questions\r\n').length,1);
 });
+
+test('YAML comments never become question or proof headings with BOM or CRLF',()=>{
+ const {rewriteHeader}=require('../src/library-writes');
+ for(const bom of ['','\uFEFF'])for(const eol of ['\n','\r\n']){
+  const header=bom+['---','## Open questions','## Possible changes / proof ideas','title: Orbit','---',''].join(eol);
+  const body=['','# Orbit','','## Open questions','Finite?',''].join(eol);
+  const raw=header+body;
+  assert.equal(questions.insert(raw).at,raw.indexOf(eol+'Finite?'));
+  assert.equal(proofPosition(raw).insertAt.line,raw.split(eol).length-1);
+  assert.equal(rewriteHeader(raw,'---\ntitle: Ring\n---\n\n'),bom+['---','title: Ring','---',''].join(eol)+body);
+ }
+});

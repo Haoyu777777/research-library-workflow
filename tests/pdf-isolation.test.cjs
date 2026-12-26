@@ -1,8 +1,9 @@
 const test=require('node:test'),assert=require('node:assert/strict'),Module=require('node:module');
 const {inFolder}=require('../src/library-scope'),discover=require('../src/library-discovery');
 const load=Module._load;
-Module._load=function(id,...args){return id==='obsidian'?new Proxy({},{get:(_,key)=>key==='parseYaml'?JSON.parse:class{}}):load.call(this,id,...args);};
+Module._load=function(id,...args){return id==='obsidian'?new Proxy({},{get:(_,key)=>key==='parseYaml'?JSON.parse:key==='loadPdfJs'?async()=>{}:class{}}):load.call(this,id,...args);};
 const Owner=require('../src/pdf-annotations'),Flow=require('../src/annotations'),Sync=require('../src/deletion-sync');
+const Core=require('../src/main');
 Module._load=load;
 
 function fixture(nested=false){
@@ -388,4 +389,46 @@ test('PDF clicks with no indexed edition leave legacy notes alone',()=>{
   if(originalElement===undefined)delete global.Element;else global.Element=originalElement;
   if(originalWindow===undefined)delete global.window;else global.window=originalWindow;
  }
+});
+
+test('stamping a PDF name preserves a direct, indirect or absent author even on encoding failure',()=>{
+ const {owner,native}=fixture();
+ class Hex{static fromText(text){if(text==='bad')throw Error('encode');return text;}}
+ native.setAuthorToAnnotation=dict=>dict.set('T',new Hex());
+ for(const original of [undefined,{ref:17},new Hex()]){
+  const dict=new Map();dict.context={obj:key=>key};
+  if(original)dict.set('T',original);
+  owner.setString(dict,'NM','Orbit');
+  assert.equal(dict.get('NM'),'Orbit');
+  assert.throws(()=>owner.setString(dict,'NM','bad'),/encode/);
+  assert.equal(dict.has('T'),original!==undefined);
+  assert.equal(dict.get('T'),original);
+ }
+});
+test('import follows a stable name across renumbering and imports a recycled ID only once',async()=>{
+ const {paper,plugin,owner,add}=fixture(),flow=plugin.annotationWorkflow=new Flow(plugin);
+ const bytes=Buffer.from('fictional orbit'),rect=[0,0,4,4],oldWindow=global.window;
+ const marks=[['9R','A'],['5R','B'],['7R',null]].map(([id,nm])=>({page:1,id,nm,rect,subtype:'/Highlight'}));
+ const state={version:'v',currentHash:require('crypto').createHash('sha256').update(bytes).digest('hex'),annotations:marks};
+ const base={type:'imported-annotation',source_pdf:paper.path,source_sha256:'v',source_page:1,annotation_rect:rect};
+ add('Annotations/Orbit.md',{...base,annotation_id:'5R',annotation_external_id:'A'});
+ add('Annotations/Leaf.md',{...base,annotation_id:'7R'});
+ owner.deletions.reconcile=async()=>{owner.data.pdfStates[paper.path]=state;};
+ plugin.app.vault.readBinary=async()=>bytes;
+ const page={getAnnotations:()=>[...marks,marks[1]].map(m=>({...m,subtype:'Highlight'})),getTextContent:()=>({items:[]}),cleanup(){}};
+ const created=[];
+ flow.importAnnotation=async(file,s,mark)=>{created.push(mark.nm);add('Annotations/New.md',{...base,annotation_id:mark.id,pdf_annotation_nm:mark.nm});};
+ try{
+  global.window={pdfjsLib:{getDocument:()=>({promise:{numPages:1,getPage:()=>page,destroy(){}}})}};
+  const run=()=>Core.prototype.importAnnotations.call(plugin,paper,{quiet:true});
+  assert.deepEqual(await run(),{imported:1,skipped:3});
+  assert.deepEqual(await run(),{imported:0,skipped:4});
+  assert.deepEqual(created,['B']);
+  marks[2].rect=[1,1,4,4];
+  assert(!flow.importIndex(paper,state).seen.has(marks[2]));
+  marks[2].nm='A';
+  await assert.rejects(run(),/uniquely/);
+  state.currentHash='changed';
+  await assert.rejects(run(),/PDF changed/);
+ }finally{if(oldWindow===undefined)delete global.window;else global.window=oldWindow;}
 });

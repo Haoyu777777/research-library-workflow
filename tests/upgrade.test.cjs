@@ -19,7 +19,7 @@ function fixture(t,config='.obsidian'){
  const appFile=f=>path.join(root,f);
  const write=(f,text)=>{fs.mkdirSync(path.dirname(appFile(f)),{recursive:true});fs.writeFileSync(appFile(f),text);};
  const records={
-  'Home.md':'---\r\nresearch_library_distribution: '+MARKER+'\r\n---\r\n# Custom home',
+  'Home.md':'\uFEFF---\r\nresearch_library_distribution: '+MARKER+'\r\n---\r\n# Custom home',
   'Templates/Paper note.md':'# {{title}}\n\nMy own template\n{{bibtex}}',
   'Annotations/Example.md':'## My thoughts\n\n$\\ZZ$ remains unchanged.',
   'Papers/Example.pdf':'synthetic bytes',

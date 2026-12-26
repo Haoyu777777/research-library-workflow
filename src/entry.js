@@ -10,7 +10,7 @@ const {MARKER,availability,pdfCompatible}=require('./setup-policy');
 const guides=require('./guide-assets');
 const Upgrade=require('./upgrade');
 const Maintenance=require('./library-maintenance');
-const fm=raw=>parseYaml(raw.match(/^---\r?\n([\s\S]*?)\r?\n---/)?.[1]||'')||{};
+const fm=raw=>parseYaml(raw.match(/^\uFEFF?---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/)?.[1]||'')||{};
 let setupId=0;
 class SetupModal extends Modal {
  constructor(plugin){super(plugin.app);this.plugin=plugin;this.accepted=false;this.backups=false;}
@@ -304,7 +304,16 @@ module.exports=class ResearchLibraryDistribution extends Core {
       throw Error((error.message||'Setup failed.')+' Review the files kept in this vault before retrying, including '+sample+'.',{cause:error});
     }
   }
- async activate(){if(this.disposed||this.activeCore)return;if(this.activating)return this.activating;this.activating=(async()=>{const status=await this.setupStatus();if(this.disposed)return;if(!status.ready||!status.ok)throw Error(status.reason||'Complete research library setup first.');if(status.folder){
+ async activate(){
+  if(this.disposed||this.activeCore)return;
+  if(this.activating)return this.activating;
+  // Core registers commands and callbacks before its first await. Only unload can undo them.
+  if(this.coreStarted)throw Error('Library startup was interrupted. Reload Obsidian before opening the library again.');
+  this.activating=(async()=>{
+   const status=await this.setupStatus();
+   if(this.disposed)return;
+   if(!status.ready||!status.ok)throw Error(status.reason||'Complete research library setup first.');
+   if(status.folder){
     if(!status.folder.scope.active())throw Error(Folder.mismatch);
     this.libraryScope=status.folder.scope;
     this.folderIdentity=status.folder.identity;
@@ -315,9 +324,17 @@ module.exports=class ResearchLibraryDistribution extends Core {
      throw Error('Library paused until the interrupted rename has been checked.');
     }
    }
-   this.setupIcon?.remove();this.requireCurrentSetup=true;await super.onload();
+   this.requireCurrentSetup=true;
+   this.coreStarted=true;
+   await super.onload();
    if(this.disposed)return;
    await this.projectReady;if(this.disposed)return;
    await this.annotationWorkflow.organizationReady;if(this.disposed)return;
-   await this.searchReview.ready;if(!this.disposed)this.activeCore=true;})();try{return await this.activating;}finally{this.activating=null;}}
+   await this.searchReview.ready;
+   if(this.disposed)return;
+   this.activeCore=true;
+   this.setupIcon?.remove();
+  })();
+  try{return await this.activating;}finally{this.activating=null;}
+ }
 };

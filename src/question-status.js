@@ -1,7 +1,7 @@
 // Insert a managed view under the question heading; never persist a status
 // label in the user's writing. Preserve every existing byte, including EOLs.
 function insert(raw){
- const front=raw.match(/^---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/)?.[0]||'',body=raw.slice(front.length);let offset=front.length,at=null,eol='\n',fence=null,kind='',captured=[];
+ const front=raw.match(/^\uFEFF?---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/)?.[0]||'',body=raw.slice(front.length);let offset=front.length,at=null,eol='\n',fence=null,kind='',captured=[];
  for(const line of body.match(/[^\n]*(?:\n|$)/g)||[]){if(!line)continue;const text=line.replace(/\r?\n$/,'');const marker=text.match(/^ {0,3}(`{3,}|~{3,})(.*)$/);
   if(fence){if(marker&&marker[1][0]===fence[0]&&marker[1].length>=fence.length&&!marker[2].trim()){if(kind==='research-library'&&captured.join('\n').trim()==='question-status')return {text:raw,inserted:false,hasHeading:at!==null,hasWidget:true,at,widgetEnd:offset+text.length};fence=null;kind='';captured=[];}else captured.push(text);}
   else if(marker){fence=marker[1];kind=marker[2].trim();captured=[];}

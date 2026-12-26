@@ -38,7 +38,7 @@ After **View PDF** or **Open in new tab**, use **← Back to matches** at the to
 
 ## Reading progress
 
-After changing pages in the active PDF, pause on the new page for about two seconds. The plugin checks every 0.75 seconds and saves your place locally after observing the same page for at least 1.5 seconds. Opening a PDF alone keeps your previous place. **Resume** continues reading. Opening a source passage pauses tracking. Use **More → Mark as read** when finished. To share your place, click the bookmark with a plus beside **Add comment** in the PDF toolbar, or use **Command palette → Save reading place for all devices**. Wait for the saved-page notice and wait for sync to finish. On the other computer, choose **Resume**. The newer position wins.
+After changing pages in the active PDF, pause on the new page for about two seconds. The plugin checks every 0.75 seconds and saves your place locally after observing the same page for at least 1.5 seconds. Opening a PDF alone keeps your previous place. **Resume** continues reading. Opening a source passage pauses tracking. Use **More → Mark as read** when finished. To share your place, click the bookmark with a plus beside **Add comment** in the PDF toolbar, or use **Command palette → Save reading place for all devices**. After the saved-page notice appears, let sync finish. On the other computer, choose **Resume**. The newer position wins.
 
 ## Insert a research link
 
@@ -85,9 +85,9 @@ Use **Pinned** for reminders, a [[Help/Project review|review sheet]] for project
 Choose **Home → More → Export LaTeX**. Select your notes and results, preview the LaTeX or BibTeX and choose **Save export**. Keep **main.tex**, **references.bib** when present and the excerpt images together. Open **main.tex** in your TeX editor or upload the files to Overleaf after checking for private material. The plugin uploads nothing.
 In **Exports**, right-click an export and choose **Edit LaTeX**. Save with Cmd+S or Ctrl+S. Use **Show in Finder** or **Show in File Explorer** to locate the source. Existing PDFs are preserved.
 
-Edit the suggested export name in the preview if needed. The date and a number for repeated exports are added automatically. Under **Files → Exports**, click a title to open the PDF or preview the saved LaTeX source. Use the arrow to see the files.
+Edit the suggested export name in the preview if needed. The date and a number for repeated exports are added automatically. Under **Home → Folders → Exports**, select a title to open the saved LaTeX source for editing. If the export already has a PDF, the title opens that PDF. Choose **Edit** beside it to edit the source.
 
-Exports in a synced vault sync with the vault. To keep a draft on this computer, export from a local vault. If a formula fails, check the indicated line and [[Help/Math commands|custom commands]], then preview again.
+Exports in a synced vault sync with the vault. To keep a draft on this computer, export from a local vault. If your external TeX editor reports an undefined command, check the exported preamble and your [[Help/Math commands|custom commands]].
 
 ## Library housekeeping
 

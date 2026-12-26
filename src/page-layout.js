@@ -7,7 +7,7 @@ const paperPrompts=new Set(['Add your own project-specific reason here.','Write 
 function sections(text){
  const lines=text.split(/\r?\n/),heads=[];
  let fence='',math=false;
- for(let i=lines[0]==='---'?lines.indexOf('---',1)+1:0;i<lines.length;i++){
+ for(let i=/^\uFEFF?---$/.test(lines[0])?lines.indexOf('---',1)+1:0;i<lines.length;i++){
   const line=lines[i],mark=line.match(/^ {0,3}(`{3,}|~{3,})(.*)$/);
   if(fence){if(mark&&mark[1][0]===fence[0]&&mark[1].length>=fence.length&&!mark[2].trim())fence='';continue;}
   if(mark&&!math){fence=mark[1];continue;}

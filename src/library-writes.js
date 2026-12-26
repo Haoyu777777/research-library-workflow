@@ -241,3 +241,12 @@ function writes(plugin){
   createFolder:n=>create('createFolder',n),process,processFrontMatter,modifyBinary,replace,renameFile,trash,rollback,removeStaging,removeCreatedFolders};
 }
 module.exports=writes;
+
+// Existing notes own their BOM, newline style and spacing after the YAML.
+writes.rewriteHeader=function(raw,header,edit=body=>body){
+ const front=raw.match(/^(\uFEFF?)---(\r?\n)[\s\S]*?\r?\n---(?:\r?\n|$)/);
+ if(!front)throw Error('Cannot safely replace the note properties.');
+ const [,bom,eol]=front;
+ const body=edit(raw.slice(front[0].length),eol);
+ return bom+header.trimEnd().replace(/\r?\n/g,eol)+(body||front[0].endsWith('\n')?eol:'')+body;
+};

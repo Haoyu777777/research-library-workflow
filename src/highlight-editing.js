@@ -36,8 +36,8 @@ module.exports=class HighlightEditing{
  }
  async fields(note,result=false){
   const lib=discover(this.plugin);
-  if(result?!lib.scope.under(note?.path,'results')||!note.path.endsWith('.md'):!lib.annotationPath(note?.path))throw Error('Choose a library annotation.');const raw=await this.app.vault.read(note);return parseYaml(raw.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/)?.[1]||'')||{};}
- async flushReadyNote(note){for(const leaf of this.app.workspace.getLeavesOfType('markdown').filter(l=>l.view.file===note&&l.view.getMode?.()==='source')){const raw=leaf.view.editor?.getValue()||'',m=parseYaml(raw.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/)?.[1]||'')||{};if(!m.source_pdf)throw Error('The source-note editor is loading or its source metadata was removed. Open the note before retrying.');}await this.plugin.pdfAnnotations.deletions.flushNote(note);}
+  if(result?!lib.scope.under(note?.path,'results')||!note.path.endsWith('.md'):!lib.annotationPath(note?.path))throw Error('Choose a library annotation.');const raw=await this.app.vault.read(note);return parseYaml(raw.match(/^\uFEFF?---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/)?.[1]||'')||{};}
+ async flushReadyNote(note){for(const leaf of this.app.workspace.getLeavesOfType('markdown').filter(l=>l.view.file===note&&l.view.getMode?.()==='source')){const raw=leaf.view.editor?.getValue()||'',m=parseYaml(raw.match(/^\uFEFF?---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/)?.[1]||'')||{};if(!m.source_pdf)throw Error('The source-note editor is loading or its source metadata was removed. Open the note before retrying.');}await this.plugin.pdfAnnotations.deletions.flushNote(note);}
  onload(){
   this.plugin.pdfAnnotations.data.highlightUpdateOperations ||= {};
   this.plugin.addCommand({id:'finish-highlight-updates',name:'Finish pending highlight updates',callback:()=>this.plugin.run(()=>this.recoverAll(true))});

@@ -379,22 +379,27 @@ test('citation summary renders links only for valid HTTPS sources',()=>{
  }
  assert.deepEqual(hrefs,['https://example.invalid/paper']);
 });
-test('updating a legacy bibliography clears both years and omits absent metadata source',async()=>{
+for(const bom of ['','\uFEFF'])for(const eol of ['\n','\r\n'])
+test('legacy bibliography clears both years and preserves format '+JSON.stringify([bom,eol]),async()=>{
  const {service,vault,put,pdf,reference}=importFixture(),bytes=Buffer.from('fictional');
  put(pdf,bytes);
  const meta={title:'Clouds',edition:'Local copy',author:[{literal:'Rae'}],year:''};
- const old={id:'Clouds',source_pdf:pdf,year:1999,issued:{'date-parts':[[2000]]},title:meta.title};
+ const old={id:'Clouds',source_pdf:pdf,'container-title':'Cloud Journal',DOI:'10.1234/cloud',year:1999,issued:{'date-parts':[[2000]]},title:meta.title};
  let text='---\n'+JSON.stringify(old)+'\n---\n\n# Clouds\n\nKeep this paragraph.';
+ text=bom+text.replace(/\n/g,eol);
  const file=put(reference,text);
  vault.read=async()=>text;vault.process=async(_,change)=>{text=change(text);};
- service.plugin.fields=()=>Object.fromEntries(text.split('---\n')[1].trim().split('\n').map(line=>{
+ service.plugin.fields=()=>Object.fromEntries(text.split(/---\r?\n/)[1].trim().split('\n').map(line=>{
   const split=line.indexOf(': ');return [line.slice(0,split),JSON.parse(line.slice(split+2))];
  }));
  service.plugin.searchReview={indexFile(){}};
  await service.updateBibliography({reference:file,expectedRaw:text,expectedHash:digest(bytes),meta:{...meta,importReview:reviewed(meta,bytes)}});
  assert.doesNotMatch(text,/^(?:metadata_source|year|issued):/m);
- assert.match(text,/Keep this paragraph/);
+ assert(text.startsWith(bom+'---'+eol));
+ assert.equal(text.split(eol).join('').includes('\n'),false);
+ assert(text.includes(['---','','# Clouds','','Keep this paragraph.'].join(eol)));
  assert.equal(require('../src/bibliography').fromRecord(service.plugin.fields()).year,'');
+ assert.equal(require('../src/paper-layout').bibtex(text).replace(/\r\n/g,'\n'),service.bibtexForRecord(service.plugin.fields()));
 });
 test('busy import dialogs reject replacement files and reset discards prior evidence',async()=>{
  const modal=Object.assign(Object.create(PaperImport.ImportModal.prototype),{
@@ -437,4 +442,47 @@ test('uncheckable references stop writes while ordinary notes and BOM headers st
  assert.equal((await service.referenceFields([ref],{saving:true})).get(ref.path).citekey,'Cloud');
  vault.read=async()=>'# Ordinary note';
  await service.referenceFields([ref],{saving:true});
+});
+
+test('BibTeX distinguishes literal paths and escaped punctuation from math commands',()=>{
+ const title=String.raw`C:\Orbit\leaf foo\bar A \\ B \$5 \& \_ \{x\} $n_1+\mathbb{R}$ $$\Gamma^2$$`;
+ const out=PaperImport.bibtex({title},'leaf');
+ assert(out.includes('C:\\textbackslash{}Orbit\\textbackslash{}leaf foo\\textbackslash{}bar'));
+ assert(out.includes('A \\textbackslash{}\\textbackslash{} B \\$5 \\& \\_ \\{x\\}'));
+ assert(out.includes('$n_1+\\mathbb{R}$ $$\\Gamma^2$$'));
+});
+function identifierFixture(){
+ const metadata={journal:'Orbit',volume:'2',issue:'1',pages:'3-7',doi:'10.1234/leaf',url:'https://example.invalid/leaf'};
+ const noop=()=>{};
+ return Object.assign(Object.create(PaperImport.ImportModal.prototype),{
+  metadata,fields:Review.evidence({title:'Leaf'},'Local PDF'),extraEdited:new Set(),sourceMatched:true,
+  generation:0,recordKind:'reading',status:{setText:noop},draw:noop,touch:noop,pdfControl:{setValue:noop},
+  yearKindControl:{setValue:noop},yearKind:'publication',bytes:new Uint8Array([1]),service:{}
+ });
+}
+test('typing and clearing an identifier preserves saved fields and drops only lookup suggestions',async()=>{
+ const dialog=identifierFixture(),original={...dialog.metadata};
+ dialog.changeIdentifier('10.');dialog.changeIdentifier('');
+ assert.deepEqual(dialog.metadata,original);
+ assert(!dialog.sourceMatched&&!dialog.lookupStale);
+ dialog.changeIdentifier('10.1234/ring');
+ dialog.service.lookup=async()=>({title:'Ring',doi:dialog.identifier,volume:undefined,journal:'Rings',pdfUrl:'https://example.invalid/ring'});
+ await dialog.lookup();
+ assert.equal(dialog.metadata.volume,'2');
+ assert.equal(dialog.metadata.journal,'Rings');
+ dialog.extraEdited.add('journal');dialog.metadata.journal='My edit';
+ dialog.changeIdentifier('');
+ assert.deepEqual({...dialog.metadata},{...original,journal:'My edit'});
+ assert.equal(dialog.fields.title.value,'Leaf');
+ assert(!dialog.pdfUrl&&!dialog.registry);
+});
+test('an identifier edited away and back still invalidates an in-flight response',async()=>{
+ const dialog=identifierFixture();
+ dialog.changeIdentifier('10.1234/ring');
+ dialog.service.lookup=async()=>({title:'Stale',doi:dialog.identifier});
+ const task=dialog.lookup();
+ dialog.changeIdentifier('');dialog.changeIdentifier('10.1234/ring');
+ await task;
+ assert(!dialog.registry&&dialog.lookupStale&&!dialog.busy);
+ assert.equal(dialog.metadata.doi,'10.1234/leaf');
 });

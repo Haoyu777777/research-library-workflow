@@ -360,7 +360,7 @@ module.exports=class DeletionSync {
       await this.flushNote(file);
       await this.owner.syncingNotes;
       const body=await this.app.vault.read(file);
-      const fields=parseYaml(body.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/)?.[1]||'')||{};
+      const fields=parseYaml(body.match(/^\uFEFF?---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/)?.[1]||'')||{};
       const link=this.linkFor(file,fields),pdf=link&&this.app.vault.getAbstractFileByPath(link.pdf);
       if(!link?.nm||!pdf)throw Error('The linked PDF highlight is unavailable.');
       await this.owner.queues.get(pdf.path);
@@ -549,14 +549,14 @@ module.exports=class DeletionSync {
     modal.onOpen=()=>{
       modal.modalEl.addClass('research-dialog');
       modal.titleEl.setText('PDF page '+link.page+' · '+link.note.split('/').pop().replace(/\.md$/,''));
-      const fields=parseYaml(body.match(/^---\r?\n([\s\S]*?)\r?\n---/)?.[1]||'')||{};
+      const fields=parseYaml(body.match(/^\uFEFF?---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/)?.[1]||'')||{};
       const asset=fields.excerpt_image||body.match(/!\[\[([^\]]+)\]\]/)?.[1];
       const image=discover(this.plugin).scope.under(asset,'assets')&&this.app.vault.getAbstractFileByPath(asset);
       if(image&&['png','jpg','jpeg'].includes(image.extension)){
         const img=modal.contentEl.createEl('img',{attr:{src:this.app.vault.getResourcePath(image),alt:'Saved passage'}});
         img.style.maxWidth='100%';
       }else modal.contentEl.createEl('p',{text:'No saved passage image.'});
-      const text=body.replace(/^---[\s\S]*?\n---\r?\n/,'').replace(/```research-library[\s\S]*?```/g,'').replace(/!\[\[[^\]]+\]\]/g,'');
+      const text=body.replace(/^\uFEFF?---[\s\S]*?\n---\r?\n/,'').replace(/```research-library[\s\S]*?```/g,'').replace(/!\[\[[^\]]+\]\]/g,'');
       const writing=text.split(/^## /m).slice(1).map(section=>{
         const [heading,...lines]=section.split('\n');
         const note=lines.join('\n').replace(/^```(?:text)?\s*$/gm,'').trim();

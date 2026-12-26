@@ -27,3 +27,12 @@ test('An overlapping comment edit stays queued after a topic-only event',async()
  await pa.syncPending();assert.equal(writes.length,0);assert.equal(pa.data.pendingCommentSync[file.path],2);
  pa.app.vault.read=async()=>note({review_pinned:true},'new');await pa.syncPending();assert.equal(writes.length,1);
 });
+
+test('comment inputs accept each BOM and newline combination',()=>{
+ const pa=new mod.exports({app:{}});
+ for(const eol of ['\n','\r\n']){
+  const raw=note().replace(/\n/g,eol);
+  assert(pa.commentInputs(raw));
+  assert.deepEqual(pa.commentInputs('\uFEFF'+raw),pa.commentInputs(raw));
+ }
+});

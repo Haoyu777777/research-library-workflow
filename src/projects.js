@@ -97,7 +97,7 @@ module.exports=class Projects {
     if(this.plugin.disposed)return;
     for(const file of discover(this.plugin).markdown('projects')){
       if(this.plugin.disposed)return;
-      const raw=(await this.app.vault.read(file)).replace(/\r\n?/g,'\n'),fm=parseYaml(raw.match(/^---\n([\s\S]*?)\n---/)?.[1] || '') || {};
+      const raw=(await this.app.vault.read(file)).replace(/\r\n?/g,'\n'),fm=parseYaml(raw.match(/^\uFEFF?---\n([\s\S]*?)\n---/)?.[1] || '') || {};
       if(this.plugin.disposed)return;
       if(fm.type==='research-project'){this.known[file.path]=fm;continue;}
       if(!raw.includes('```research-library\nproject\n```'))continue;

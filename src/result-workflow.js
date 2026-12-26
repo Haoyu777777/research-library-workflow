@@ -5,7 +5,7 @@ const {Modal,Setting,Notice,parseYaml}=require('obsidian');
 const {randomUUID}=require('crypto');
 const ResultLayout=require('./result-layout');
 const types={definition:'Definition',lemma:'Lemma',theorem:'Theorem',corollary:'Corollary',proposition:'Proposition',proof:'Proof idea'};
-const metadata=raw=>parseYaml(raw.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/)?.[1]||'')||{};
+const metadata=raw=>parseYaml(raw.match(/^\uFEFF?---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/)?.[1]||'')||{};
 
 class SaveResultModal extends Modal {
  constructor(workflow,source){super(workflow.app);this.workflow=workflow;this.source=source;this.saving=false;this.closed=false;this.id=randomUUID();this.controller=new AbortController();}

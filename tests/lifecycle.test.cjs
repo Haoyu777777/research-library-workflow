@@ -152,3 +152,39 @@ test('toolbar observation follows PDF containers and disconnects when the last p
  panes=[];flow.attachToolbars();assert.equal(observed.size,0);
  panes=[{view:{file,containerEl:host}}];flow.attachToolbars();unload();assert.equal(observed.size,0);
 });
+
+function activation(t,load){
+ const p=new Entry(),original=Core.prototype.onload;
+ p.setupStatus=async()=>({ready:true,ok:true});
+ p.starts=0;p.removals=0;
+ p.setupIcon={remove(){p.removals++;}};
+ Core.prototype.onload=async function(){this.starts++;await load(this);};
+ t.after(()=>{Core.prototype.onload=original;});
+ return p;
+}
+for(const phase of ['registration','index'])test('failed '+phase+' keeps setup available without starting core twice',async t=>{
+ const p=activation(t,async plugin=>{
+  if(phase==='registration')throw Error('registration failed');
+  plugin.annotationWorkflow={};
+  plugin.searchReview={ready:Promise.resolve().then(()=>{throw Error('index failed');})};
+ });
+ await assert.rejects(p.activate(),new RegExp(phase+' failed'));
+ await assert.rejects(p.activate(),/reload/i);
+ assert.equal(p.starts,1);assert.equal(p.removals,0);assert(!p.activeCore);
+});
+test('preflight can retry and concurrent activation waits for readiness before removing setup',async t=>{
+ let finish;
+ const p=activation(t,async plugin=>{
+  plugin.annotationWorkflow={};
+  plugin.searchReview={ready:new Promise(resolve=>{finish=resolve;})};
+ });
+ const ready=p.setupStatus;
+ p.setupStatus=async()=>({ready:false,reason:'Wait for sync'});
+ await assert.rejects(p.activate(),/Wait for sync/);
+ p.setupStatus=ready;
+ const active=Promise.all([p.activate(),p.activate()]);
+ await tick();
+ assert.equal(p.starts,1);assert.equal(p.removals,0);
+ finish();await active;await p.activate();
+ assert(p.activeCore);assert.equal(p.starts,1);assert.equal(p.removals,1);
+});

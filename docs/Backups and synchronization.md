@@ -10,7 +10,7 @@ For a missing comment or highlight, run **Review annotation recovery** first. A 
 
 ## Library backups
 
-**Regular folder backups** These ZIPs include supported library files, private drafts and a recovery journal. Back up unrelated notes, unimported files and vault settings separately. Inspect the ZIP in an empty location outside sync. Keep `library.json` and `files/` together. For a plugin upgrade, use the separate upgrade ZIP described below.
+**Regular folder backups** These ZIPs include supported library files, private drafts and a recovery journal. In **References**, **Annotations**, **Results**, **Notes**, **Proofs**, **Projects** and **Citation lists**, the folder backup includes only Markdown files. Back up custom attachments in those folders separately, along with unrelated notes, unimported files and vault settings. The plugin includes library PDFs, supported excerpt images and recognized export files from their designated folders. Inspect the ZIP in an empty location outside sync. Keep `library.json` and `files/` together. For a plugin upgrade, use the separate upgrade ZIP described below.
 
 Local backups are off by default. To enable them, open Settings → Research Library Workflow → Open setup and turn on Local backups. Choose **Home → More → Back up library** or run **Create a local library backup** from the command palette. The plugin saves a ZIP and hash manifest outside the vault. Daily backups can also run while enabled. Keep these files private. Each backup is extracted and checked against the snapshot before the ZIP is published.
 
