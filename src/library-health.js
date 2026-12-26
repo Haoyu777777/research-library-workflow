@@ -19,8 +19,23 @@ function inspect({files,records,states={},data={},blocked=[],damagedRecovery,jou
   const indexes=records.filter(r=>r.kind==='index');
   const validPdf=p=>typeof p==='string'&&/\.pdf$/i.test(p)&&paths.has(p);
   const pdfs=[...new Set(records.map(r=>r.pdf).filter(validPdf))];
-  const sameSource=(a,b)=>a.pdf===b.pdf&&(!a.m.source_sha256||b.m.source_sha256===a.m.source_sha256);
-  const bySource=(items,a)=>items.filter(b=>sameSource(a,b));
+  // Keep every match: duplicate identities and ambiguous editions are findings.
+  function bucket(items,key){
+    const map=new Map();
+    for(const item of items){
+      const id=key(item);
+      if(!map.has(id))map.set(id,[]);
+      map.get(id).push(item);
+    }
+    return map;
+  }
+  const byPdf=row=>row.pdf,byId=row=>Proof.identity(row.m);
+  const papersByPdf=bucket(refs,byPdf),notesByPdf=bucket(notes,byPdf);
+  const resultsById=bucket(results,byId),notesById=bucket(notes,byId);
+  function bySource(index,{pdf,m}){
+    const candidates=index.get(pdf)||[];
+    return m.source_sha256?candidates.filter(row=>row.m.source_sha256===m.source_sha256):candidates;
+  }
   const marker=m=>m.pdf_annotation_nm||m.annotation_external_id;
   const stateFor=r=>{
     if(!validPdf(r.pdf)||unknown.has(r.pdf))return;
@@ -47,9 +62,11 @@ function inspect({files,records,states={},data={},blocked=[],damagedRecovery,jou
     group('reference',r.pdf||r.m.source_sha256,r.path);
     group('edition',r.m.source_sha256,r.path);
   }
+  const folders=new Map();
   for(const item of [...indexes,...notes]){
-    if(item.pdf&&item.m.source_sha256)
-      group('folders',[item.pdf,item.m.source_sha256],item.path.slice(0,item.path.lastIndexOf('/')));
+    const folder=item.path.slice(0,item.path.lastIndexOf('/'));
+    if(!folders.has(folder))folders.set(folder,item.path);
+    if(item.pdf&&item.m.source_sha256)group('folders',[item.pdf,item.m.source_sha256],folder);
   }
   for(const r of records){
     const {path,m,pdf,kind}=r;
@@ -62,7 +79,7 @@ function inspect({files,records,states={},data={},blocked=[],damagedRecovery,jou
     if(!validPdf(pdf)){
       add('pdf','Source PDF not found',pdf||'The note has no saved PDF path.',[path]);
     }else if(kind!=='paper'){
-      const matches=bySource(refs,r);
+      const matches=bySource(papersByPdf,r);
       if(!matches.length)add('paper','Paper note not found','Check the paper and edition for this note.',[path,pdf]);
       else if(m.reference&&!matches.some(x=>x.path===m.reference)&&matches.length!==1)
         add('reference-link','Unclear paper link','Several paper notes match the saved source.',[path]);
@@ -87,14 +104,14 @@ function inspect({files,records,states={},data={},blocked=[],damagedRecovery,jou
     }
     if(kind==='result'){
       if(m.source_annotation||m.source_annotation_marker){
-        const candidates=bySource(notes,r).filter(n=>Number(n.m.source_page)===Number(m.source_page)&&
+        const candidates=bySource(notesByPdf,r).filter(n=>Number(n.m.source_page)===Number(m.source_page)&&
           (m.source_annotation_marker?marker(n.m)===m.source_annotation_marker:
             m.excerpt_image?n.m.excerpt_image===m.excerpt_image:n.path===m.source_annotation));
         if(candidates.length!==1)add('source','Result source needs review','Check the original annotation and PDF page.',[path,pdf]);
       }
-      for(const [key,pool,label] of [['uses_results',results,'result'],['related_questions',notes,'question']]){
+      for(const [key,pool,label] of [['uses_results',resultsById,'result'],['related_questions',notesById,'question']]){
         const links=m[key];if(links==null)continue;
-        if(!Array.isArray(links)||links.some(id=>typeof id!=='string'||!id.trim()||pool.filter(other=>other!==r&&Proof.identity(other.m)===id.trim()).length!==1))
+        if(!Array.isArray(links)||links.some(id=>typeof id!=='string'||!id.trim()||(pool.get(id.trim())||[]).filter(other=>other!==r).length!==1))
           add(key,'Broken '+label+' connection','Review connections on this result.',[path]);
       }
     }
@@ -104,7 +121,7 @@ function inspect({files,records,states={},data={},blocked=[],damagedRecovery,jou
     const list=[...values].sort();
     if(type==='result-id')add('result-id','Duplicate result identity','Check the identifiers before editing proof links.',list);
     else if(type==='folders'){
-      const targets=list.map(f=>[...indexes,...notes].find(n=>n.path.slice(0,n.path.lastIndexOf('/'))===f)?.path);
+      const targets=list.map(f=>folders.get(f));
       add('folders','Comments split across folders','Check these folders for the same paper version.',targets);
     }else if(type==='copies')add('copies','Identical PDFs','Compare copies and their linked notes before moving files.',list);
     else if(type==='note')add('note','Several notes for one mark','Compare the comments before editing the PDF.',list);
@@ -113,15 +130,16 @@ function inspect({files,records,states={},data={},blocked=[],damagedRecovery,jou
   // Unlinked highlights are normal. Require a prior note record for a missing comment.
   const missing=new Map(), absentPairs=new Map();
   for(const [path,link] of Object.entries(data.annotationLinks||{}))if(link)missing.set(path,link);
+  const history=bucket(data.annotationDeletionHistory||[],item=>item.link?.note);
   for(const item of data.annotationDeletionHistory||[])if(item.status==='missing-note'&&item.link?.note)missing.set(item.link.note,item.link);
   for(const [path,link] of missing){
     if(paths.has(path)||data.pendingAnnotationDeletes?.[path])continue;
-    const events=(data.annotationDeletionHistory||[]).filter(r=>r.link?.note===path&&Recovery.identity(r.link)===Recovery.identity(link));
+    const events=(history.get(path)||[]).filter(r=>Recovery.identity(r.link)===Recovery.identity(link));
     const latest=events.at(-1);
     if(latest?.status==='deleted'||latest?.status==='restored'||latest?.keptDeletedAt)continue;
     if(events.some(r=>r.status==='deleted'&&r.reason?.startsWith('confirmed-')&&r.at<=latest?.at)
       &&!events.some(r=>r.status==='restored'))continue;
-    if(notes.some(r=>r.pdf===link.pdf&&r.m.source_sha256===link.version&&
+    if(notesByPdf.get(link.pdf)?.some(r=>r.m.source_sha256===link.version&&
       (link.nm?marker(r.m)===link.nm:r.m.annotation_id===link.id&&Number(r.m.source_page)===link.page)))continue;
     const state=states[link.pdf];
     if(validPdf(link.pdf)&&!unknown.has(link.pdf)&&state?.version===link.version&&

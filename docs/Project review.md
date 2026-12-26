@@ -12,7 +12,7 @@ You can also use **More → Review → Add to review sheet** on an annotation, r
 
 ## Read the sheet
 
-**Key items** shows your selected mathematics and notes. Statements render math; annotations retain source images. Personal thoughts and proof/adaptation writing are available in collapsed details. Use **Open note** for the original and **Original passage** for its PDF source.
+**Key items** shows your selected mathematics and notes. Statements render math; annotations retain source images. Thoughts and proof changes appear directly on the card. When a proposal appears first, expand **Show original** to read the source statement. Use **Open note** for the original and **Original passage** for its PDF source.
 
 **Open questions** shows selected unresolved questions that do not already belong beside a mathematical key item. Related questions can appear with their key item instead. The native Outline sidebar lists the sheet's headings.
 
@@ -28,7 +28,7 @@ Typing a question does not automatically add the note to a curated sheet. Select
 
 Use the card's **More → Remove from review sheet**, or uncheck it in **Choose items → Save selection**. The note and PDF mark remain. Individual removal shows **Removed from sheet. Note kept.**, with **Open note** and **Undo**.
 
-If you cannot find an item afterward, use **Find notes** on the sheet or in search. Clearing filters broadens the scope. Unaccepted selections and items moved outside the project are kept under **Needs attention**; review them there rather than assuming their notes were deleted.
+If you cannot find an item afterward, choose **Find notes** on the sheet or set **Search in** to **Notes and passages** in Search and review. Clearing filters broadens the scope. Unaccepted selections and items moved outside the project are kept under **Needs attention**; review them there rather than assuming their notes were deleted.
 
 For relationships between notes use [[Help/Result connections|Connections]]. For a personal reminder use [[Help/Search and review#Pin or classify an item|Pin for review]].
 

@@ -23,3 +23,17 @@ test('proof dependency status follows current source and handles missing links',
  assert.match(column(entry,'',graph([{...e,statement:'changed'}])).Dependencies,/Check assumptions/);
  assert.match(column(entry,'',graph([])).Dependencies,/unavailable/);
 });
+test('ordinary comparisons keep adaptation work out of source columns even after returning to direct use',()=>{
+ const raw='## Statement\nOrbit lemma\n## My work\nDraft notes\n### Proposed statement\nDraft theorem\n### Proof\nDraft proof\n### Open questions\nDraft question\n## Source\n### Assumptions and conventions\nFinite';
+ for(const result_usage of ['adaptation','direct']){
+  const row={...e,m:{...e.m,result_usage},hasQuestions:true,originalComment:'Draft comment'};
+  assert.deepEqual(column(row,raw,g),{Statement:'Orbit lemma',Assumptions:'Finite',Proof:'',Conclusion:'',Notes:'',Questions:'',Dependencies:''});
+  assert.equal(column(row,raw,g,true,true).Questions,'Draft question\n\nOpen');
+ }
+});
+test('a nested adaptation statement cannot reappear through the indexed statement fallback',()=>{
+ const row={...e,m:{...e.m,result_usage:'adaptation'},statement:'Draft only'};
+ const raw='## My work\n### Statement\nDraft only';
+ assert.equal(column(row,raw,g).Statement,'');
+ assert.equal(column(row,raw,g,false,true).Statement,'');
+});

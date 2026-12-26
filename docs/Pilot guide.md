@@ -24,7 +24,7 @@ On selected text, **Highlight** adds a yellow mark without opening a note. **Cop
 
 Choose **Highlight** to mark a passage for later. From the paper's **Comments** button, find **Highlights** below the comments. It lists highlights without a linked comment in PDF page order. Choose **Add comment** in the list or from the highlight’s right-click menu. Right-click a highlight that already has a note and choose **Open comment** to resume writing.
 
-If you opened a comment by mistake, choose **More → Keep highlight only** in its note. The confirmation tells you the highlight will stay. Confirm removal, then use **Undo** or **Annotation recovery → Restore comment** to recover the note.
+If you opened a comment by mistake, choose **More → Keep highlight only** in its note. The confirmation tells you the highlight will stay. Confirm removal, then use **Undo** or **Home → More → Recover annotations → Restore comment** to recover the note.
 
 
 Use **Write my thoughts** to focus the editor, or **More → Add question** for a question. Markdown and LaTeX work in your writing; see [[Help/Design and navigation|Editing and navigation]].
@@ -59,7 +59,7 @@ To remove an annotation and its linked highlight, use **More → Delete comment 
 
 To reverse a deletion, click **Undo** in the notice, use the command palette's **Undo annotation deletion**, or press **Ctrl+Z or ⌘Z** while the PDF pane is active. This restores the linked pair when its recovery snapshot and original source version are available. Ordinary text-edit Undo works inside the editor. Saved results and separate proof notes are retained.
 
-To recover a specific highlight or note, open the command palette and choose **Review annotation recovery**. The list shows the PDF and page for each recoverable item.
+To recover a specific highlight or note, open the command palette and choose **Review annotation recovery**. The same list opens from **Home → More → Recover annotations**. Check the PDF and page before choosing **Restore** or **Restore comment**.
 
 Removing a review-sheet item or connection keeps the annotation and PDF mark. For a missing note or refused recovery, see [[Help/Troubleshooting|Troubleshooting]] and [[Help/Backups and synchronization|Backups]].
 

@@ -8,7 +8,7 @@ const rules = require('../src/naming-rules');
 const importerPath = require.resolve('../src/paper-import');
 const localRequire = createRequire(importerPath);
 const pluginModule = { exports: {} };
-vm.runInNewContext(fs.readFileSync(importerPath, 'utf8'), {
+vm.runInNewContext(fs.readFileSync(importerPath, 'utf8')+'\nObject.assign(module.exports,{ImportModal,pageIdentifier});', {
   module: pluginModule, Buffer, crypto, URL, AbortController, setTimeout, clearTimeout,
   require: name => name === 'obsidian' ? { Modal: class {}, parseYaml: JSON.parse } : localRequire(name),
 });
@@ -245,6 +245,7 @@ test('download rechecks redirect destinations, rejects private DNS and limits re
    queueMicrotask(()=>opts.lookup(target.hostname,{all:mode==='all'},(err,ip,family)=>{
     if(err)return req.emit('error',err);
     answer=JSON.parse(JSON.stringify({ip,family}));
+    if(mode==='follow'&&target.pathname==='/reading')return resolve({statusCode:302,headers:{location:'/reports/index.html'},destroy(){}});
     resolve({statusCode:['redirect','malformed'].includes(mode)?302:200,
      headers:{location:mode==='malformed'?'https://[':'https://127.0.0.1/','content-encoding':mode==='compressed'?'gzip':'identity'},destroy(){},
      async *[Symbol.asyncIterator](){yield mode==='large'?{length:32*1024*1024}:Buffer.from('{"test":true}');}});
@@ -260,6 +261,7 @@ test('download rechecks redirect destinations, rejects private DNS and limits re
  assert.equal((await get()).json.test,true);
  assert.deepEqual(answer,{ip:'8.8.8.8',family:4});
  mode='redirect';await assert.rejects(get(),/public HTTPS/);assert.equal(count,2);
+ mode='follow';assert.equal((await get()).url,'https://example.org/reports/index.html');
  mode='all';await get();assert.deepEqual(answer,{ip:[{address:'8.8.8.8',family:4}]});
  mode='malformed';await assert.rejects(get(),/Invalid download redirect/);
  mode='compressed';await assert.rejects(get(),/compressed data/);
@@ -318,4 +320,121 @@ test('a pending lookup or download cannot populate a reclassified draft',async()
   modal.recordKind='draft';finish({title:'Orbit example',arrayBuffer:new ArrayBuffer(3)});await done;
   assert.equal(modal.registry,undefined);assert(!loaded);assert.equal(modal.busy,false);
  }
+});
+
+const digest=data=>require('node:crypto').createHash('sha256').update(data).digest('hex');
+function reviewed(meta,bytes){
+ const fields=Review.evidence(meta,'Fictional PDF');
+ for(const f of Object.values(fields))f.confirmed=true;
+ return Review.receipt(fields,{fileHash:digest(bytes)});
+}
+test('first-page DOI suggestions strip prose punctuation but preserve balanced suffixes',()=>{
+ const detect=PaperImport.pageIdentifier;
+ assert.equal(detect('See [10.1234/cloud(3)].,;:'),'10.1234/cloud(3)');
+ assert.equal(detect('(10.1234/cloud[2]).'),'10.1234/cloud[2]');
+ assert.equal(detect('See arXiv:2301.99999v2.'),'2301.99999v2');
+ assert.equal(PaperImport.identifier('10.1234/cloud.').id,'10.1234/cloud.');
+});
+test('a page-one arXiv citation needs confirmation bound to the PDF and both IDs',async()=>{
+ const {service,vault,put}=importFixture(),bytes=Buffer.from('fictional');
+ const meta={title:'Clouds',author:[{literal:'Rae'}],edition:'v1',arxivId:'2301.99998v1'};
+ const pageArxivId='2301.99999v2';
+ service.inspect=async()=>({pageCount:1,identifier:pageArxivId});
+ vault.create=put;
+ const modal=Object.assign(Object.create(PaperImport.ImportModal.prototype),{
+  metadata:meta,fields:Review.evidence(meta,'PDF'),localEvidence:{identifier:pageArxivId,fileHash:digest(bytes)},
+  bytes,plan:{},saveButton:{setDisabled(){}},recordKind:'reading',destination:()=>undefined
+ });
+ for(const f of Object.values(modal.fields))f.confirmed=true;
+ modal.drawButtons();assert.equal(modal.ready,false);
+ modal.sourceMatched=true;modal.drawButtons();assert.equal(modal.ready,true);
+ const confirmed=modal.meta();
+ assert.equal(confirmed.importReview.pageArxivId,pageArxivId);
+ for(const change of [{pageArxivId:'other'},{identifier:'other'},{fileHash:'other'},{sourceMatchConfirmed:false}]){
+  await assert.rejects(service.save({bytes,meta:{...confirmed,importReview:{...confirmed.importReview,...change}}}),/Page 1|PDF changed|matches the PDF/);
+ }
+ assert.equal((await service.save({bytes,meta:confirmed})).duplicate,false);
+});
+test('source pages resolve safe relative links against the final URL and retain that evidence',async()=>{
+ const original=global.DOMParser,bytes=Buffer.from('fictional report'),calls=[];
+ let citation='javascript:alert(1)';
+ global.DOMParser=class{parseFromString(){return {
+  querySelector:key=>key.includes('citation_pdf_url')?{getAttribute:()=>citation}:null,
+  querySelectorAll:key=>key==='a[href]'?['http://example.invalid/bad.pdf','report.pdf'].map(href=>({getAttribute:()=>href})):[]
+ };}};
+ try{
+  const service=new PaperImport({app:{vault:{}}}),url='https://example.invalid/news/latest/';
+  service.get=async href=>{calls.push(href);return calls.length===1?{text:'',url}:{arrayBuffer:bytes};};
+  const meta=await service.sourcePage('https://example.invalid/start',{recordKind:'reading',fileHash:digest(bytes)});
+  assert.deepEqual(calls,['https://example.invalid/start',url+'report.pdf']);
+  assert.equal(meta.bibliographyEvidence.source,url);
+  citation='../download';
+  assert.equal(require('../src/bibliography').pageInfo('',url).pdfLinks[0],'https://example.invalid/news/download');
+ }finally{if(original===undefined)delete global.DOMParser;else global.DOMParser=original;}
+});
+test('citation summary renders links only for valid HTTPS sources',()=>{
+ const hrefs=[],summaryEl={empty(){},setText(){},createEl(tag,opt){if(tag==='a')hrefs.push(opt.attr.href);return this;},style:{}};
+ for(const url of ['javascript:alert(1)','data:text/plain,1','http://example.invalid','https://user@'+'example.invalid','https://example.invalid/paper']){
+  PaperImport.ImportModal.prototype.drawSummary.call({summaryEl,bytes:true,metadata:{url},fields:Review.evidence({},'PDF')});
+ }
+ assert.deepEqual(hrefs,['https://example.invalid/paper']);
+});
+test('updating a legacy bibliography clears both years and omits absent metadata source',async()=>{
+ const {service,vault,put,pdf,reference}=importFixture(),bytes=Buffer.from('fictional');
+ put(pdf,bytes);
+ const meta={title:'Clouds',edition:'Local copy',author:[{literal:'Rae'}],year:''};
+ const old={id:'Clouds',source_pdf:pdf,year:1999,issued:{'date-parts':[[2000]]},title:meta.title};
+ let text='---\n'+JSON.stringify(old)+'\n---\n\n# Clouds\n\nKeep this paragraph.';
+ const file=put(reference,text);
+ vault.read=async()=>text;vault.process=async(_,change)=>{text=change(text);};
+ service.plugin.fields=()=>Object.fromEntries(text.split('---\n')[1].trim().split('\n').map(line=>{
+  const split=line.indexOf(': ');return [line.slice(0,split),JSON.parse(line.slice(split+2))];
+ }));
+ service.plugin.searchReview={indexFile(){}};
+ await service.updateBibliography({reference:file,expectedRaw:text,expectedHash:digest(bytes),meta:{...meta,importReview:reviewed(meta,bytes)}});
+ assert.doesNotMatch(text,/^(?:metadata_source|year|issued):/m);
+ assert.match(text,/Keep this paragraph/);
+ assert.equal(require('../src/bibliography').fromRecord(service.plugin.fields()).year,'');
+});
+test('busy import dialogs reject replacement files and reset discards prior evidence',async()=>{
+ const modal=Object.assign(Object.create(PaperImport.ImportModal.prototype),{
+  fileInput:{},busy:true,generation:7,revision:2,localEvidence:{fileHash:'old'},localName:'old.pdf',plan:{pdf:'old'}
+ });
+ modal.drawButtons();assert.equal(modal.fileInput.disabled,true);
+ await modal.loadFile({arrayBuffer(){assert.fail('read while saving');}});
+ assert.equal(modal.generation,7);assert.equal(modal.localName,'old.pdf');
+ modal.busy=false;modal.drawButtons();assert.equal(modal.fileInput.disabled,false);
+ modal.reset();assert.equal(modal.localEvidence,null);assert.equal(modal.localName,'');assert.equal(modal.plan,null);
+ modal.reference={};modal.drawButtons();assert.equal(modal.fileInput.disabled,true);
+});
+test('inventory import rejects linked, oversized, non-file and changed inputs before saving',async t=>{
+ const dir=fs.mkdtempSync(require('node:path').join(require('node:os').tmpdir(),'fictional-import-'));
+ t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+ const file=dir+'/cloud.pdf',link=dir+'/alias.pdf',data=Buffer.from('%PDF-fictional');
+ fs.writeFileSync(file,data);
+ const service=new PaperImport({app:{}});let saves=0;
+ service.save=async({bytes})=>{saves++;assert.deepEqual(Buffer.from(bytes),data);};
+ await service.saveLocalFile(file,{expectedSha256:digest(data)});
+ await assert.rejects(service.saveLocalFile(file,{expectedSha256:'changed'}),/changed/);
+ await assert.rejects(service.saveLocalFile(dir,{}),/regular/);
+ if(process.platform!=='win32'){
+  fs.symlinkSync(file,link);
+  await assert.rejects(service.saveLocalFile(link,{}),/regular/);
+ }
+ fs.truncateSync(file,513*1024*1024);
+ await assert.rejects(service.saveLocalFile(file,{}),/512 MiB/);
+ assert.equal(saves,1);
+});
+test('uncheckable references stop writes while ordinary notes and BOM headers stay usable',async()=>{
+ const {service,vault,files}=importFixture(),ref={path:'References/Cloud.md'};
+ service.plugin.references=()=>[ref];
+ for(const text of [null,'---\n{\n---','---\n{}','---\n[]\n---']){
+  vault.read=async()=>{if(text===null)throw Error('read failed');return text;};
+  await assert.rejects(service.save({meta:{},bytes:Buffer.from('fixture')}),/duplicates or citation keys.*Cloud/);
+ }
+ assert.equal(files.size,0);
+ vault.read=async()=>'\uFEFF---\r\n{"citekey":"Cloud"}\r\n---\r\n';
+ assert.equal((await service.referenceFields([ref],{saving:true})).get(ref.path).citekey,'Cloud');
+ vault.read=async()=>'# Ordinary note';
+ await service.referenceFields([ref],{saving:true});
 });

@@ -26,9 +26,9 @@ Use **Edit title → Rename note** on an annotation to keep its displayed name, 
 
 ## Correct a paper name
 
-Open the paper note → **More → Organize → Edit paper details**. Verify the source and choose **Confirm update**. This saves metadata and keeps filenames unchanged. To rename files, use **Home → More → Preview naming changes** with backups enabled.
+Open the paper note → **More → Organize → Edit paper details**. Verify the source and choose **Confirm update**. This saves metadata and keeps filenames unchanged.
 
-For a larger cleanup, use **Home → More → Preview naming changes**. Review old/new paths before applying; applying creates a local backup. A stable library should propose no further changes on the next preview. Avoid bulk manual renaming of linked library files.
+To rename files, choose **Home → More → Preview naming changes** and compare the old and new paths. Applying the plan requires **Local backups**, which are off by default. Enable them in **Settings → Research Library Workflow → Open setup**. The plugin creates a backup before moving files. A stable library should propose no further changes on the next preview. Avoid bulk manual renaming of linked library files.
 
 ## Rename or reorganize safely in a shared vault
 

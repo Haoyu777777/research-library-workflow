@@ -27,11 +27,76 @@ module.exports=class ResultConnections {
  // Older saved results predate UUIDs. Upgrade only the owner and accepted
  // candidates on explicit connection opening; never rewrite existing IDs or
  // assign relationships. Atomic frontmatter edits preserve all research text.
- prepare(file){const job=async()=>{await this.plugin.searchReview.ready;for(const leaf of discover(this.plugin).editors(this.app.workspace)){await leaf.view.save?.();if(leaf.view.file)await this.plugin.searchReview.indexFile(leaf.view.file);}await this.refresh();await this.refreshQuestions();if(!this.rows().some(row=>row.file===file))throw Error('Open a saved result first.');let changed=false;const candidates=[...this.rows().filter(row=>row.file===file||row.m.selection==='accepted'),...this.annotationRows().filter(row=>row.hasQuestions)];for(const row of candidates){if(identity(row.m)||row.file!==file&&row.m.id!=null&&row.m.id!=='')continue;await this.plugin.pdfAnnotations.deletions.flushNote(row.file);if(this.app.vault.getAbstractFileByPath(row.path)!==row.file)continue;let assigned=false;await libraryWrites(this.plugin).processFrontMatter(row.file,m=>{if(identity(m))return;if(row.type==='annotation'){if(!['research-annotation','imported-annotation'].includes(m.type))return;}else if(m.type!=='research-result'||row.file!==file&&m.selection!=='accepted')return;if(m.id!=null&&m.id!=='')throw Error('A result has an unsupported identifier. Its original metadata was kept.');m.id=randomUUID();assigned=true;});if(assigned){changed=true;await this.plugin.searchReview.indexFile(row.file);}}if(changed)this.plugin.searchReview.emit();};const pending=this.queue.catch(()=>{}).then(job);this.queue=pending;return pending;}
- async refresh(){await this.plugin.searchReview.ready;for(const file of this.plugin.results('*'))await this.plugin.searchReview.indexFile(file);}
- rows(){const s=this.plugin.searchReview,refs=s.references?.();return [...s.records.keys()].map(path=>s.entry(path,refs)).filter(row=>row?.type==='result'&&this.app.vault.getAbstractFileByPath(row.path)===row.file);}
- async refreshQuestions(){const files=new Set([...this.annotationRows().map(row=>row.file),...discover(this.plugin).markdown('annotations')]);for(const file of files)await this.plugin.searchReview.indexFile(file);}
- annotationRows(){const s=this.plugin.searchReview,refs=s.references?.();return [...s.records.keys()].map(path=>s.entry(path,refs)).filter(row=>row?.type==='annotation'&&this.app.vault.getAbstractFileByPath(row.path)===row.file);}
+ prepare(file){
+  const job=async()=>{
+   const p=this.plugin,s=p.searchReview,lib=discover(p);
+   await s.ready;
+   let indexedOwner=false;
+   for(const {view} of lib.editors(this.app.workspace)){
+    const note=view.file,path=note?.path;
+    if(!note||!(note===file||lib.scope.under(path,'results')||lib.scope.under(path,'annotations')))continue;
+    await view.save?.();
+    if(lib.current(note,path)){await s.indexFile(note);if(note===file)indexedOwner=true;}
+   }
+   if(!indexedOwner)await s.indexFile(file);
+   await this.refresh(true);
+   await this.refreshQuestions(true);
+   const results=this.rows();
+   if(!results.some(row=>row.file===file))throw Error('Open a saved result first.');
+   let changed=false;
+   const candidates=results.filter(row=>row.file===file||row.m.selection==='accepted');
+   // Only legacy annotations without IDs need question text and parent resolution.
+   const refs=s.references?.();
+   for(const [path,record] of s.records){
+    if(record.type!=='annotation'||record.m.id!=null&&record.m.id!=='')continue;
+    if(!lib.current(record.file,path))continue;
+    const row=s.entry(path,refs);
+    if(row?.hasQuestions)candidates.push(row);
+   }
+   for(const row of candidates){
+    if(identity(row.m)||row.file!==file&&row.m.id!=null&&row.m.id!=='')continue;
+    await p.pdfAnnotations.deletions.flushNote(row.file);
+    if(!lib.current(row.file,row.path))continue;
+    // Recheck legacy candidates after flushing, even on a same-size synced edit.
+    await s.indexFile(row.file);
+    const latest=s.entry(row.path,refs);
+    if(latest?.file!==row.file||latest.type!==row.type||row.type==='annotation'&&!latest.hasQuestions)continue;
+    let assigned=false;
+    await libraryWrites(p).processFrontMatter(row.file,m=>{
+     if(identity(m))return;
+     if(row.type==='annotation'){
+      if(!['research-annotation','imported-annotation'].includes(m.type))return;
+     }else if(m.type!=='research-result'||row.file!==file&&m.selection!=='accepted')return;
+     if(m.id!=null&&m.id!=='')throw Error('A result has an unsupported identifier. Its original metadata was kept.');
+     m.id=randomUUID();assigned=true;
+    });
+    if(assigned){changed=true;await s.indexFile(row.file);}
+   }
+   if(changed)s.emit();
+  };
+  const pending=this.queue.catch(()=>{}).then(job);this.queue=pending;return pending;
+ }
+ // Saving deliberately uses a full refresh, even on files with unchanged stats.
+ async refresh(reuse=false){
+  const s=this.plugin.searchReview;await s.ready;
+  for(const file of this.plugin.results('*'))if(!reuse||!s.isIndexed?.(file))await s.indexFile(file);
+ }
+ async refreshQuestions(reuse=false){
+  const s=this.plugin.searchReview,files=new Set(discover(this.plugin).markdown('annotations'));
+  for(const [path,row] of s.records)if(row.type==='annotation'&&this.app.vault.getAbstractFileByPath(path)===row.file)files.add(row.file);
+  for(const file of files)if(!reuse||!s.isIndexed?.(file))await s.indexFile(file);
+ }
+ currentRows(type){
+  const s=this.plugin.searchReview,refs=s.references?.(),rows=[];
+  for(const [path,record] of s.records){
+   if(record.type&&record.type!==type)continue;
+   const row=s.entry(path,refs);
+   if(row?.type===type&&this.app.vault.getAbstractFileByPath(row.path)===row.file)rows.push(row);
+  }
+  return rows;
+ }
+ rows(){return this.currentRows('result');}
+ annotationRows(){return this.currentRows('annotation');}
  questionGroups(){const groups=new Map();for(const row of this.annotationRows()){const id=identity(row.m);if(id){if(!groups.has(id))groups.set(id,[]);groups.get(id).push(row);}}return groups;}
  snapshot(file){const rows=this.rows(),owner=rows.find(row=>row.file===file);if(!owner)throw Error('Open a saved result first.');const id=identity(owner.m);if(!id)throw Error('This result is missing its stable identity. Your note was kept.');const groups=new Map();for(const row of rows){const key=identity(row.m);if(key){if(!groups.has(key))groups.set(key,[]);groups.get(key).push(row);}}if(groups.get(id)?.length!==1)throw Error('This result has a duplicate identity. Resolve the duplicate before connecting it.');const uses=ids(owner.m).map(key=>{const group=groups.get(key)||[],row=group.length===1?group[0]:null;return {id:key,row,issue:key===id?'Self connection':group.length>1?'Ambiguous result link':!row?'Unavailable result':row.m.selection!=='accepted'?'Needs acceptance':''};});const usedBy=rows.filter(row=>row!==owner&&identity(row.m)&&groups.get(identity(row.m))?.length===1&&(()=>{try{return ids(row.m).includes(id);}catch{return false;}})());const questionGroups=this.questionGroups(),questions=questionIds(owner.m).map(id=>{const group=questionGroups.get(id)||[],row=group.length===1?group[0]:null;return {id,row,issue:group.length>1?'Ambiguous question link':!row?'Unavailable question':!row.hasQuestions?'Question section is empty':''};});return {owner,id,uses,usedBy,groups,questions,questionGroups};}
  choices(view){const existing=new Map(view.uses.map(item=>[item.id,item]));for(const[id,group]of view.groups)if(id!==view.id&&group.length===1&&group[0].m.selection==='accepted'&&!existing.has(id))existing.set(id,{id,row:group[0],issue:''});return [...existing.values()].sort((a,b)=>(a.row?.title||a.issue).localeCompare(b.row?.title||b.issue));}
@@ -52,8 +117,8 @@ module.exports=class ResultConnections {
    }
    if(questionChange){if(nextQuestions.length)m.related_questions=nextQuestions;else delete m.related_questions;}});await this.plugin.searchReview.indexFile(file);this.plugin.searchReview.emit();return next.length;};const pending=this.queue.catch(()=>{}).then(job);this.queue=pending;return pending;}
  open(file){const modal=new ConnectionPicker(this,file);modal.open();return modal;}
- async render(el,file){await this.refresh();let view;try{view=this.snapshot(file);}catch(e){const row=this.rows().find(row=>row.file===file);if(row&&!identity(row.m)&&row.m.uses_results==null&&row.m.related_questions==null)return;el.createEl('p',{text:e.message,cls:'research-meta'});return;}if(!view.uses.length&&!view.usedBy.length&&!view.questions.length)return;const host=el.createDiv({cls:'research-result-connections'});for(const [title,items]of [['Uses',view.uses],['Related questions',view.questions],['Used by',view.usedBy.map(row=>({row,issue:''}))]]){if(!items.length)continue;const group=host.createDiv({cls:'research-connection-group'});group.createEl('p',{text:title,cls:'research-meta research-connection-heading'});for(const item of items){const line=group.createDiv({cls:'research-connection-item'});if(item.row)this.plugin.button(line,item.row.title,()=>this.plugin.open(item.row.path)).addClass('research-title-link');else line.createSpan({text:item.issue,cls:'research-meta'});const context=item.row?this.context(item.row):'';if(item.issue&&item.row||context)line.createEl('p',{text:[item.issue,context].filter(Boolean).join(' · '),cls:'research-meta'});}}}
- async renderAnnotation(el,file){await this.refresh();await this.plugin.searchReview.indexFile(file);const row=this.plugin.searchReview.entry(file.path),id=row&&identity(row.m);if(!id||this.questionGroups().get(id)?.length!==1)return;const results=this.rows().filter(result=>{try{return questionIds(result.m).includes(id);}catch{return false;}});if(!results.length)return;const host=el.createDiv({cls:'research-result-connections'});host.createEl('p',{text:'Related results',cls:'research-meta research-connection-heading'});for(const result of results){const line=host.createDiv({cls:'research-connection-item'});this.plugin.button(line,result.title,()=>this.plugin.open(result.path)).addClass('research-title-link');line.createEl('p',{text:this.context(result),cls:'research-meta'});}}
+ async render(el,file){await this.refresh(true);let view;try{view=this.snapshot(file);}catch(e){const row=this.rows().find(row=>row.file===file);if(row&&!identity(row.m)&&row.m.uses_results==null&&row.m.related_questions==null)return;el.createEl('p',{text:e.message,cls:'research-meta'});return;}if(!view.uses.length&&!view.usedBy.length&&!view.questions.length)return;const host=el.createDiv({cls:'research-result-connections'});for(const [title,items]of [['Uses',view.uses],['Related questions',view.questions],['Used by',view.usedBy.map(row=>({row,issue:''}))]]){if(!items.length)continue;const group=host.createDiv({cls:'research-connection-group'});group.createEl('p',{text:title,cls:'research-meta research-connection-heading'});for(const item of items){const line=group.createDiv({cls:'research-connection-item'});if(item.row)this.plugin.button(line,item.row.title,()=>this.plugin.open(item.row.path)).addClass('research-title-link');else line.createSpan({text:item.issue,cls:'research-meta'});const context=item.row?this.context(item.row):'';if(item.issue&&item.row||context)line.createEl('p',{text:[item.issue,context].filter(Boolean).join(' · '),cls:'research-meta'});}}}
+ async renderAnnotation(el,file){await this.refresh(true);await this.plugin.searchReview.indexFile(file);const row=this.plugin.searchReview.entry(file.path),id=row&&identity(row.m);if(!id||this.questionGroups().get(id)?.length!==1)return;const results=this.rows().filter(result=>{try{return questionIds(result.m).includes(id);}catch{return false;}});if(!results.length)return;const host=el.createDiv({cls:'research-result-connections'});host.createEl('p',{text:'Related results',cls:'research-meta research-connection-heading'});for(const result of results){const line=host.createDiv({cls:'research-connection-item'});this.plugin.button(line,result.title,()=>this.plugin.open(result.path)).addClass('research-title-link');line.createEl('p',{text:this.context(result),cls:'research-meta'});}}
 
 };
 module.exports.ids=ids;

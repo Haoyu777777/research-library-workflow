@@ -51,7 +51,7 @@ class PdfModal extends Modal {
     this.contentEl.createEl('p',{text:'Imports highlights and typed comments into Markdown. Existing imported notes are skipped; the PDF is not changed.'});
     const pdfs=discover(this.plugin).files().filter(f=>discover(this.plugin).pdf(f));
     let path=pdfs[0]?.path;
-    new Setting(this.contentEl).setName('PDF').addDropdown(c=>{for(const f of pdfs)c.addOption(f.path,f.basename);c.onChange(v=>path=v);});
+    new Setting(this.contentEl).setName('PDF').addDropdown(c=>{c.selectEl.setAttribute('aria-label','PDF');for(const f of pdfs)c.addOption(f.path,f.basename);c.onChange(v=>path=v);});
     new Setting(this.contentEl).addButton(c=>c.setButtonText('Import annotations').setCta().onClick(()=>this.plugin.run(async()=>{
       if(!path)throw new Error('Add a PDF to this vault first.');
       const file=this.app.vault.getAbstractFileByPath(path);this.close();await this.plugin.importAnnotations(file);
@@ -78,7 +78,7 @@ module.exports=class ResearchLibrary extends Plugin {
   saveData(data){return this.storage().save(data);}
   async onload(){
     document.body.addClass('research-library-ui');
-    this.register(()=>document.body.removeClass('research-library-ui'));
+    this.register(()=>{this.disposed=true;document.body.removeClass('research-library-ui');});
     StableNoteView.trackTitles(this);
     ReadingPanes.install(this);
     TexExport.install(this);
@@ -88,13 +88,20 @@ module.exports=class ResearchLibrary extends Plugin {
     if(!discover(this).scope.root)this.keepReadingSession();
     this.pdfAnnotations=new PdfAnnotations(this);
     await this.pdfAnnotations.onload();
+    if(this.disposed)return;
     this.projects=new Projects(this);
     this.naming=new Naming(this);this.naming.onload();
     this.paperImport=new PaperImport(this);
     this.maintenance=new LibraryMaintenance(this);this.maintenance.onload();
     this.annotationWorkflow=new AnnotationWorkflow(this);
+    this.app.workspace.onLayoutReady(()=>{
+      if(this.disposed)return;
+      this.projectReady=this.run(async()=>{
+        await this.pdfAnnotations.deletions.ready;
+        if(!this.disposed)await this.projects.initialize();
+      });
+    });
     this.annotationWorkflow.onload();
-    this.app.workspace.onLayoutReady(()=>{this.projectReady=this.run(async()=>{await this.pdfAnnotations.deletions.ready;await this.projects.initialize();});});
     this.searchReview=new SearchReview(this);this.searchReview.onload();
     this.projectReview=new ProjectReview(this);
     this.paperImport.onload();
@@ -139,10 +146,11 @@ module.exports=class ResearchLibrary extends Plugin {
       // Live Preview can keep a code-block context after its note is renamed.
       // The file object follows note/folder moves; ctx.sourcePath can stay stale.
       const sourceFile=this.app.vault.getAbstractFileByPath(ctx.sourcePath);
-      let timer,disposed=false;
+      let timer,waitingForBlur,disposed=false;
       const stable=['notebook','paper','annotation','result','question-status','paper-annotations'].includes(source.trim())?new StableNoteView(el):null;
       if(stable)child.register(()=>stable.dispose());
       const refresh=()=>{
+        if(disposed||this.disposed)return;
         if(!sourceFile||this.app.vault.getAbstractFileByPath(sourceFile.path)!==sourceFile){el.empty();return;}
         return this.run(()=>stable?stable.render(target=>this.render(source.trim(),target,sourceFile.path,child),JSON.stringify([sourceFile.path,this.fields(sourceFile)])):this.render(source.trim(),el,sourceFile.path,child));
       };
@@ -151,7 +159,9 @@ module.exports=class ResearchLibrary extends Plugin {
         clearTimeout(timer);
         const redraw=()=>{
           if(source.trim()==='home'&&el.contains(el.ownerDocument.activeElement)&&el.ownerDocument.activeElement.matches('input,select')){
-            el.ownerDocument.activeElement.addEventListener('blur',schedule,{once:true});return;
+            waitingForBlur?.removeEventListener('blur',schedule);
+            waitingForBlur=el.ownerDocument.activeElement;
+            waitingForBlur.addEventListener('blur',schedule,{once:true});return;
           }
           refresh();
         };
@@ -172,7 +182,7 @@ module.exports=class ResearchLibrary extends Plugin {
         child.registerEvent(this.app.vault.on('delete',discover(this).watch(schedule)));
         child.registerEvent(this.app.vault.on('rename',discover(this).watch(schedule)));
       }
-      child.register(()=>{disposed=true;clearTimeout(timer);});refresh();
+      child.register(()=>{disposed=true;clearTimeout(timer);waitingForBlur?.removeEventListener('blur',schedule);});refresh();
     });
   }
   keepReadingSession(){
@@ -195,7 +205,7 @@ module.exports=class ResearchLibrary extends Plugin {
     this.register(()=>{if(workspace.readWorkspaceFile===readSession)workspace.readWorkspaceFile=read;});
     let last='';
     const capture=()=>{
-      if(!workspace.layoutReady||restoring)return;
+      if(this.disposed||!workspace.layoutReady||restoring)return;
       const layout=workspace.getLayout();
       if(layout?.main?.type!=='split')return;
       layout.pdfPositions={};
@@ -212,18 +222,19 @@ module.exports=class ResearchLibrary extends Plugin {
       this.app.saveLocalStorage(key,layout);last=serialized;
     };
     workspace.onLayoutReady(()=>{
+      if(this.disposed)return;
       restoring=true;
       const restore=async leaf=>{
         const pos=positions[leaf.id];
         if(!pos||leaf.view.file?.path!==pos.file||!Number.isInteger(pos.page)||pos.page<1||
           ![pos.scale,pos.x,pos.y].every(Number.isFinite)||pos.scale<=0)return;
         for(let attempt=0;attempt<40;attempt++){
-          if(leaf.view.file?.path!==pos.file)return;
+          if(this.disposed||leaf.view.file?.path!==pos.file)return;
           const reader=pdfReader(leaf),page=reader?.getPageView(pos.page-1)?.div;
           if(page?.isConnected&&page.getBoundingClientRect().height&&reader.container?.getBoundingClientRect().width){
             reader.currentScale=pos.scale;
             await new Promise(resolve=>window.requestAnimationFrame(()=>window.requestAnimationFrame(resolve)));
-            if(leaf.view.file?.path!==pos.file)return;
+            if(this.disposed||leaf.view.file?.path!==pos.file||pdfReader(leaf)!==reader||!page.isConnected)return;
             const pane=reader.container.getBoundingClientRect(),bounds=page.getBoundingClientRect();
             reader.container.scrollLeft+=bounds.left-pane.left+pos.x*bounds.width;
             reader.container.scrollTop+=bounds.top-pane.top+pos.y*bounds.height;
@@ -244,7 +255,7 @@ module.exports=class ResearchLibrary extends Plugin {
       this.registerInterval(window.setInterval(capture,1500));
     });
   }
-  async run(fn){try{return await fn();}catch(e){console.error('Research Library:',e);new Notice(e.message || String(e),7000);}}
+  async run(fn){if(this.disposed)return;try{return await fn();}catch(e){console.error('Research Library:',e);if(!this.disposed)new Notice(e.message || String(e),7000);}}
   fields(file){return file&&discover(this).scope.contains(file.path)?this.app.metadataCache.getFileCache(file)?.frontmatter || {}:{};}
   activeFields(){return this.fields(this.app.workspace.getActiveFile());}
   references(){
@@ -273,6 +284,7 @@ module.exports=class ResearchLibrary extends Plugin {
   }
   async open(path){
     await new Promise(resolve=>this.app.workspace.onLayoutReady(resolve));
+    if(this.disposed)throw Error("The library was closed.");
     if(!discover(this).scope.contains(path))throw Error('Choose a file in the library.');
     const f=this.app.vault.getAbstractFileByPath(path);if(!f)throw new Error(`File not found: ${path}`);
     return await this.annotationWorkflow.openNote(f);
@@ -409,6 +421,21 @@ module.exports=class ResearchLibrary extends Plugin {
     });
     await this.searchReview.indexFile(file);this.searchReview.emit();
     new Notice(selection==='accepted'?'Saved for reference.':'Suggestion dismissed. Note kept.');
+  }
+  async changeResultSelection(file,id,selection,reviewed){
+    const path=file.path;
+    await this.pdfAnnotations.deletions.flushNote(file);
+    if(this.disposed)return;
+    const stale=()=>Error('This result changed. Reopen it before changing its review status.');
+    if(!discover(this).current(file,path)||await this.app.vault.read(file)!==reviewed||!discover(this).current(file,path))throw stale();
+    if(this.disposed)return;
+    await libraryWrites(this).processFrontMatter(file,m=>{
+      if(this.disposed||m.type!=='research-result'||m.id!==id||m.selection!==selection)throw stale();
+      m.selection=selection==='accepted'?'suggested':'accepted';
+    });
+    if(this.disposed)return;
+    await this.searchReview.indexFile(file);
+    if(!this.disposed)this.searchReview.emit();
   }
   async setTranscriptionChecked(file,checked){await this.pdfAnnotations.deletions.flushNote(file);const raw=await this.app.vault.read(file),m=parseYaml(raw.match(/^---\r?\n([\s\S]*?)\r?\n---/)?.[1]||'')||{};if(m.type!=='research-result')throw Error('Open a saved result first.');await this.update(file,ResultStatus.checkUpdates(ResultLayout.published(raw),checked));await this.searchReview.indexFile(file);this.searchReview.emit();}
   async update(file,fields){await libraryWrites(this).processFrontMatter(file,f=>Object.assign(f,fields));}
@@ -665,6 +692,8 @@ module.exports=class ResearchLibrary extends Plugin {
       return;
     }
     if(mode==='project-list'){
+      await this.searchReview.ready;
+      if(this.disposed||!current||!discover(this).current(current,sourcePath))return;
       actions.addClass('research-page-navigation');this.button(actions,'New project',()=>this.projects.newModal());for(const project of this.projects.all()){const card=el.createDiv({cls:'research-card research-project-row'}),heading=card.createEl('h3');this.button(heading,project.title,()=>this.open(project.path)).addClass('research-title-link');card.createEl('p',{text:[this.references().filter(f=>this.projects.contains(f,project.id)).length+' sources',this.resultsLibrary.saved(project.id).length+' saved results'].join(' · '),cls:'research-meta'});}return;
     }
     if(mode==='annotation'){
@@ -686,8 +715,9 @@ module.exports=class ResearchLibrary extends Plugin {
       ];
       if(discover(this).annotationPath(meta.source_annotation)&&this.app.vault.getAbstractFileByPath(meta.source_annotation))
         menu.push({title:'Source annotation',icon:'message-square',action:()=>this.open(meta.source_annotation)});
+      const {id:resultId,selection}=meta;
       const decisions=[
-        {icon:'undo-2',title:meta.selection==='accepted'?'Return to suggestions':'Accept for reference',action:()=>this.update(current,{selection:meta.selection==='accepted'?'suggested':'accepted'})},
+        {icon:'undo-2',title:meta.selection==='accepted'?'Return to suggestions':'Accept for reference',action:()=>this.changeResultSelection(current,resultId,selection,raw)},
         {icon:'square',title:transcriptionChecked?'Mark transcription unchecked':'I checked the transcription',action:()=>this.setTranscriptionChecked(current,!transcriptionChecked)}
       ];
       if(meta.selection==='accepted')menu.push(decisions[0]);
@@ -726,7 +756,7 @@ module.exports=class ResearchLibrary extends Plugin {
     await loadPdfJs();
     await this.pdfAnnotations.deletions.reconcile(file);
     const version=await this.pdfAnnotations.versionFor(file),data=await this.app.vault.readBinary(file);
-    const pdf=await window.pdfjsLib.getDocument({data:new Uint8Array(data),cMapPacked:true,cMapUrl:'/lib/pdfjs/cmaps/',standardFontDataUrl:'/lib/pdfjs/standard_fonts/'}).promise;
+    const pdf=await window.pdfjsLib.getDocument({data:new Uint8Array(data),cMapPacked:true,cMapUrl:'/lib/pdfjs/cmaps/',standardFontDataUrl:'/lib/pdfjs/standard_fonts/',isEvalSupported:false}).promise;
     let count=0,skipped=0;
     try{
       const numbers=options.pages?[...new Set(options.pages)].filter(n=>Number.isInteger(n)&&n>=1&&n<=pdf.numPages):Array.from({length:pdf.numPages},(_,i)=>i+1);

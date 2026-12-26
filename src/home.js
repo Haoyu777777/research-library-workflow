@@ -1,3 +1,4 @@
+const {caption}=require('./math-search');
 const discover=require('./library-discovery');
 const Start=require('./onboarding');
 // One project scope, shared by each Home section and the inline search.
@@ -60,7 +61,7 @@ function render(p,el,bar,refs,{Search,Reading,menu}){
  const nav=el.createDiv({cls:'rl-h-tabs',attr:{role:'group','aria-label':'Library sections'}});
  const body=el.createDiv({cls:'rl-h-body'});
  let entries=[],index,highlights=[],busy=false,missing=0,pass=null,timer,ready=false;
- const active=()=>el.isConnected&&body.parentElement===el;
+ const active=()=>!p.disposed&&el.isConnected&&body.parentElement===el;
  const label=(host,text)=>host.createDiv({cls:'rl-home-label',text});
  const info=(host,text)=>host.createDiv({cls:'research-meta',text});
  function row(host,title,caption,action,badge='›',pinned=false){
@@ -69,7 +70,8 @@ function render(p,el,bar,refs,{Search,Reading,menu}){
   b.createSpan({cls:'rl-h-end',text:badge});return b;
  }
  const open=e=>e.type==='annotation'?aw.openForWriting(e.file):p.open(e.path);
- const subtitle=e=>[e.parent?.title,e.m.source_page?'p. '+e.m.source_page:''].filter(Boolean).join(' · ');
+ const privateFile=file=>file&&discover(p).scope.isPrivate({file,m:p.fields(file)});
+ const subtitle=e=>caption(e.localOnly,e.parent?.title,e.m.source_page?'p. '+e.m.source_page:'');
  function rows(host,items,draw,limit=8){
   let i=0;
   const next=()=>{
@@ -100,7 +102,7 @@ function render(p,el,bar,refs,{Search,Reading,menu}){
     const {file,m,pos}=last;
     const strip=body.createDiv({cls:'rl-h-resume'});
     label(strip,'Continue reading');
-    row(strip,m.title||file.basename,'Page '+pos.page+' of '+pos.total,()=>p.reading.read(file,p.paperInfo(file).path),'Resume →',m.review_pinned===true);
+    row(strip,m.title||file.basename,caption(privateFile(file),'Page '+pos.page+' of '+pos.total),()=>p.reading.read(file,p.paperInfo(file).path),'Resume →',m.review_pinned===true);
    }
    const work=recent(entries);
    if(work.length){
@@ -109,7 +111,7 @@ function render(p,el,bar,refs,{Search,Reading,menu}){
    }
   }
   const tools=body.createDiv({cls:'research-actions rl-home-paperbar'});
-  const drafts=sources.filter(f=>discover(p).scope.isPrivate({file:f,m:p.fields(f)})).length;
+  const drafts=sources.filter(privateFile).length;
   tools.createSpan({cls:'rl-home-summary',text:[['paper',sources.length-drafts],['draft',drafts]].map(([word,n])=>n+' '+word+(n===1?'':'s')).join(' · ')});
   if(!hasAdd)button(tools,'Add paper',addPaper,true);
   button(tools,'New folder',newFolder);
@@ -131,15 +133,15 @@ function render(p,el,bar,refs,{Search,Reading,menu}){
   });
   label(body,'Comments and highlights by paper');
   if(!groups.length&&!highlightsOnly.length)info(body,'Open a PDF and select text. Right-click → Highlight or Add comment to collect passages here.');
-  rows(body,groups,group=>row(body,group.title,group.edition,()=>{
+  rows(body,groups,group=>row(body,group.title,caption(privateFile(group.reference)||group.notes.some(privateFile),group.edition),()=>{
    if(group.file)return aw.openPaperIndex(group.file,group.version);
    return aw.openForWriting(group.notes[0]);
   },aw.counts(group.pdf,group.version,group.notes)),40);
-  for(const f of highlightsOnly){
+  rows(body,highlightsOnly,f=>{
    const m=p.fields(f);
    const {file,path}=p.paperInfo(f);
-   if(file)row(body,m.title||f.basename,m.pdf_version,()=>aw.openPaperIndex(file,m.source_sha256),aw.counts(path,m.source_sha256,[])||'Highlights');
-  }
+   if(file)row(body,m.title||f.basename,caption(privateFile(f),m.pdf_version),()=>aw.openPaperIndex(file,m.source_sha256),aw.counts(path,m.source_sha256,[])||'Highlights');
+  },40);
  }
  function results(){
   const items=p.resultsLibrary.saved(project);
@@ -156,7 +158,7 @@ function render(p,el,bar,refs,{Search,Reading,menu}){
   button(tools,'Research notebook',()=>p.notebook.open(project));
   const items=entries.filter(e=>e.m.type==='research-note'&&!e.m.notebook_archived).sort(p.notebook.order);
   if(!items.length)info(body,'Use New note for an idea, conjecture, proof attempt, counterexample or open problem.');
-  rows(body,items,e=>row(body,e.title,p.notebook.categoryLabel(e),()=>p.notebook.write(e.file,false),undefined,e.pinned));
+  rows(body,items,e=>row(body,e.title,caption(e.localOnly,p.notebook.categoryLabel(e)),()=>p.notebook.write(e.file,false),undefined,e.pinned));
  }
  function review(){
   const {questions,pinned,recent}=reviewItems(entries);
@@ -192,7 +194,7 @@ function render(p,el,bar,refs,{Search,Reading,menu}){
      const marks=await aw.highlightRows(file,version,notesFor(path,version),true);
      if(!current())return;
      if(!marks||file.path!==path||p.paperInfo(f).file!==file||p.fields(f).source_sha256!==version){missing++;continue;}
-     for(const mark of marks)if(mark.text)highlights.push(Search.math.index({group:'Highlights',mark,title:(p.fields(f).title||f.basename)+' · p'+mark.page,link:mark.sourceLink,values:[[5,mark.text]]}));
+     for(const mark of marks)if(mark.text)highlights.push(Search.math.highlight(mark,p.fields(f).title||f.basename,privateFile(f)));
     }catch{if(current())missing++;}
    }
   }finally{

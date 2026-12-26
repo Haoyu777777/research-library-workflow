@@ -20,9 +20,9 @@ Use **Obsidian Desktop 1.12.7 or later** on macOS or Windows. Choose a new vault
    - **Dedicated vault** — Move any default `Welcome.md` outside the empty vault, select **Set up this empty vault**, then **Create my research library**.
 5. Open the library’s **Home → Papers → Add paper**.
 
-**Windows preview.** Automated Windows tests passed. Hands-on Obsidian testing is pending. Use **Save export → Edit LaTeX → Show in File Explorer** to compile externally. See the [Windows checklist](CONTRIBUTING.md#windows-smoke-test).
+**Windows preview.** Automated Windows tests passed. Hands-on Obsidian testing is pending. After **Save export**, right-click the saved folder under **Exports** and choose **Edit LaTeX → Show in File Explorer**. Compile the source in your own TeX editor. See the [Windows checklist](CONTRIBUTING.md#windows-smoke-test).
 
-### Getting started on the development branch
+### Try the example without adding files
 
 Choose **Explore example** during setup or from the command palette. Follow a fictional paper from a highlighted lemma to a proof and an open question. Close the example to discard it.
 

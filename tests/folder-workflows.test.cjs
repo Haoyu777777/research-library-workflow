@@ -233,6 +233,11 @@ async function exchange(target,insensitive=false){
  };
  const pairs=[[pdf,target+'.pdf'],[ref,target+'.md']];
  if(target==='Bird')pairs.push([second,'Tree.pdf'],[other,'Tree.md']);
+ if(target==='Cycle'){
+  const third=put('Papers/Cloud.pdf',Buffer.from('third paper'));
+  const thirdRef=put('References/Cloud.md','---\nrecord_kind: reading\ntitle: Cloud\nsource_pdf: '+third.path+'\n---\nThird note');
+  pairs.splice(0,pairs.length,[pdf,'Bird.pdf'],[second,'Cloud.pdf'],[third,'Tree.pdf'],[ref,'Bird.md'],[other,'Cloud.md'],[thirdRef,'Tree.md']);
+ }
  if(target==='Chain')pairs.splice(0,pairs.length,[pdf,'Bird.pdf'],[second,'Cloud.pdf'],[ref,'Bird.md'],[other,'Cloud.md']);
  const plan={id:'fixture',moves:pairs.map(([f,t])=>({from:f.path,to:f.path.replace(/[^/]+$/,t)})),records:await naming.records(),groups:[],titles:[],links:{}};
  return {...h,plan,comment,result,list,second,other};
@@ -335,10 +340,10 @@ test('unfinished moves block a second operation and require verified originals a
  await restarted.verifyOriginals(await restarted.interrupted());
  assert.equal(await restarted.interrupted(),null);
 });
-test('on-disk shared swap preserves PDF bytes and unrelated files',async t=>{
+for(const target of ['Bird','Cycle'])test('on-disk shared '+(target==='Cycle'?'three-way cycle':'swap')+' preserves PDF bytes and unrelated files',async t=>{
  const path=require('node:path'),base=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'library-move-'));
  t.after(()=>fs.rmSync(base,{recursive:true,force:true}));
- const {files,naming,plan,vault,pdf,second,ref}=await exchange('Bird');
+ const {files,naming,plan,vault,pdf,second,ref}=await exchange(target);
  const disk=name=>path.join(base,name);
  for(const [name,f] of files){
   fs.mkdirSync(disk(f.children?name:path.dirname(name)),{recursive:true});
@@ -359,6 +364,15 @@ test('on-disk shared swap preserves PDF bytes and unrelated files',async t=>{
  assert.deepEqual(vault.readBinary(pdf),bytes);
  assert.equal(String(vault.readBinary(second)),'second paper');
  assert(vault.read(ref).includes(pdf.path));
+ if(target==='Cycle'){
+  for(const [paper,value] of [['Tree','third paper'],['Bird',bytes],['Cloud','second paper']]){
+   const path=root+'/Papers/'+paper+'.pdf';
+   assert.deepEqual(fs.readFileSync(disk(path)),Buffer.from(value));
+   const note=fs.readFileSync(disk(root+'/References/'+paper+'.md'),'utf8');
+   assert.equal(parseYaml(note.split('---')[1].trim()).source_pdf,path);
+  }
+  for(const dir of ['Papers','References'])assert(!fs.readdirSync(disk(root+'/'+dir)).some(name=>name.startsWith('rl-move-')));
+ }
  assert.equal(fs.readFileSync(disk('Papers/Tree.pdf'),'utf8'),'untouched');
 });
 

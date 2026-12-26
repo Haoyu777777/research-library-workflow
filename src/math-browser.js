@@ -1,5 +1,6 @@
 const libraryWrites=require('./library-writes');
 const {Modal,Component,MarkdownRenderer,Notice}=require('obsidian');
+const {caption:sourceCaption}=require('./math-search');
 const MathLibrary=require('./math-library');
 const ResultStatus=require('./result-status');
 const {labels,topics,index,filter}=MathLibrary;
@@ -85,7 +86,7 @@ class Organize extends Modal{
 
 const Comparison=require('./comparison');
 function citation(e){
- return [e.parent?.title||e.m.source_pdf?.split('/').pop(),e.parent?.m?.pdf_version,e.m.source_page?'p. '+e.m.source_page:''].filter(Boolean).join(' · ');
+ return sourceCaption(e.localOnly,e.parent?.title||e.m.source_pdf?.split('/').pop(),e.parent?.m?.pdf_version,e.m.source_page?'p. '+e.m.source_page:'');
 }
 class Compare extends Modal{
  constructor(browser,row){super(browser.app);this.browser=browser;this.first=row;this.p=browser.plugin;}
@@ -257,8 +258,8 @@ class Browser extends Modal{
       const caption=summary.createSpan({cls:'rl-math-caption'});
       caption.createSpan({text:row.heading});
       if(!row.heading.toLowerCase().startsWith(row.kind+' '))summary.createSpan({text:labels[row.kind],cls:'rl-math-kind'});
-      const sub=[row.review,...row.topics].filter(Boolean);
-      if(sub.length)caption.createEl('small',{text:sub.join(' · ')});
+      const sub=sourceCaption(e.localOnly,row.review,...row.topics);
+      if(sub.length)caption.createEl('small',{text:sub});
       if(row.work.labels.length)caption.createEl('small',{cls:'rl-work-summary',text:row.work.labels.join(' · ')});
       if(m.source_page)summary.createSpan({text:'p. '+m.source_page,cls:'rl-math-page'});
       item.ontoggle=()=>{

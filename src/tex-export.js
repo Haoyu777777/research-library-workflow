@@ -256,18 +256,20 @@ module.exports.install=function install(p){
   if(!row.hasAttribute('data-rl-export'))return;
   row.removeAttribute('data-rl-export');row.removeAttribute('data-rl-kind');
   row.removeAttribute('title');
-  const text=row.querySelector('.nav-folder-title-content');
-  if(text){delete text.dataset.rlTitle;delete text.dataset.rlInfo;}
+  row.querySelector(':scope > .rl-export-caption')?.remove();
  }
  function paint(host){
   for(const row of host.querySelectorAll(selector+',[data-rl-export]')){
    const item=items.get(row.dataset.path);
    if(!item){clear(row);continue;}
-   const text=row.querySelector('.nav-folder-title-content');
-   if(row.dataset.rlExport===item.label&&text?.dataset.rlInfo===item.detail&&row.title===item.tip)continue;
+   const caption=row.querySelector(':scope > .rl-export-caption');
+   if(caption&&row.dataset.rlExport===item.label&&caption.dataset.rlInfo===item.detail&&row.title===item.tip)continue;
    row.dataset.rlExport=item.label;
    row.dataset.rlKind=item.pdf?'PDF':'TeX';
-   if(text){text.dataset.rlTitle=item.title;text.dataset.rlInfo=item.detail;}
+   const label=caption||row.createSpan({cls:'rl-export-caption'});
+   label.dataset.rlInfo=item.detail;
+   label.setText(item.title);
+   label.createEl('small',{text:item.detail});
    row.title=item.tip;
   }
  }

@@ -44,3 +44,63 @@ test('Staging is visible while a move has outstanding data',()=>{
  assert.deepEqual(supportPaths([{path},dir],()=>null).folders,[path]);
  assert.deepEqual(supportPaths([{path},dir,{path:dir.path+'/work.pdf'}],()=>null).folders,[]);
 });
+
+test('support visibility follows recycled explorer rows, scoped folders and unload',()=>{
+ const fs=require('node:fs'),vm=require('node:vm'),{createRequire}=require('node:module');
+ const file=require.resolve('../src/library-folders'),native=createRequire(file);
+ const scope=require('../src/library-scope').inFolder('Library');
+ const files=[{path:'Library/Templates',children:[]},{path:'Library/Templates/Paper note.md'}];
+ const rows=files.map(({path})=>row(path));rows.push(row('Templates/Paper note.md'));
+ function row(path){
+  const classes=new Set();
+  return {dataset:{path},classList:{toggle:(key,v)=>v?classes.add(key):classes.delete(key),remove:key=>classes.delete(key)},
+    hidden:()=>classes.has('rl-support-hidden')};
+ }
+ let notify,dispose,toggle,disconnected=false;
+ const button={setAttribute(){},remove(){}},header={createEl:()=>button};
+ const host={nodeType:1,matches:()=>false,classList:{contains:()=>false},querySelector:()=>header,querySelectorAll:()=>rows};
+ const workspace={getLeavesOfType:()=>[{view:{containerEl:host}}],onLayoutReady:fn=>fn(),on(){}};
+ const p={libraryScope:scope,app:{workspace,vault:{getAllLoadedFiles:()=>files,on(){}},metadataCache:{on(){}},
+  loadLocalStorage:()=>false,saveLocalStorage(){}},register:fn=>{dispose=fn;},registerEvent(){},run:fn=>fn(),
+  addCommand:c=>{toggle=c.callback;}};
+ const mod={exports:{}};
+ vm.runInNewContext(fs.readFileSync(file,'utf8')+'\nmodule.exports=installFilter;',{
+  module:mod,clearTimeout,setTimeout,require:id=>id==='obsidian'?{setIcon(){},Notice:class{}}:native(id),
+  MutationObserver:class{constructor(fn){notify=fn;}observe(){}disconnect(){disconnected=true;}}
+ });
+ mod.exports(p);
+ assert.deepEqual(rows.map(r=>r.hidden()),[true,true,false]);
+ rows[1].dataset.path='Library/Notes/Orbit.md';
+ notify([{type:'attributes',target:rows[1]}]);assert.equal(rows[1].hidden(),false);
+ toggle();assert.equal(rows[0].hidden(),false);
+ toggle();assert.equal(rows[0].hidden(),true);
+ files.push({path:'Library/Templates/Another.md'});toggle();toggle();assert.equal(rows[0].hidden(),false);
+ files.pop();toggle();toggle();assert.equal(rows[0].hidden(),true);
+ dispose();assert.equal(rows[0].hidden(),false);assert.ok(disconnected);
+});
+test('export captions use a separate label, survive repaint and detach without editing native names',async()=>{
+ const fs=require('node:fs'),vm=require('node:vm'),{createRequire}=require('node:module');
+ const file=require.resolve('../src/tex-export'),native=createRequire(file),mod={exports:{}};
+ const name='Orbit - 2025-04-03',folder={path:'Exports/'+name,name,children:[]};
+ let caption,paint,dispose,pending;
+ const row={
+  dataset:{path:folder.path},hasAttribute:()=>!!row.dataset.rlExport,
+  removeAttribute:key=>{if(key==='data-rl-export')delete row.dataset.rlExport;},
+  querySelector:selector=>selector.includes('rl-export-caption')?caption:null,
+  createSpan:()=>caption={dataset:{},setText(title){this.text=title;},createEl(_,opt){this.detail=opt.text;},remove(){caption=null;}}
+ };
+ const host={querySelectorAll:()=>[row],addEventListener(){},removeEventListener(){}};
+ const vault={on(){},getAbstractFileByPath:path=>path==='Exports'?{children:[folder]}:null,
+  adapter:{stat:()=>({type:'file',size:20,mtime:1}),read:()=> 'Fictional source'}};
+ const workspace={on(){},trigger(){},onLayoutReady:fn=>fn(),getLeavesOfType:()=>[{view:{containerEl:host}}]};
+ vm.runInNewContext(fs.readFileSync(file,'utf8'),{module:mod,Buffer,clearTimeout,setTimeout:fn=>fn(),
+  MutationObserver:class{constructor(fn){paint=fn;}observe(){}disconnect(){}},
+  require:id=>id==='obsidian'?{Modal:class{}}:native(id)});
+ mod.exports.install({app:{vault,workspace},registerEvent(){},register:fn=>{dispose=fn;},run:fn=>{pending=fn();}});
+ await pending;
+ assert.equal(caption.text,'Orbit');assert.equal(caption.detail,'TeX · 2025-04-03');
+ const previous=caption;paint();assert.equal(caption,previous);
+ row.dataset.path='Notes/Other';paint();assert.equal(caption,null);
+ row.dataset.path=folder.path;paint();assert.ok(caption);
+ dispose();assert.equal(caption,null);assert.equal(row.dataset.path,folder.path);
+});

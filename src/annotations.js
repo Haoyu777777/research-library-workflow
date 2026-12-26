@@ -1,3 +1,4 @@
+const {submitOnEnter}=require('./accessibility');
 const libraryWrites=require('./library-writes');
 const discover=require('./library-discovery');
 const Desktop=require('./desktop');
@@ -16,11 +17,19 @@ class TitleModal extends Modal {
   onOpen(){this.modalEl.addClass('research-dialog');
     this.contentEl.createEl('h2',{text:'Name this annotation'});
     let title=this.flow.plugin.fields(this.file).annotation_title || this.file.basename;
-    const input=new Setting(this.contentEl).setName('Title').addText(c=>{c.setValue(title).onChange(v=>title=v);c.inputEl.style.width='100%';setTimeout(()=>c.inputEl.focus(),0);});
+    let field;
+    const input=new Setting(this.contentEl).setName('Title').addText(c=>{field=c.inputEl;field.setAttribute('aria-label','Title');c.setValue(title).onChange(v=>title=v);c.inputEl.style.width='100%';setTimeout(()=>c.inputEl.focus(),0);});
     input.controlEl.style.width='70%';
-    new Setting(this.contentEl).addButton(c=>c.setButtonText('Rename note').setCta().onClick(()=>this.flow.plugin.run(async()=>{
-      if(!safe(title))throw new Error('Enter a descriptive title.');await this.flow.rename(this.file,title.trim());this.close();
-    })));
+    new Setting(this.contentEl).addButton(c=>{
+      submitOnEnter(field,c.buttonEl);
+      c.setButtonText('Rename note').setCta().onClick(()=>this.flow.plugin.run(async()=>{
+        if(this.saving)return;
+        if(!safe(title))throw new Error('Enter a descriptive title.');
+        this.saving=true;c.setDisabled(true);
+        try{await this.flow.rename(this.file,title.trim());this.close();}
+        finally{this.saving=false;c.setDisabled(false);}
+      }));
+    });
   }
   onClose(){this.contentEl.empty();}
 }
@@ -37,7 +46,7 @@ module.exports=class AnnotationWorkflow {
   }
   constructor(plugin){this.plugin=plugin;this.app=plugin.app;this.buttons=new Set();this.inFlight=null;this.created=new Map();}
   onload(){
-    this.highlightEditing=new HighlightEditing(this);this.highlightEditing.onload();
+    this.highlightEditing=new HighlightEditing(this);
     this.plugin.pdfAnnotations.data.annotationPaperFolders ||= {};
     this.plugin.addCommand({id:'browse-annotations',name:'Browse comments by paper',callback:()=>this.plugin.run(()=>this.openLibrary())});
     this.plugin.addCommand({id:'organize-annotations',name:'Organize annotation notes by paper',callback:()=>this.plugin.run(()=>this.organizeAll())});
@@ -47,17 +56,33 @@ module.exports=class AnnotationWorkflow {
     this.plugin.registerEvent(this.app.workspace.on('pdf-menu',(menu,data)=>this.pdfMenu(menu,data)));
     this.plugin.registerDomEvent(document,'click',event=>this.onPdfClick(event),true);
     this.plugin.registerDomEvent(document,'selectionchange',()=>{const selected=this.readSelection();if(selected)this.lastSelection={...selected,at:Date.now()};});
-    const schedule=()=>{if(this.frame)return;this.frame=requestAnimationFrame(()=>{this.frame=null;this.attachToolbars();});};
+    const schedule=()=>{
+      if(this.closed||this.frame)return;
+      this.frame=requestAnimationFrame(()=>{this.frame=null;if(!this.closed)this.attachToolbars();});
+    };
     this.plugin.registerEvent(this.app.workspace.on('layout-change',schedule));
     this.plugin.registerEvent(this.app.workspace.on('file-open',schedule));
     this.plugin.registerEvent(this.app.vault.on('rename',schedule));
     this.plugin.registerEvent(this.app.workspace.on('active-leaf-change',schedule));
     this.plugin.registerEvent(this.app.vault.on('rename',(file,oldPath)=>{if(!discover(this.plugin).scope.contains(oldPath))return;for(const [key,path] of this.created)if(path===oldPath){if(discover(this.plugin).scope.contains(file.path))this.created.set(key,file.path);else this.created.delete(key);}}));
-    const observer=new MutationObserver(records=>{if(records.some(r=>[...r.addedNodes].some(n=>n.nodeType===1&&(n.matches?.('.pdf-toolbar,.pdf-toolbar-right')||n.querySelector?.('.pdf-toolbar')))))schedule();});
-    observer.observe(document.body,{childList:true,subtree:true});
-    this.plugin.register(()=>{observer.disconnect();if(this.frame)cancelAnimationFrame(this.frame);for(const b of this.buttons)b.remove();});
+    const selector='.pdf-toolbar,.pdf-toolbar-right';
+    const observer=this.toolbarObserver=new MutationObserver(records=>{
+      for(const record of records)for(const node of record.addedNodes){
+        if(node.nodeType===1&&(node.matches(selector)||node.querySelector(selector))){schedule();return;}
+      }
+    });
+    this.plugin.register(()=>{this.closed=true;observer.disconnect();if(this.frame)cancelAnimationFrame(this.frame);for(const b of this.buttons)b.remove();});
     this.app.workspace.onLayoutReady(schedule);
-    this.app.workspace.onLayoutReady(()=>{this.organizationReady=this.plugin.run(async()=>{await this.plugin.pdfAnnotations.deletions.ready;await this.plugin.projectReady;await this.organizeAll();});});
+    this.app.workspace.onLayoutReady(()=>{
+      if(this.closed)return;
+      this.organizationReady=this.plugin.run(async()=>{
+        await this.plugin.pdfAnnotations.deletions.ready;
+        if(this.closed)return;
+        await this.plugin.projectReady;
+        if(!this.closed)await this.organizeAll();
+      });
+    });
+    this.highlightEditing.onload();
   }
   editingIssue(child){
     const owner=this.plugin.pdfAnnotations;
@@ -116,11 +141,15 @@ module.exports=class AnnotationWorkflow {
     if(selection)menu.addItem(item=>{
       const copy=item.setTitle('Copy').setIcon('copy').setSubmenu();
       copy.setUseNativeMenu(false);
-      add('Text','copy',()=>navigator.clipboard.writeText(selection.text),copy);
+      const write=async(text,message)=>{
+        await navigator.clipboard.writeText(text);
+        new Notice(message);
+      };
+      add('Text','copy',()=>write(selection.text,'Selected text copied.'),copy);
       add('Passage link','link',()=>{
         const subpath=selection.sourceLink.slice(selection.file.path.length);
         const link=this.app.fileManager.generateMarkdownLink(selection.file,'',subpath,`PDF page ${selection.page}`);
-        return navigator.clipboard.writeText(link);
+        return write(link,'Passage link copied.');
       },copy);
     });
     if(original.length)menu.addItem(item=>{
@@ -171,7 +200,7 @@ module.exports=class AnnotationWorkflow {
     await loadPdfJs();
     discover(this.plugin).requirePDF(file);
     const bytes=new Uint8Array(await this.app.vault.readBinary(file));
-    const pdf=await window.pdfjsLib.getDocument({data:bytes,cMapPacked:true,cMapUrl:'/lib/pdfjs/cmaps/',standardFontDataUrl:'/lib/pdfjs/standard_fonts/'}).promise;
+    const pdf=await window.pdfjsLib.getDocument({data:bytes,cMapPacked:true,cMapUrl:'/lib/pdfjs/cmaps/',standardFontDataUrl:'/lib/pdfjs/standard_fonts/',isEvalSupported:false}).promise;
     return pdf;
   }
   highlightPassage(annotation,content){
@@ -218,7 +247,7 @@ module.exports=class AnnotationWorkflow {
     const marks=this.bareHighlights(state,notes);
     if(!marks.length)return [];
     await loadPdfJs();
-    const pdf=await window.pdfjsLib.getDocument({data:new Uint8Array(bytes),cMapPacked:true,cMapUrl:'/lib/pdfjs/cmaps/',standardFontDataUrl:'/lib/pdfjs/standard_fonts/'}).promise;
+    const pdf=await window.pdfjsLib.getDocument({data:new Uint8Array(bytes),cMapPacked:true,cMapUrl:'/lib/pdfjs/cmaps/',standardFontDataUrl:'/lib/pdfjs/standard_fonts/',isEvalSupported:false}).promise;
     const rows=[];
     try{
       const numbers=[...new Set(marks.map(mark=>mark.page))].sort((a,b)=>a-b);
@@ -350,8 +379,13 @@ module.exports=class AnnotationWorkflow {
     return file;
   }
   async organizeAll(){
-    for(const file of this.sorted(this.annotations()))await this.organizeNote(file);
+    for(const file of this.sorted(this.annotations())){
+      if(this.closed)return;
+      await this.organizeNote(file);
+    }
+    if(this.closed)return;
     await this.plugin.pdfAnnotations.deletions.idle();
+    if(this.closed)return;
     await this.plugin.naming?.cleanupEmptyAnnotationFolders?.();
   }
   author(file){
@@ -374,29 +408,47 @@ module.exports=class AnnotationWorkflow {
     return path;
   }
   editorLeaf(file){return this.plugin.readingLeaf(file);}
-  async openNote(file){
+  async prepareNoteLeaf(file){
+    const path=file.path;
+    const check=()=>{
+      if(this.closed||!discover(this.plugin).current(file,path))throw Error('The note is no longer available.');
+    };
     await new Promise(resolve=>this.app.workspace.onLayoutReady(resolve));
+    check();
     await this.ensureQuestionWidget(file);
-    const leaf=this.editorLeaf(file);
-    if(leaf.view.file?.path!==file.path){if(leaf.view.getViewType()==='markdown'&&typeof leaf.view.save==='function')await leaf.view.save();await leaf.openFile(file,{active:true});}
+    check();
+    const leaf=this.editorLeaf(file),previous=leaf.view?.file;
+    if(previous!==file){
+      if(leaf.view?.getViewType()==='markdown'&&typeof leaf.view.save==='function')await leaf.view.save();
+      check();
+      if(leaf.view?.file!==previous)throw Error('The reading tab changed. Reopen the note.');
+      await leaf.openFile(file,{active:true});
+    }
+    check();
+    if(leaf.view?.file!==file)throw Error('The reading tab changed. Reopen the note.');
+    return leaf;
+  }
+  async openNote(file){
+    const leaf=await this.prepareNoteLeaf(file);
+    if(this.closed||leaf.view.file!==file)throw Error('The reading tab changed. Reopen the note.');
     this.app.workspace.setActiveLeaf(leaf,{focus:true});return leaf;
   }
   async ensureQuestionWidget(file,{create=false}={}){
-    if(file?.extension!=='md'||this.app.vault.getAbstractFileByPath(file.path)!==file)return false;
+    if(this.closed||file?.extension!=='md'||this.app.vault.getAbstractFileByPath(file.path)!==file)return false;
     const allowed=m=>['research-annotation','imported-annotation','research-result'].includes(m.type)||(create&&m.type==='research-note'),fields=raw=>parseYaml(raw.match(/^---\r?\n([\s\S]*?)\r?\n---/)?.[1]||'')||{},transform=create?QuestionLayout.addSection:QuestionLayout.forDisplay;
     const sourceLeaf=()=>{const leaves=this.app.workspace.getLeavesOfType('markdown').filter(leaf=>leaf.view.file===file&&leaf.view.getMode?.()==='source'&&leaf.view.editor);return leaves.find(leaf=>leaf===this.app.workspace.activeLeaf)||leaves[0];};
     let inserted=false,leaf=sourceLeaf();
     if(leaf){
       // Markdown widgets can render during a CodeMirror update. Yield before
       // dispatching an editor edit, then reread the latest buffer and selection.
-      await new Promise(resolve=>setTimeout(resolve,0));leaf=sourceLeaf();if(!leaf)return this.ensureQuestionWidget(file,{create});
+      await new Promise(resolve=>setTimeout(resolve,0));if(this.closed)return false;leaf=sourceLeaf();if(!leaf)return this.ensureQuestionWidget(file,{create});
       // Edit the current buffer synchronously so a saved-file replacement cannot
       // overwrite keystrokes typed after an asynchronous read or move the caret.
       const editor=leaf.view.editor,raw=editor.getValue();if(!allowed(fields(raw)))return false;const next=transform(raw);if(next===raw)return false;libraryWrites(this.plugin).editorTarget(file,raw);let at=0;while(at<raw.length&&raw[at]===next[at])at++;const count=next.length-raw.length;if(count<0||next.slice(0,at)+next.slice(at+count)!==raw)throw Error('Question controls could not be inserted without changing your writing.');const offset=pos=>{const lines=raw.split('\n');return lines.slice(0,pos.line).reduce((n,line)=>n+line.length+1,0)+pos.ch;},position=n=>{const lines=next.slice(0,n).split('\n');return {line:lines.length-1,ch:lines.at(-1).length};},selection=(editor.listSelections?.()||[{anchor:editor.getCursor('from'),head:editor.getCursor('to')}]).map(range=>({anchor:offset(range.anchor),head:offset(range.head)})),lines=raw.slice(0,at).split('\n');editor.replaceRange(next.slice(at,at+count),{line:lines.length-1,ch:lines.at(-1).length});const moved=selection.map(range=>({anchor:position(range.anchor>=at?range.anchor+count:range.anchor),head:position(range.head>=at?range.head+count:range.head)}));if(editor.setSelections)editor.setSelections(moved);else editor.setSelection(moved[0].anchor,moved[0].head);inserted=true;await leaf.view.save();
     }else{
       // Rendering must never save an editor that is still loading.
-      const raw=await this.app.vault.read(file);if(!allowed(fields(raw))||transform(raw)===raw)return false;let defer=false;
-      await libraryWrites(this.plugin).process(file,current=>{if(sourceLeaf()){defer=true;return current;}if(!allowed(fields(current)))return current;const next=transform(current);inserted=next!==current;return next;});if(defer)return this.ensureQuestionWidget(file,{create});
+      const raw=await this.app.vault.read(file);if(this.closed||!allowed(fields(raw))||transform(raw)===raw)return false;let defer=false;
+      await libraryWrites(this.plugin).process(file,current=>{if(this.closed)return current;if(sourceLeaf()){defer=true;return current;}if(!allowed(fields(current)))return current;const next=transform(current);inserted=next!==current;return next;});if(defer)return this.ensureQuestionWidget(file,{create});
     }
     if(inserted){const saved=await this.app.vault.read(file);await this.plugin.pdfAnnotations.deletions.remember(file,fields(saved));await this.plugin.searchReview?.indexFile(file);}
     return inserted;
@@ -411,7 +463,29 @@ module.exports=class AnnotationWorkflow {
     if(add){libraryWrites(this.plugin).editorTarget(file,editor.getValue());editor.replaceRange(add,insertAt);}
     editor.setCursor({line,ch});editor.scrollIntoView({from:{line,ch},to:{line,ch}},true);editor.focus();
   }
-  async writeQuestion(file){await this.ensureQuestionWidget(file,{create:true});const raw=await this.app.vault.read(file),heading=raw.match(/^#{2,6}\s+((?:Questions to check|Open questions))\s*$/mi)?.[1]||'Questions to check';const leaf=await this.openNote(file);await leaf.setViewState({type:'markdown',state:{file:file.path,mode:'source',source:false}});const editor=leaf.view.editor;if(editor){const lines=editor.getValue().split('\n'),start=lines.findIndex(line=>/^#{2,6}\s+/.test(line)&&line.replace(/^#{2,6}\s+/,'').trim()===heading),next=lines.findIndex((line,i)=>i>start&&/^#{1,6}\s/.test(line)),end=next<0?lines.length:next;let target=start+1;while(target<end&&!lines[target].trim())target++;if(lines[target]?.trim()==='```research-library'){target++;while(target<end&&lines[target].trim()!=='```')target++;target++;}while(target<end&&!lines[target].trim())target++;if(target>=end)target=Math.max(start+1,end-1);editor.setCursor({line:Math.max(0,target),ch:0});editor.focus();}return leaf;}
+  async writeQuestion(file){
+    const path=file.path;
+    await this.ensureQuestionWidget(file,{create:true});
+    if(this.closed||!discover(this.plugin).current(file,path))return;
+    const leaf=await this.openNote(file);
+    const current=()=>!this.closed&&leaf.view.file===file&&this.app.workspace.activeLeaf===leaf&&discover(this.plugin).current(file,path);
+    if(!current())return;
+    if(leaf.view.getMode?.()!=='source')await leaf.setViewState({type:'markdown',state:{file:path,mode:'source',source:false}});
+    if(!current()||!leaf.view.editor)return;
+    // Use the live buffer and the same fence-aware scan that placed the widget.
+    const editor=leaf.view.editor,raw=editor.getValue(),view=QuestionLayout.insert(raw);
+    if(!view.hasHeading||!view.hasWidget)return leaf;
+    const lines=raw.split('\n'),first=raw.slice(0,view.widgetEnd).split('\n').length;
+    let target=first;
+    while(target<lines.length&&!lines[target].trim())target++;
+    if(target===lines.length||/^#{1,6}\s/.test(lines[target]))target--;
+    if(target<first){
+      const pos={line:first-1,ch:lines[first-1].length};
+      libraryWrites(this.plugin).editorTarget(file,raw);
+      editor.replaceRange('\n',pos);target=first;
+    }
+    editor.setCursor({line:target,ch:0});editor.focus();return leaf;
+  }
   openClickedNote(files){
     if(files.length===1){
       const request=(this.navigationRequest || 0)+1;this.navigationRequest=request;
@@ -483,14 +557,14 @@ module.exports=class AnnotationWorkflow {
     return viewport.rotation%180?HighlightGeometry.union(rects):HighlightGeometry.padTextRects(HighlightGeometry.lineRects(rects),pageBounds);
   }
   readSelection(expectedLeaf){
-    const selected=window.getSelection();if(!selected||selected.isCollapsed||!selected.toString().trim())return null;
-    const anchor=selected.anchorNode?.parentElement,pageEl=anchor?.closest('.page[data-page-number]');if(!pageEl)return null;
+    const selected=window.getSelection();if(!selected||selected.rangeCount===0||selected.isCollapsed||!selected.toString().trim())return null;
+    const anchor=selected.anchorNode?.nodeType===1?selected.anchorNode:selected.anchorNode?.parentElement,pageEl=anchor?.closest?.('.page[data-page-number]');if(!pageEl)return null;
     const leaf=this.app.workspace.getLeavesOfType('pdf').find(l=>l.view.containerEl.contains(pageEl));if(!discover(this.plugin).manages(leaf?.view.file)||(expectedLeaf&&leaf!==expectedLeaf))return null;
     const page=Number(pageEl.dataset.pageNumber),range=selected.getRangeAt(0);
     const end=(selected.focusNode?.nodeType===1?selected.focusNode:selected.focusNode?.parentElement)?.closest?.('.page[data-page-number]');
     if(end!==pageEl)return null;
     const child=leaf.view.viewer?.child,viewer=child?.pdfViewer?.pdfViewer,pageView=viewer?.getPageView(page-1);if(!pageView)return null;
-    const selection=this.app.plugins.plugins['pdf-plus']?.lib.copyLink.getPageAndTextRangeFromSelection(selected)?.selection;
+    const selection=this.app.plugins?.plugins?.['pdf-plus']?.lib?.copyLink?.getPageAndTextRangeFromSelection?.(selected)?.selection;
     if(!selection)return null;
     const coordinates=Array.isArray(selection)?selection:[selection.beginIndex,selection.beginOffset,selection.endIndex,selection.endOffset];
     if(coordinates.length!==4||!coordinates.every(Number.isSafeInteger))return null;
@@ -504,8 +578,14 @@ module.exports=class AnnotationWorkflow {
     return {file:child.file,page:data.pageNumber,rect:Array.from(raw.rect),text:'',annotationId:raw.id,subtype:raw.subtype,comment:raw.contentsObj?.str || raw.contents || '',sourceLink:`${child.file.path}#page=${data.pageNumber}&annotation=${raw.id}`};
   }
   attachToolbars(){
+    // Follow PDF panes as they open, change file or close. Toolbars can arrive
+    // after file-open, so observe the pane even before its toolbar exists.
+    this.toolbarObserver?.disconnect();
+    const library=discover(this.plugin);
     for(const leaf of this.app.workspace.getLeavesOfType('pdf')){
-      const toolbar=leaf.view.containerEl.querySelector('.pdf-toolbar-right');
+      const host=leaf.view.containerEl;
+      if(library.pdf(leaf.view.file))this.toolbarObserver?.observe(host,{childList:true,subtree:true});
+      const toolbar=host.querySelector('.pdf-toolbar-right');
       if(!toolbar)continue;
       if(!discover(this.plugin).manages(leaf.view.file)){
         for(const button of this.buttons)if(toolbar.contains(button)){button.remove();this.buttons.delete(button);}
@@ -532,6 +612,10 @@ module.exports=class AnnotationWorkflow {
       const save=toolbar.createEl('button',{cls:'pdf-toolbar-button clickable-icon rl-share-page',attr:{'aria-label':title,title}});
       setIcon(save,'bookmark-plus');this.buttons.add(save);
       save.addEventListener('click',()=>this.plugin.run(()=>this.plugin.reading.share(leaf)));
+    }
+    // A pane can be reused for an unrelated file before it is reattached.
+    for(const button of this.buttons)if(button.isConnected===false){
+      button.remove();this.buttons.delete(button);
     }
   }
   async capture(given){
@@ -643,12 +727,10 @@ module.exports=class AnnotationWorkflow {
     canvas.width=1;canvas.height=1;return path;
   }
   async openForWriting(file){
-    await new Promise(resolve=>this.app.workspace.onLayoutReady(resolve));
-    await this.ensureQuestionWidget(file);
-    const leaf=this.editorLeaf(file);
-    const alreadyOpen=leaf.view?.file?.path===file.path;
-    if(!alreadyOpen){if(leaf.view?.getViewType()==='markdown'&&typeof leaf.view.save==='function')await leaf.view.save();await leaf.openFile(file,{active:true});}
+    const leaf=await this.prepareNoteLeaf(file);
+    if(this.closed||leaf.view.file!==file)return;
     if(leaf.view.getMode?.()!=='source')await leaf.setViewState({type:'markdown',state:{file:file.path,mode:'source',source:false}});
+    if(this.closed||leaf.view.file!==file)return;
     this.app.workspace.setActiveLeaf(leaf,{focus:true});
     if(leaf.view?.file?.path!==file.path||!leaf.view.editor){
       new Notice('The comment is saved. Open the annotation again when the editor is ready.');return;
@@ -673,7 +755,7 @@ module.exports=class AnnotationWorkflow {
       for(const file of notes){
         const m={...this.plugin.fields(file)};if(m.annotation_format===2)continue;
         const pdfFile=this.app.vault.getAbstractFileByPath(m.source_pdf);if(!pdfFile||!m.annotation_rect)continue;
-        if(!documents.has(pdfFile.path)){await loadPdfJs();discover(this.plugin).requirePDF(pdfFile);const bytes=await this.app.vault.readBinary(pdfFile);documents.set(pdfFile.path,await window.pdfjsLib.getDocument({data:new Uint8Array(bytes),cMapPacked:true,cMapUrl:'/lib/pdfjs/cmaps/',standardFontDataUrl:'/lib/pdfjs/standard_fonts/'}).promise);}
+        if(!documents.has(pdfFile.path)){await loadPdfJs();discover(this.plugin).requirePDF(pdfFile);const bytes=await this.app.vault.readBinary(pdfFile);documents.set(pdfFile.path,await window.pdfjsLib.getDocument({data:new Uint8Array(bytes),cMapPacked:true,cMapUrl:'/lib/pdfjs/cmaps/',standardFontDataUrl:'/lib/pdfjs/standard_fonts/',isEvalSupported:false}).promise);}
         const doc=documents.get(pdfFile.path),page=await doc.getPage(m.source_page),raw=await this.app.vault.read(file);
         const extracted=raw.match(/## Highlighted passage\s*\n([\s\S]*?)(?=\n## )/)?.[1]?.split('\n').filter(l=>l.startsWith('>')).map(l=>l.replace(/^> ?/,'')).join('\n') || '';
         const title=overrides[m.source_page] || this.title(m.annotation_comment,extracted,m.source_page),asset=await this.excerpt(page,m.annotation_rect,(await sha(new TextEncoder().encode(m.source_sha256+':'+m.annotation_id))).slice(0,20));

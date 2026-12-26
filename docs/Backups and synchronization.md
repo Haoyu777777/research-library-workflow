@@ -12,7 +12,7 @@ For a missing comment or highlight, run **Review annotation recovery** first. A 
 
 **Regular folder backups** These ZIPs include supported library files, private drafts and a recovery journal. Back up unrelated notes, unimported files and vault settings separately. Inspect the ZIP in an empty location outside sync. Keep `library.json` and `files/` together. For a plugin upgrade, use the separate upgrade ZIP described below.
 
-Local backups are off by default. To enable them, open Settings → Research Library Workflow → Open setup and turn on Local backups. The backup command creates a ZIP and hash manifest outside the vault, and can run daily while enabled. Keep these files private. Each backup is extracted and checked against the snapshot before the ZIP is published.
+Local backups are off by default. To enable them, open Settings → Research Library Workflow → Open setup and turn on Local backups. Choose **Home → More → Back up library** or run **Create a local library backup** from the command palette. The plugin saves a ZIP and hash manifest outside the vault. Daily backups can also run while enabled. Keep these files private. Each backup is extracted and checked against the snapshot before the ZIP is published.
 
 - Windows uses the system tar.exe and saves to `%LOCALAPPDATA%\Research Library Workflow\Backups`. Paste the path into File Explorer. If tar.exe is missing, backup and upgrade will stop.
 - macOS uses ditto and saves to `~/Documents/Research Library Backups`.

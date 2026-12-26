@@ -1,3 +1,4 @@
+const {nameToggle}=require('./accessibility');
 const discover=require('./library-discovery');
 const {dedicated:Scope}=require('./library-scope');
 const ResultLayout=require('./result-layout');
@@ -102,9 +103,10 @@ function queryEntries(entries,state){
 const MathSearch=require('./math-search');
 class MathSearchModal extends Modal {
  constructor(service,q='',parent=null){super(service.app);this.service=service;this.q=q;this.parentPanel=parent;}
- onClose(){this.closed=true;clearTimeout(this.timer);}
+ onClose(){this.closed=true;clearTimeout(this.timer);if(this.service.mathPanel===this)this.service.mathPanel=null;}
  async onOpen(){
   const s=this.service,p=s.plugin,aw=p.annotationWorkflow,el=this.contentEl;
+  s.mathPanel?.close();s.mathPanel=this;
   this.modalEl.addClass('rl-math-find');
   this.setTitle('Mathematical search');
   const input=el.createEl('input',{attr:{type:'search','aria-label':'Search mathematics',placeholder:'spectral gap, SLₙ(ℤ), or "product theorem"'}});
@@ -141,7 +143,7 @@ class MathSearchModal extends Modal {
     const file=this.app.vault.getAbstractFileByPath(path);
     const marks=await aw.highlightRows(file,version,notesFor(path,version),true);
     if(!marks){missing++;continue;}
-    for(const mark of marks)if(mark.text)rows.push(MathSearch.index({group:'Highlights',mark,title:ref.title+' · p'+mark.page,link:mark.sourceLink,values:[[5,mark.text]]}));
+    for(const mark of marks)if(mark.text)rows.push(MathSearch.highlight(mark,ref.title,s.library.scope.isPrivate(ref)));
    }catch{missing++;}
   }
   pending=false;if(!this.closed)draw();
@@ -154,7 +156,7 @@ class ReviewModal extends Modal {
   await this.service.ready;await this.service.indexFile(this.file);const e=this.service.entry(this.file.path);if(!e){this.close();return;}
   this.titleEl.setText('Review settings');this.contentEl.createEl('p',{text:e.title});let kind=e.kind || 'comment',pinned=e.pinned,status=e.resolved?'resolved':'open';
   if(['annotation','result','note'].includes(e.type))new Setting(this.contentEl).setName('Mathematical type').addDropdown(c=>{c.selectEl.setAttribute('aria-label','Mathematical type');c.addOptions(kinds).setValue(kind).onChange(v=>kind=v);});
-  if(e.type!=='result'||e.m.selection==='accepted')new Setting(this.contentEl).setName('Pin for review').setDesc('Keep this item in your Pinned view.').addToggle(c=>c.setValue(pinned).onChange(v=>pinned=v));
+  if(e.type!=='result'||e.m.selection==='accepted')new Setting(this.contentEl).setName('Pin for review').setDesc('Keep this item in your Pinned view.').addToggle(c=>nameToggle(c,'Pin for review').setValue(pinned).onChange(v=>pinned=v));
   if(e.hasQuestions)new Setting(this.contentEl).setName('Question state').setDesc('Applies to a Question item or a nonempty Questions to check / Open questions section. New question text reopens a previously resolved question.').addDropdown(c=>{c.selectEl.setAttribute('aria-label','Question state');c.addOptions({open:'Open',resolved:'Resolved'}).setValue(status).onChange(v=>status=v);});
   new Setting(this.contentEl).addButton(c=>c.setButtonText('Save review settings').setCta().onClick(()=>this.service.plugin.run(async()=>{await this.service.saveSettings(this.file,{kind:kind!==(e.kind||'comment')?kind:undefined,pinned:pinned!==e.pinned?pinned:undefined,status:e.hasQuestions&&status!==(e.resolved?'resolved':'open')?status:undefined});this.close();}))).addButton(c=>c.setButtonText('Cancel').onClick(()=>this.close()));
  }
@@ -180,9 +182,9 @@ class SearchPanel extends Modal{
 }
 
 module.exports=class SearchReview {
- constructor(plugin){this.plugin=plugin;this.app=plugin.app;this.library=discover(plugin);this.records=new Map();this.lookups=new WeakMap();this.timers=new Map();this.reads=new Map();this.failures=new Map();this.state={q:'',target:'all',match:'any',view:'all',project:'*',scope:'*',kind:'*',questionState:'any',sort:'relevance',page:1,includeDismissed:false};}
+ constructor(plugin){this.plugin=plugin;this.app=plugin.app;this.library=discover(plugin);this.records=new Map();this.indexedSizes=new WeakMap();this.lookups=new WeakMap();this.timers=new Map();this.reads=new Map();this.failures=new Map();this.state={q:'',target:'all',match:'any',view:'all',project:'*',scope:'*',kind:'*',questionState:'any',sort:'relevance',page:1,includeDismissed:false};}
  onload(){
-  this.plugin.register(()=>this.panel?.close());
+  this.plugin.register(()=>{this.mathPanel?.close();this.panel?.close();});
   this.storageKey='research-library-search:'+this.app.vault.getName()+(this.library.scope.root?'::'+this.library.scope.root:'');try{Object.assign(this.state,JSON.parse(localStorage.getItem(this.storageKey) || '{}'));}catch{}
   this.plugin.addCommand({id:'mathematical-search',name:'Mathematical search',callback:()=>new MathSearchModal(this).open()});
   this.plugin.addCommand({id:'search-and-review',name:'Search and review research notes',callback:()=>this.plugin.run(()=>this.open())});
@@ -201,7 +203,21 @@ module.exports=class SearchReview {
    this.emit();
   })));
   this.plugin.register(()=>{this.closed=true;clearTimeout(this.refresh);for(const timer of this.timers.values())clearTimeout(timer);this.timers.clear();this.reads.clear();});
-  this.app.workspace.onLayoutReady(()=>{this.ready=(async()=>{await this.plugin.projectReady;await this.plugin.annotationWorkflow.organizationReady;for(const file of this.library.markdown()){if(this.closed)return;await this.indexFile(file);}this.emit();})();this.ready.catch(error=>this.plugin.run(()=>{throw error;}));});
+  this.app.workspace.onLayoutReady(()=>{
+   if(this.closed)return;
+   this.ready=(async()=>{
+    await this.plugin.projectReady;
+    if(this.closed)return;
+    await this.plugin.annotationWorkflow.organizationReady;
+    if(this.closed)return;
+    for(const file of this.library.markdown()){
+     if(this.closed)return;
+     await this.indexFile(file);
+    }
+    if(!this.closed)this.emit();
+   })();
+   this.ready.catch(error=>{if(!this.closed)this.plugin.run(()=>{throw error;});});
+  });
  }
  forget(path){
   for(const map of [this.records,this.failures,this.timers,this.reads]){
@@ -224,17 +240,27 @@ module.exports=class SearchReview {
    });
   },160));
  }
+ // Only reuse a completed read of this exact file for non-writing views.
+ isIndexed(file){
+  const {path,stat}=file,entry=this.records.get(path);
+  return entry?.file===file&&Number.isFinite(stat?.mtime)&&Number.isFinite(stat.size)&&
+   entry.modified===stat.mtime&&this.indexedSizes.get(entry)===stat.size&&
+   !this.timers.has(path)&&!this.reads.has(path)&&!this.failures.has(path)&&this.library.current(file,path);
+ }
  async indexFile(file){
   const path=file.path,vault=this.app.vault;
   if(this.closed||!this.library.indexPath(file.path)||file.extension?.toLowerCase()!=='md'||vault.getAbstractFileByPath(path)!==file)return;
   clearTimeout(this.timers.get(path));this.timers.delete(path);
-  const token={};this.reads.set(path,token);
+  const token={},mtime=file.stat?.mtime,size=file.stat?.size;this.reads.set(path,token);
   const current=()=>!this.closed&&this.reads.get(path)===token&&file.path===path&&vault.getAbstractFileByPath(path)===file;
   try{
    const raw=await vault.read(file);
    if(!current())return;
    const m=parseYaml(raw.match(/^\uFEFF?---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/)?.[1] || '') || {},entry=this.library.validSources(m)?makeEntry(file,raw,m,this.library.scope):null;
-   if(entry)this.records.set(path,entry);else this.records.delete(path);
+   if(entry){
+    this.records.set(path,entry);
+    if(mtime===file.stat?.mtime&&size===file.stat?.size)this.indexedSizes.set(entry,size);
+   }else this.records.delete(path);
    this.failures.delete(path);
   }catch(error){if(current()){this.records.delete(path);this.failures.set(path,error.message);}}
   finally{if(this.reads.get(path)===token)this.reads.delete(path);}

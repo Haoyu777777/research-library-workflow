@@ -1,8 +1,7 @@
 const discover=require('./library-discovery');
-const {dedicated:Scope}=require('./library-scope');
 // A view of the indexed paper versions. The native file tree stays untouched.
 const VIEW='research-library-folders';
-const compare=(a,b)=>a.localeCompare(b,undefined,{numeric:true,sensitivity:'base'});
+const compare=new Intl.Collator(undefined,{numeric:true,sensitivity:'base'}).compare;
 function groups(entries,project,query,matches){
  const buckets=new Map();
  for(const e of entries){
@@ -56,35 +55,65 @@ function installFilter(p){
  const key='research-library-show-support-files';
  let show=p.app.loadLocalStorage(key)===true,timer,disposed=false;
  const views=new Map();
+ let hidden=new Set();
+ const selector='.tree-item-self[data-path]',marker='rl-support-hidden';
+ function mark(row){
+  row.classList.toggle(marker,!show&&hidden.has(row.dataset.path));
+ }
+ function paint(node){
+  if(node.nodeType!==1)return;
+  if(node.matches(selector)||node.classList.contains(marker))mark(node);
+  node.querySelectorAll(selector).forEach(mark);
+ }
+ function watch(host,header,button){
+  const observer=new MutationObserver(changes=>{
+   for(const change of changes){
+    if(change.type==='attributes')mark(change.target);
+    else for(const node of change.addedNodes)paint(node);
+   }
+  });
+  observer.observe(host,{subtree:true,childList:true,attributes:true,attributeFilter:['data-path']});
+  return {header,button,remove(){
+   observer.disconnect();button.remove();
+   host.querySelectorAll('.'+marker).forEach(row=>row.classList.remove(marker));
+  }};
+ }
  function refresh(){
   if(disposed)return;
   const lib=discover(p),rows=lib.loaded().map(file=>({file,path:lib.scope.relative(file.path),children:file.children}));
   const relative=supportPaths(rows,row=>p.fields(row.file).type);
-  const folders=relative.folders.map(lib.scope.path),indexes=relative.indexes.map(lib.scope.path);
-  const paths=[...folders.flatMap(f=>['[data-path="'+CSS.escape(f)+'"]','[data-path^="'+CSS.escape(f+'/')+'"]']),
-    ...indexes.map(f=>'[data-path="'+CSS.escape(f)+'"]')];
-  const css=show||!paths.length?'':'.workspace-leaf-content[data-type="file-explorer"] .tree-item:has(> .tree-item-self:is('+paths.join(',')+')){display:none!important}';
+  const folders=new Set(relative.folders);
+  hidden=new Set(relative.indexes.map(lib.scope.path));
+  // Mark only known rows, including descendants of a verified support tree.
+  for(const {path,file} of rows){
+   let part=path;
+   while(part){
+    if(folders.has(part)){hidden.add(file.path);break;}
+    const slash=part.lastIndexOf('/');
+    if(slash<0)break;
+    part=part.slice(0,slash);
+   }
+  }
   const active=new Set();
   for(const leaf of w.getLeavesOfType('file-explorer')){
-   const header=leaf.view.containerEl.querySelector('.nav-buttons-container');
+   const host=leaf.view.containerEl,header=host.querySelector('.nav-buttons-container');
    if(!header)continue;
-   active.add(header);
-   if(!views.has(header)){
+   active.add(host);
+   if(views.get(host)?.header!==header){
+    views.get(host)?.remove();
     const button=header.createEl('button',{cls:'clickable-icon nav-action-button rl-support-toggle',attr:{type:'button'}});
     button.onclick=toggle;
-    const style=header.ownerDocument.createElement('style');
-    header.ownerDocument.head.appendChild(style);
-    views.set(header,{button,style});
+    views.set(host,watch(host,header,button));
    }
-   const {button,style}=views.get(header);
-   if(style.textContent!==css)style.textContent=css;
+   const {button}=views.get(host);
+   paint(host);
    const label=show?'Hide support files':'Show support files';
    if(button.title!==label){
     button.title=label;button.setAttribute('aria-label',label);
     setIcon(button,show?'eye-off':'eye');
    }
   }
-  for(const [header,{button,style}] of views)if(!active.has(header)){button.remove();style.remove();views.delete(header);}
+  for(const [host,view] of views)if(!active.has(host)){view.remove();views.delete(host);}
  }
  function toggle(){
   show=!show;refresh();
@@ -93,7 +122,7 @@ function installFilter(p){
  }
  function schedule(){clearTimeout(timer);timer=setTimeout(()=>p.run(refresh),100);}
  p.addCommand({id:'toggle-support-files',name:'Toggle support files in Files',callback:toggle});
- p.register(()=>{disposed=true;clearTimeout(timer);for(const {button,style} of views.values()){button.remove();style.remove();}views.clear();});
+ p.register(()=>{disposed=true;clearTimeout(timer);for(const view of views.values())view.remove();views.clear();});
  w.onLayoutReady(()=>{if(!disposed)p.run(refresh);});
  p.registerEvent(w.on('layout-change',schedule));
  p.registerEvent(cache.on('resolved',schedule));
@@ -206,7 +235,10 @@ function install(p,Search){
    this.registerEvent(p.app.metadataCache.on('resolved',refresh));
    input.oninput=()=>p.run(draw);
    // A restored sidebar can open before the initial index finishes.
-   w.onLayoutReady(()=>p.run(async()=>{await p.searchReview.ready;if(host.contains(tree))draw();}));
+   w.onLayoutReady(()=>{
+    if(p.disposed||!host.contains(tree))return;
+    p.run(async()=>{await p.searchReview.ready;if(!p.disposed&&host.contains(tree))draw();});
+   });
   }
   async onClose(){this.contentEl.empty();}
  }

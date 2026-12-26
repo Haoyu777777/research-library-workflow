@@ -80,6 +80,7 @@ module.exports=class DeletionSync {
     },400));
   }
   async initialize(){
+    if(this.stopped)return;
     const lib=discover(this.plugin),notes=lib.markdown().filter(f=>lib.indexPath(f.path)),paths=new Set([...Object.values(this.links).map(x=>x.pdf),...Object.values(this.pending).map(x=>x.pdf)]);
     for(const note of notes){
       if(!lib.scope.under(note.path,'annotations'))continue;
@@ -99,15 +100,27 @@ module.exports=class DeletionSync {
     }
     // Old queued deletions did not distinguish vanished notes from confirmed deletions.
     for(const [path,link] of Object.entries({...this.pending})){
+      if(this.stopped)return;
       if(path!==link.note||!lib.annotationLink(link)||this.confirmedRecord(link))continue;
       delete this.pending[path];
       if(!this.app.vault.getAbstractFileByPath(path))await this.rememberMissingNote(path,link);
     }
     // A missing item observed during startup is a recovery case.
-    for(const path of paths){if(!lib.annotationPDF(path))continue;const file=this.app.vault.getAbstractFileByPath(path);if(lib.pdf(file))try{await this.reconcile(file);}catch(e){new Notice(`Could not read ${file.basename}; linked notes were kept.`,7000);}}
-    for(const [path,link] of Object.entries({...this.links}))if(path===link.note&&lib.annotationLink(link)&&!this.app.vault.getAbstractFileByPath(path))await this.rememberMissingNote(path,link);
-    for(const file of lib.markdown('annotations'))await this.remember(file,this.plugin.fields(file),true);
-    for(const path of new Set(Object.values(this.pending).map(x=>x.pdf)))try{await this.retry(path);}catch(e){new Notice('A PDF could not be read; its pending annotation deletion was kept for retry.',7000);}
+    for(const path of paths){if(this.stopped)return;if(!lib.annotationPDF(path))continue;const file=this.app.vault.getAbstractFileByPath(path);if(lib.pdf(file))try{await this.reconcile(file);}catch(e){new Notice(`Could not read ${file.basename}; linked notes were kept.`,7000);}}
+    for(const [path,link] of Object.entries({...this.links})){
+      if(this.stopped)return;
+      if(path===link.note&&lib.annotationLink(link)&&!this.app.vault.getAbstractFileByPath(path))await this.rememberMissingNote(path,link);
+    }
+    if(this.stopped)return;
+    for(const file of lib.markdown('annotations')){
+      if(this.stopped)return;
+      await this.remember(file,this.plugin.fields(file),true);
+    }
+    for(const path of new Set(Object.values(this.pending).map(x=>x.pdf))){
+      if(this.stopped)return;
+      try{await this.retry(path);}catch(e){new Notice('A PDF could not be read; its pending annotation deletion was kept for retry.',7000);}
+    }
+    if(this.stopped)return;
     await this.save();this.initialized=true;
   }
   linkFor(file,m){

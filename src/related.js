@@ -124,6 +124,7 @@ class Related extends Modal{
   refresh();
  }
  close(){
+  if(this.owner.modal===this)this.owner.modal=null;
   this.disconnectList?.();this.disconnectList=null;
   this.remember?.();this.remember=null;
   super.close();
@@ -132,9 +133,9 @@ class Related extends Modal{
 module.exports=class RelatedResearch{
  constructor(p){
   this.p=p;this.sessions=new WeakMap();
-  p.register(()=>this.dismiss());
+  p.register(()=>{this.closed=true;this.modal?.close();this.dismiss();});
   p.registerEvent(p.app.workspace.on('file-open',()=>{
-   if(this.bar&&this.destinationView.file!==this.destination)this.bar.remove();
+   if(this.bar&&this.destinationView.file!==this.destination)this.dismiss();
   }));
   p.addCommand({id:'related-research',name:'Related research',callback:()=>p.run(()=>this.open(p.app.workspace.getActiveFile()))});
   p.addCommand({id:'back-to-matches',name:'Back to matches',checkCallback:checking=>{
@@ -145,6 +146,7 @@ module.exports=class RelatedResearch{
  }
  dismiss(){this.bar?.remove();this.bar=null;this.back=null;this.destinationView=null;this.destination=null;}
  offerReturn(file,includePrivate,leaf){
+  if(this.closed)return;
   this.dismiss();
   const view=(leaf||this.p.app.workspace.activeLeaf).view;
   const host=view.containerEl,content=host.querySelector(':scope > .view-content');
@@ -161,16 +163,21 @@ module.exports=class RelatedResearch{
  action(file){return {title:'Related research',icon:'waypoints',action:()=>this.open(file)};}
  async open(file,includePrivate=false){
   const p=this.p,s=p.searchReview;await s.ready;
+  if(this.closed)return;
   if(file?.extension==='pdf'){
    const refs=p.references().filter(f=>p.fields(f).source_pdf===file.path);file=refs.length===1?refs[0]:null;
   }
   if(!file||p.app.vault.getAbstractFileByPath(file.path)!==file)throw Error('Open a paper, comment, saved result or active notebook entry.');
+  const path=file.path;
   if(file.extension==='md')await s.indexFile(file);
+  if(this.closed||file.path!==path||p.app.vault.getAbstractFileByPath(path)!==file)return;
   const refs=s.references(),source=!s.failures.has(file.path)&&s.entry(file.path,refs);
   if(!Similarity.usable(source))throw Error('Open a paper, comment, saved result or active notebook entry.');
   const items=[...s.records.keys()].filter(k=>!s.failures.has(k)).map(k=>s.entry(k,refs));
   if(!this.sessions.has(file))this.sessions.set(file,initial());
   this.dismiss();
-  new Related(this,source,items,this.sessions.get(file),includePrivate).open();
+  this.modal?.close();
+  this.modal=new Related(this,source,items,this.sessions.get(file),includePrivate);
+  this.modal.open();
  }
 };

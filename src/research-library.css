@@ -131,7 +131,7 @@ body.research-library-ui.theme-dark {
 .research-library-ui .research-action-menu .menu-item { font-size: 13px; border-radius: 3px; padding: 7px 9px; }
 .research-library-ui .research-action-menu .menu-item.selected { background: var(--research-accent-soft); color: var(--text-normal); }
 .research-library-ui .research-action-menu .research-destructive-action { color: var(--text-error); }
-.research-library-ui .research-comment-button { color: var(--research-accent) !important; }
+.research-library-ui .pdf-toolbar-right .research-comment-button { color: var(--research-accent); }
 .research-library-ui .research-comment-button:hover { background: var(--research-accent-soft); }
 /* Keep pane actions reachable when PDF++ adds a wide palette. */
 .research-library-ui .pdf-toolbar:has(.rl-share-page) { container: rl-pdf-tools / inline-size; }
@@ -304,12 +304,6 @@ body.research-library-ui.theme-dark {
 .research-search-result details img { display:block; max-width:100%; margin-top:10px; background:white; border-radius:6px; }
 .research-search-result .research-statement { max-height:360px; }
 
-/* Keep technical fields out of managed Live Preview pages without changing
-   Obsidian's global Properties preference or unrelated notes. */
-body.research-library-ui .markdown-source-view.is-live-preview:has(.research-shell) .metadata-container {
- display:none;
-}
-
 .research-library-ui .research-highlight-row { display: grid; grid-template-columns: minmax(0, 1fr) max-content; align-items: baseline; gap: 0 12px; }
 .research-library-ui .research-highlight-row .research-button { min-height: 0; margin: 0; padding: 4px 0; border: 0; background: transparent; box-shadow: none; }
 .research-library-ui .research-highlight-row .research-button:hover { color: var(--research-accent); text-decoration: underline; text-underline-offset: 3px; }
@@ -321,7 +315,7 @@ body.research-library-ui .markdown-source-view.is-live-preview:has(.research-she
   display:block; margin: 0 0 12px; color:var(--text-accent); background:transparent;
   border:0; box-shadow:none; padding:0; font-size:var(--font-ui-small);
 }
-.research-library-ui .rl-health-alert[hidden], .rl-health button[hidden] {display:none!important}
+.research-library-ui .rl-health-alert[hidden], .rl-health button[hidden] {display:none}
 .rl-health .modal-content {overflow-wrap:anywhere}
 .rl-health-actions {display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .rl-health-actions:last-child {justify-content:flex-end}
@@ -390,7 +384,7 @@ body.research-library-ui .markdown-source-view.is-live-preview:has(.research-she
 .rl-proof-search:empty,.rl-proof-panel:empty {display:none;}
 .rl-proof small {display:block;font-size:12px;color:var(--text-muted);line-height:1.5;}
 .rl-proof .rl-proof-search button {display:block;width:100%;text-align:left;white-space:normal;}
-.rl-proof .rl-proof-search button:hover {background:var(--background-modifier-hover)!important;}
+.research-library-ui .rl-proof .rl-proof-search button:hover {background:var(--background-modifier-hover);}
 .rl-proof-step {padding:10px 2px;border-top:1px solid var(--background-modifier-border);}
 .rl-proof-row {display:flex;align-items:center;justify-content:space-between;gap:10px;}
 .rl-proof-step select,.rl-proof-step textarea {margin-top:8px;}
@@ -470,7 +464,7 @@ body.research-library-ui .markdown-source-view.is-live-preview:has(.research-she
 .rl-map-alert {color:var(--text-warning)}
 .rl-map-ok {color:var(--text-success)}
 .rl-map-memo {margin-top:6px;white-space:pre-wrap}
-.rl-map [hidden] {display:none!important}
+.research-library-ui .rl-map [hidden] {display:none}
 @media(max-width:640px){.rl-map-node details{margin-left:3px;padding-left:10px}.rl-map-node .rl-map-node::before{left:-11px;width:11px}}
 
 /* LaTeX export */
@@ -590,7 +584,7 @@ body.research-library-ui .markdown-source-view.is-live-preview:has(.research-she
 .research-library-ui .rl-page-head button {height:auto;white-space:normal}
 .rl-paper-scope {justify-content:space-between;padding-bottom:10px}
 .rl-paper-scope small {flex:1;min-width:0;overflow-wrap:anywhere}
-.markdown-preview-view .rl-optional-empty,.markdown-source-view.is-live-preview .cm-line.rl-optional-empty {display:none!important}
+.rl-library-page .markdown-preview-view .rl-optional-empty,.rl-library-page .markdown-source-view.is-live-preview .cm-line.rl-optional-empty {display:none}
 
 .research-library-ui .research-shell:has(.rl-page-head) {margin:5px 0 10px;padding-top:0}
 .research-library-ui .markdown-source-view .research-shell:has(.rl-page-head) {padding-top:4px}
@@ -638,14 +632,14 @@ body.research-library-ui .markdown-source-view.is-live-preview:has(.research-she
   text-decoration:none; font-weight:500; text-underline-offset:3px;
 }
 .research-library-ui .rl-help .markdown-preview-view a:is(:hover,:focus-visible) {text-decoration:underline}
-.research-library-ui .rl-help .markdown-preview-view p:has(>a[data-href="Home"]):has(>a[data-href^="Help/"]) {
+.research-library-ui .rl-help .markdown-preview-view p:has(>a:is([data-href="Home"],[data-href$="/Home"])):has(>a:is([data-href^="Help/"],[data-href*="/Help/"])) {
   font-size:13px; color:var(--text-faint); margin:.4em 0; line-height:1.75;
 }
-.research-library-ui .rl-help .markdown-preview-view p:has(>a[data-href="Home"]) > a.internal-link {
+.research-library-ui .rl-help .markdown-preview-view p:has(>a:is([data-href="Home"],[data-href$="/Home"])) > a.internal-link {
   color:var(--text-muted); padding:3px 0; margin-inline:3px;
 }
-.research-library-ui .rl-help .markdown-preview-view p:has(>a[data-href="Home"]) > a.internal-link:first-child {margin-inline-start:0}
-.research-library-ui .rl-help .markdown-preview-view p:has(>a[data-href="Home"]) > a.internal-link:hover {color:var(--research-accent)}
+.research-library-ui .rl-help .markdown-preview-view p:has(>a:is([data-href="Home"],[data-href$="/Home"])) > a.internal-link:first-child {margin-inline-start:0}
+.research-library-ui .rl-help .markdown-preview-view p:has(>a:is([data-href="Home"],[data-href$="/Home"])) > a.internal-link:hover {color:var(--research-accent)}
 /* Paper citations and Help tasks use the same compact disclosure row. */
 .research-library-ui :is(.rl-help-index .callout[data-callout="info"],.callout[data-research-reference="true"]).is-collapsible {
   padding:0; margin:0; border:0; border-bottom:1px solid var(--research-line);
@@ -698,7 +692,7 @@ body.research-library-ui .markdown-source-view.is-live-preview:has(.research-she
 .rl-preview-title:not(.rl-related-title)::before {content:'›';display:inline-block;width:1em;flex:none;color:var(--text-muted);text-align:start}
 .rl-preview-title:not(.rl-related-title)[aria-expanded=true]::before {content:'⌄'}
 .rl-preview-title.rl-h-row>span:first-child {flex:1}
-.rl-source-preview[hidden],.rl-preview-actions[hidden],.rl-source-preview:empty {display:none!important}
+.research-library-ui :is(.rl-source-preview[hidden],.rl-preview-actions[hidden],.rl-source-preview:empty) {display:none}
 .rl-source-preview {min-width:0;overflow-wrap:anywhere;line-height:1.55}
 .rl-source-preview small {display:block;color:var(--text-muted);font-size:var(--font-ui-small);margin:5px 0}
 .rl-source-preview .rl-proof-text {white-space:pre-wrap;overflow-x:auto;margin-bottom:8px}
@@ -709,15 +703,14 @@ body.research-library-ui .markdown-source-view.is-live-preview:has(.research-she
 .rl-math-preview>.rl-math-actions {margin-top:10px}
 
 .rl-tex .rl-export-name {width:100%;margin-top:10px}
-.nav-folder-title[data-rl-export]:not(:has(input,[contenteditable=true])) > .nav-folder-title-content[data-rl-title] {
-  font-size:0;white-space:normal;overflow-wrap:anywhere;cursor:pointer
+/* Keep native folder names intact for rename and restore them on unload. */
+.nav-folder-title > .rl-export-caption {display:none}
+.nav-folder-title[data-rl-export]:not(:has(input,[contenteditable=true])):has(> .rl-export-caption) > .nav-folder-title-content {display:none}
+.nav-folder-title[data-rl-export]:not(:has(input,[contenteditable=true])) > .rl-export-caption {
+  display:block;white-space:normal;overflow-wrap:anywhere;cursor:pointer;font-size:var(--nav-item-size)
 }
-.nav-folder-title[data-rl-export]:not(:has(input,[contenteditable=true])) > .nav-folder-title-content[data-rl-title]::before {
-  content:attr(data-rl-title);display:block;font-size:var(--nav-item-size)
-}
-.nav-folder-title[data-rl-export]:not(:has(input,[contenteditable=true])) > .nav-folder-title-content[data-rl-title]::after {
-  content:attr(data-rl-info);display:block;font-size:11px;line-height:1.35;color:var(--text-muted);margin-top:2px
-}
+.rl-export-caption > small {display:block;font-size:11px;line-height:1.35;color:var(--text-muted);margin-top:2px}
+.workspace-leaf-content[data-type="file-explorer"] .tree-item:has(> .tree-item-self.rl-support-hidden) {display:none}
 .rl-folders .rl-export-row {display:flex;align-items:center;gap:4px;padding-right:12px}
 .rl-folders .rl-export-row .rl-folder-link {flex:1;min-width:0}
 .rl-folders .rl-folder-link small {display:block;margin-top:2px}
@@ -727,12 +720,20 @@ body.research-library-ui .markdown-source-view.is-live-preview:has(.research-she
 .rl-related-meta {margin:4px 0 10px;align-items:center}
 .research-library-ui .rl-related-meta .research-meta {margin:0;font-variant-numeric:tabular-nums}
 .rl-related-seen {color:var(--text-accent);font-size:var(--font-ui-smaller);white-space:nowrap}
-.rl-related-seen[hidden] {display:none!important}
+.rl-related-seen[hidden] {display:none}
 /* Reserve space for conditional controls without making them interactive. */
 .rl-related-meta button[hidden],.rl-related-bar label:last-child[hidden] {
-  display:flex!important;visibility:hidden;pointer-events:none
+  display:flex;visibility:hidden;pointer-events:none
 }
 .workspace-leaf-content > .rl-related-return {display:flex;align-items:center;justify-content:space-between;flex:none;gap:8px;background:var(--background-primary);border-bottom:1px solid var(--background-modifier-border);padding:2px 10px}
 .research-library-ui .rl-related-return .research-button,.research-library-ui .rl-related-meta .research-button {background:transparent;box-shadow:none;border:0;font-size:var(--font-ui-small);color:var(--text-accent);padding:4px 8px}
 .research-library-ui .rl-related-return .research-button:hover,.research-library-ui .rl-related-meta .research-button:hover {background:var(--background-modifier-hover)}
 .research-library-ui .rl-related-return .research-button:last-child {color:var(--text-muted)}
+
+/* Keep keyboard focus visible inside the plugin's controls, including scroll panels. */
+.research-library-ui :is(.research-dialog,.research-shell,.rl-related,.rl-compare,.rl-map,.rl-math-find,.rl-search-panel,.rl-folders)
+ :is(input,textarea,select,summary,a[href],button,[role="switch"],[role="checkbox"],[role="button"],[role="tabpanel"]):focus-visible {
+  outline: 2px solid var(--research-accent);
+  outline-offset: 2px;
+}
+.research-library-ui .research-dialog .research-citation-items:focus-visible { outline-offset: -2px; }

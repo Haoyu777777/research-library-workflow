@@ -1,3 +1,4 @@
+const {submitOnEnter,nameToggle}=require('./accessibility');
 const libraryWrites=require('./library-writes');
 const discover=require('./library-discovery');
 const Desktop=require('./desktop');
@@ -8,9 +9,20 @@ const frontmatter=m=>'---\n'+Object.entries(m).map(([k,v])=>k+': '+JSON.stringif
 class NewProjectModal extends Modal {
   constructor(projects,done){super(projects.app);this.projects=projects;this.done=done;}
   onOpen(){this.modalEl.addClass('research-dialog');
-    this.titleEl.setText('Create a research project');let title='';
-    new Setting(this.contentEl).setName('Project name').addText(c=>{c.setPlaceholder('e.g. Random walks').onChange(v=>title=v);setTimeout(()=>c.inputEl.focus(),0);});
-    new Setting(this.contentEl).addButton(c=>c.setButtonText('Create project').setCta().onClick(()=>this.projects.plugin.run(async()=>{const project=await this.projects.create(title);await this.projects.select(project.id);this.close();if(this.done)await this.done(project);else await this.projects.plugin.open(project.path);}))).addButton(c=>c.setButtonText('Cancel').onClick(()=>this.close()));
+    this.titleEl.setText('Create a research project');let title='',field;
+    new Setting(this.contentEl).setName('Project name').addText(c=>{field=c.inputEl;field.setAttribute('aria-label','Project name');c.setPlaceholder('e.g. Random walks').onChange(v=>title=v);setTimeout(()=>c.inputEl.focus(),0);});
+    new Setting(this.contentEl).addButton(c=>{
+      submitOnEnter(field,c.buttonEl);
+      c.setButtonText('Create project').setCta().onClick(()=>this.projects.plugin.run(async()=>{
+        if(this.saving)return;
+        this.saving=true;c.setDisabled(true);
+        try{
+          const project=await this.projects.create(title);
+          await this.projects.select(project.id);this.close();
+          if(this.done)await this.done(project);else await this.projects.plugin.open(project.path);
+        }finally{this.saving=false;c.setDisabled(false);}
+      }));
+    }).addButton(c=>c.setButtonText('Cancel').onClick(()=>this.close()));
   }
 }
 class PaperProjectsModal extends Modal {
@@ -20,7 +32,7 @@ class PaperProjectsModal extends Modal {
     const selected=new Set(this.projects.ids(this.projects.plugin.fields(this.file)));
     const available=this.projects.all();
     const missing=[...selected].filter(id=>!available.some(p=>p.id===id)).map(id=>({id,title:'Missing project · '+id+' (uncheck to remove)'}));
-    for(const project of [...available,...missing])new Setting(this.contentEl).setName(project.title).addToggle(c=>c.setValue(selected.has(project.id)).onChange(v=>v?selected.add(project.id):selected.delete(project.id)));
+    for(const project of [...available,...missing])new Setting(this.contentEl).setName(project.title).addToggle(c=>nameToggle(c,project.title).setValue(selected.has(project.id)).onChange(v=>v?selected.add(project.id):selected.delete(project.id)));
     new Setting(this.contentEl).addButton(c=>c.setButtonText('Save projects').setCta().onClick(()=>this.projects.plugin.run(async()=>{await this.projects.assign(this.file,[...selected]);this.close();new Notice('Paper projects updated.');}))).addButton(c=>c.setButtonText('Cancel').onClick(()=>this.close()));
   }
 }
@@ -79,26 +91,34 @@ module.exports=class Projects {
   ids(fields){return [...new Set((Array.isArray(fields?.projects)?fields.projects:fields?.project?[fields.project]:[]).filter(x=>typeof x==='string'&&x))];}
   all(){return discover(this.plugin).markdown('projects').map(f=>{const cached=this.plugin.fields(f),m=cached.type==='research-project'?cached:this.known[f.path] || {};return {id:m.project_id,title:m.title || f.basename,path:f.path};}).filter(p=>p.id).sort((a,b)=>a.title.localeCompare(b.title));}
   async initialize(){
+    if(this.plugin.disposed)return;
     const folder=discover(this.plugin).scope.paths.projects;
     if(!this.app.vault.getAbstractFileByPath(folder))await libraryWrites(this.plugin).createFolder(folder);
+    if(this.plugin.disposed)return;
     for(const file of discover(this.plugin).markdown('projects')){
+      if(this.plugin.disposed)return;
       const raw=(await this.app.vault.read(file)).replace(/\r\n?/g,'\n'),fm=parseYaml(raw.match(/^---\n([\s\S]*?)\n---/)?.[1] || '') || {};
+      if(this.plugin.disposed)return;
       if(fm.type==='research-project'){this.known[file.path]=fm;continue;}
       if(!raw.includes('```research-library\nproject\n```'))continue;
       const id=this.slug(file.basename),fields={type:'research-project',project_id:id,title:file.basename};this.known[file.path]=fields;await this.plugin.update(file,fields);
     }
+    if(this.plugin.disposed)return;
     // Preserve project memberships on existing paper/result/annotation notes.
     for(const file of discover(this.plugin).markdown()){
+      if(this.plugin.disposed)return;
       if(!discover(this.plugin).indexPath(file.path))continue;
       const m=this.plugin.fields(file);if(!['research-project','research-result','research-annotation','imported-annotation','research-note'].includes(m.type)&&!discover(this.plugin).scope.isReference(file.path))continue;
       if(!m.project||Array.isArray(m.projects))continue;
       await this.plugin.update(file,{projects:[m.project]});
     }
+    if(this.plugin.disposed)return;
     if(!this.all().length){
       // A new vault starts with one user-editable project rather than a subject
       // hard-coded into every capture/import operation.
       await this.create('Research');
     }
+    if(this.plugin.disposed)return;
     const selected=this.plugin.pdfAnnotations.data.activeProject;
     if(!selected||selected!=='*'&&!this.all().some(p=>p.id===selected))await this.select(this.all()[0]?.id || '*');
   }

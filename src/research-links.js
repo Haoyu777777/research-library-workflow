@@ -90,6 +90,15 @@ class Picker extends SuggestModal{
     this.emptyStateText='No matching research links';
     this.limit=80;
     this.suggestions=new WeakMap();
+    this.inputEl.setAttribute('aria-label','Search research links');
+    // Refreshing SuggestModal resets its selected row. Once navigation starts,
+    // expose late highlights on the next edit instead of moving the selection.
+    this.inputEl.addEventListener('keydown',event=>{
+      if(['ArrowUp','ArrowDown','PageUp','PageDown','Home','End'].includes(event.key))this.navigating=true;
+    },true);
+    this.inputEl.addEventListener('input',()=>{this.navigating=false;});
+    this.inputEl.addEventListener('compositionstart',()=>{this.composing=true;});
+    this.inputEl.addEventListener('compositionend',()=>{this.composing=false;});
     this.scope.register(['Shift'],'Enter',e=>{
       if(e.isComposing)return;
       const el=this.containerEl.querySelector('.suggestion-item.is-selected');
@@ -97,6 +106,11 @@ class Picker extends SuggestModal{
       if(row&&(row.mark||row.pdfOnly)){this.close();this.choose(row,true);}
       return false;
     });
+  }
+  refreshHighlights(){
+    if(this.navigating||this.composing||!this.inputEl.isConnected)return;
+    const InputEvent=this.inputEl.ownerDocument.defaultView.Event;
+    this.inputEl.dispatchEvent(new InputEvent('input',{bubbles:true}));
   }
   getSuggestions(q){return matches(this.rows,q,this.dest.file.path);}
   renderSuggestion(row,el){
@@ -163,7 +177,7 @@ async function open(plugin,editor,view,fromMenu=false,blank=null){
         rows.push({...paper,file:pdf,kind:'Highlight',title,mark,page:h.page,pdfOnly:true,paper:false,
           heading:fold(title),search:fold(['Highlight',title,h.comment,paper.book,paper.authors,pdf.basename].join(' '))});
       }
-      if(highlights?.length)picker.inputEl.dispatchEvent(new Event('input',{bubbles:true}));
+      if(highlights?.length)picker.refreshHighlights();
     }catch{if(picker.inputEl.isConnected)new Notice('Some highlights are unavailable. Check that the PDF is stored locally.');}
   }
 }
@@ -188,7 +202,8 @@ function installCrossReferences(plugin){
     const [name,fragment='']=link.split('#');
     const dest=name&&metadataCache.getFirstLinkpathDest(name,source);
     if(!dest||dest.path===source||plugin.libraryScope&&(!plugin.libraryScope.contains(source)||!plugin.libraryScope.contains(dest.path)))return normal();
-    const isPage=dest.extension==='pdf'&&(new URLSearchParams(fragment).has('page')||/^(Papers|Drafts)\//.test(dest.path));
+    const relative=plugin.libraryScope?plugin.libraryScope.relative(dest.path):dest.path;
+    const isPage=dest.extension?.toLowerCase()==='pdf'&&(new URLSearchParams(fragment).has('page')||/^(Papers|Drafts)\//.test(relative));
     const record=plugin.searchReview?.records.get(dest.path);
     if(!isPage&&(!record||!kinds[record.type]||fragment))return normal();
     clickSource=null;

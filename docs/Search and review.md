@@ -4,7 +4,7 @@
 
 ## Search from Home
 
-Select a project or **All projects**. Type an author, title, formula or phrase. Highlight matches appear below the other results. Paper cards count comments and highlights without comments separately. Select either count to open the combined list. Press **Esc** to clear the search and return to the previous section. **Filters** opens detailed search.
+Select a project or **All projects**. Type an author, title, formula or phrase. Highlight matches appear below the other results. **Private · Local only** identifies private matches, including passages from private drafts. These items remain searchable on your computer. Paper cards count comments and highlights without comments separately. Select either count to open the combined list. Press **Esc** to clear the search and return to the previous section. **Filters** opens detailed search.
 
 ## Find a paper
 
@@ -38,7 +38,7 @@ After **View PDF** or **Open in new tab**, use **← Back to matches** at the to
 
 ## Reading progress
 
-Leave the active PDF on a page for three seconds to remember it on this computer. **Resume** continues reading. Opening a source passage pauses tracking. Use **More → Mark as read** when finished. To share your place, click the bookmark with a plus beside **Add comment** in the PDF toolbar, or use **Command palette → Save reading place for all devices**. Wait for the saved-page notice and let Drive finish syncing. On the other computer, choose **Resume**. The newer position wins.
+After changing pages in the active PDF, pause on the new page for about two seconds. The plugin checks every 0.75 seconds and saves your place locally after observing the same page for at least 1.5 seconds. Opening a PDF alone keeps your previous place. **Resume** continues reading. Opening a source passage pauses tracking. Use **More → Mark as read** when finished. To share your place, click the bookmark with a plus beside **Add comment** in the PDF toolbar, or use **Command palette → Save reading place for all devices**. Wait for the saved-page notice and wait for sync to finish. On the other computer, choose **Resume**. The newer position wins.
 
 ## Insert a research link
 
@@ -48,7 +48,7 @@ Place the cursor or select words on one line. Right-click **Insert research link
 
 Choose **Home → Notebook → New note**, enter a title, category and project, then **Create and write**. Change the category in the note or use **More → Move to project**. Choose **More → Add question**. Write under **Questions to check** and use **Resolve question** when finished. Editing the question reopens it. Your note category stays unchanged.
 
-**Research notebook → Archived → Restore** returns an archived entry to the active list. Notebook Markdown files live in **Notes**. Local processing still allows Drive synchronization.
+**Research notebook → Archived → Restore** returns an archived entry to the active list. Notebook Markdown files live in **Notes**. Your sync service can still copy local-only notes to other devices.
 
 ## Mathematical results library
 
@@ -66,7 +66,7 @@ Expand the claim in the results library and choose **Dependencies**. Select a re
 
 ## Proof map
 
-Open **Dependencies → Proof map**. Follow **Uses** down to prerequisites or **Used by** to dependent claims. **Shared** jumps to the first occurrence. **Needs review** isolates paths with unresolved issues. The map previews unsaved links. Press **Esc** to return and save changes. It shows recorded dependencies only.
+Open **Dependencies → Proof map**. Follow **Uses** down to prerequisites or **Used by** to dependent claims. **Shared** jumps to the first occurrence. **Needs review** isolates paths with unresolved issues. The map previews unsaved links. Press **Esc** to return to the dependency editor, then choose **Save links** to keep your changes. It shows recorded dependencies only.
 
 ## Choose a review view
 

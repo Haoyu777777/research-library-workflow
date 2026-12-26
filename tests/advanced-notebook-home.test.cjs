@@ -44,3 +44,23 @@ test('a fresh Home search reloads highlights and ignores late results from a can
  await Promise.all(jobs);
  assert.equal(statuses.at(-1),'1 match');
 });
+test('Home paginates highlight-only papers and keeps the matching second edition',async()=>{
+ const titles=[],jobs=[],captions=[];let more;
+ function node(parentElement){
+  return {parentElement,isConnected:true,addClass(){},empty(){},setAttribute(){},remove(){},
+   createDiv(){return node(this);},createSpan(opts){if(opts?.text?.startsWith('Orbit'))titles.push(opts.text);return node(this);},
+   createEl(tag,opts){if(tag==='small'&&opts?.text)captions.push(opts.text);return node(this);}};
+ }
+ const refs=Array.from({length:42},(_,i)=>({path:'Papers/'+i+'.pdf',title:'Orbit '+i,source_sha256:'v2'}));
+ refs[40].local_processing_only=true;
+ const pdfStates=Object.fromEntries(refs.map((f,i)=>[f.path,{version:i===41?'v1':'v2',annotations:[{subtype:'/Highlight'}]}]));
+ const noop=()=>{},p={projects:{active:()=>'*',all:()=>[],contains:()=>true},homeState:{tab:'Comments',q:''},
+  maintenance:{healthButton:noop},searchReview:{failures:new Set(),search:()=>[]},previews:{bind:noop},
+  actionMenu:noop,button:(_,label,action)=>{if(label==='Show more (1)')more=action;return node();},
+  run:fn=>jobs.push(Promise.resolve(fn())),fields:f=>f,pdfAnnotations:{data:{pdfStates}},
+  paperInfo:file=>({file,path:file.path}),annotationWorkflow:{groups:()=>[{pdf:refs[0].path,version:'v1',notes:[]}],counts:noop}};
+ require('../src/home').render(p,node(),node(),refs,{menu:[]});
+ await Promise.all(jobs);assert.equal(titles.length,40);more();
+ assert.equal(captions.filter(text=>text.includes('Private · Local only')).length,1);
+ assert.deepEqual(titles,refs.slice(0,41).map(f=>f.title));
+});

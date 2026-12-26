@@ -21,7 +21,7 @@ module.exports=class LibraryMaintenance {
   this.startHealth();
   this.plugin.addCommand({id:'backup-library',name:'Create a local library backup',callback:()=>this.plugin.run(()=>this.backup())});
   this.plugin.addCommand({id:'check-library-sync',name:'Library Health',callback:()=>this.plugin.run(()=>this.showStatus())});
-  this.app.workspace.onLayoutReady(()=>{this.plugin.registerInterval(setInterval(()=>this.plugin.run(()=>this.dailyBackup()),60*60*1000));this.plugin.run(()=>this.dailyBackup());});
+  this.app.workspace.onLayoutReady(()=>{if(this.closed||this.plugin.disposed)return;this.plugin.registerInterval(setInterval(()=>this.plugin.run(()=>this.dailyBackup()),60*60*1000));this.plugin.run(()=>this.dailyBackup());});
  }
  excludedFiles(){
   const config=this.app.vault.configDir||'.obsidian';

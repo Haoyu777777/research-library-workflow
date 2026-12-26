@@ -57,6 +57,11 @@ test('a library link opens beside the author, reuses a peer and uninstalls clean
  assert.deepEqual(await follow('paper.pdf#page=9'),[peer,false]);
  assert.deepEqual(await follow('proof.md'),[peer,'tab']);
  assert.deepEqual(await follow('ordinary.md'),[origin,'tab']);
+ plugin.libraryScope=require('../src/library-scope').inFolder('Library');
+ origin.view.file.path='Library/Notes/Orbit.md';
+ w.activeLeaf=origin;events.click({button:0,target:{closest:()=>true}});
+ await w.openLinkText('Library/Papers/Orbit.PDF',origin.view.file.path,'tab');
+ assert.deepEqual(calls.pop(),[peer,'tab']);
  dispose.forEach(f=>f());assert.equal(w.openLinkText,native);
 });
 test('editor menu inserts on a blank line without consuming the newline',()=>{

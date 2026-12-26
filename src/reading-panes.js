@@ -19,7 +19,7 @@ function groups(w){
  }).sort((a,b)=>a.x-b.x);
 }
 function target(w,file,{fresh=false,beside=false}={}){
- const panes=groups(w),pdf=file.extension==='pdf',type=pdf?'pdf':'markdown';
+ const panes=groups(w),pdf=file.extension?.toLowerCase()==='pdf',type=pdf?'pdf':'markdown';
  if(!panes.length)return w.getLeaf('tab');
  const end=panes.at(-1),left=panes.filter(g=>g.x<end.x-5);
  const existing=g=>g.leaves.find(l=>pathOf(l)===file.path);
@@ -59,11 +59,12 @@ function install(p){
   const row=event.target.closest?.('.workspace-leaf-content[data-type="file-explorer"] .nav-file-title[data-path]');
   if(!row||row.querySelector('input,[contenteditable=true]'))return;
   const file=v.getAbstractFileByPath(row.dataset.path);
-  if(!file||!['pdf','md'].includes(file.extension))return;
+  if(!file||!['pdf','md'].includes(file.extension?.toLowerCase()))return;
   const relative=discover(p).scope.relative(file.path);
-  if(!relative||!/^(?:Papers|Drafts|Annotations|Results|References|Notes|Projects|Review|Exports)\//.test(relative)&&relative!==Scope.paths.home)return;
+  if(!relative||![Scope.paths.home,Scope.paths.review].includes(relative)&&
+     !['papers','drafts','annotations','results','references','notes','proofs','projects','exports','citations','help'].some(area=>Scope.under(relative,area)))return;
   event.preventDefault();event.stopPropagation();
-  p.run(()=>file.extension==='pdf'?p.openReadingTab(file,{fresh:false}):p.open(file.path));
+  p.run(()=>file.extension?.toLowerCase()==='pdf'?p.openReadingTab(file,{fresh:false}):p.open(file.path));
  },true);
 }
 module.exports={target,install};

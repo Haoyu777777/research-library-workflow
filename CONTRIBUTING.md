@@ -41,8 +41,21 @@ Use an empty local vault and a fictional paper. The Windows CI job exercises fil
 
 1. Follow the [installation steps](README.md#install). Reopen the vault and confirm Home and Help load.
 2. Import two copies with similar names. Check that the second copy cannot overwrite the first. Select a passage, press **Ctrl+Shift+M**, write a comment and follow its link back to the PDF. Reopen the vault to check persistence.
-3. Save a LaTeX export, edit the source, press **Ctrl+S** and choose **Show in File Explorer**. Confirm the saved text changed. The built-in compiler controls should be absent.
-4. Enable local backups, run **Back up library** and extract the ZIP into a separate directory. Check the comment, original PDF and plugin settings. Follow the [upgrade and rollback checks](GUIDE.md#upgrading-a-public-installation) on a disposable copy.
+3. Save a LaTeX export. Right-click its folder under **Exports**, choose **Edit LaTeX**, edit the source, press **Ctrl+S** and choose **Show in File Explorer**. Confirm the saved text changed. The built-in compiler controls should be absent.
+4. Enable local backups, run **Create a local library backup** from the command palette and extract the ZIP into a separate directory. Check the comment, original PDF and plugin settings. Follow the [upgrade and rollback checks](GUIDE.md#upgrading-a-public-installation) on a disposable copy.
+
+## Release checks in Obsidian
+
+Package in a temporary copy to preserve existing archives. Extract the source ZIP into a second empty directory, rebuild there and compare the three runtime files and both ZIPs byte for byte. Record the candidate checksum, OS, Obsidian and PDF++ versions with each manual result. Mark each check passed, failed or untested. Keep automated results separate.
+
+Use disposable local vaults with fictional papers on macOS and Windows 11. Keep an untouched copy of each fixture. Run the shared vault and Windows checks above where applicable.
+
+1. **PDF++ integration.** Test with PDF++ 0.40.31. With its deletion warning off, cancel deletion of a linked highlight. Check the mark, popup, comment and PDF bytes immediately and after reopening. Repeat with the warning on. Confirm a completed deletion and Undo restore one linked pair. Check that repeated PDF I/O lookups use the hooked instance, empty comments read correctly and editing one author leaves other annotations intact.
+2. **PDF rendering.** Check selection, excerpt alignment and text extraction on rotated pages, offset crop boxes and CJK text. Include a large synthetic PDF, appearance streams and indirect annotation fields. Check that a damaged stream produces a recoverable failure. Compare unrelated marks before and after editing.
+3. **Moves and recovery.** With paper and note tabs open, try a case change, a two-paper swap and a three-paper cycle. On APFS try composed and decomposed accents. Check PDF hashes, backlinks, references and temporary files after success and rollback. In an isolated test instance, interrupt a PDF edit after checkpoint creation. Reopen, run **Show PDF recovery copies** and compare the copy with the original.
+4. **Windows files.** Try paths near 240 characters, locked destinations, redirected local application data and restricted permissions. Verify Unicode and large ZIP64 backups with the system archive tool. Transfer the fictional vault between systems and check CRLF notes, links and question status.
+5. **Optional integrations.** Track live metadata lookups separately from HTTP fixtures. Check redirects, compressed replies, proxies and IPv6-only connections. With a local-only Ollama model, check discovery, model verification and cancellation. Confirm private sources cannot start generation.
+6. **First use.** Have a new tester install the candidate, explore the example, import a fictional paper, adapt a theorem, open the proof map, export LaTeX and BibTeX and locate recovery without coaching. Record where they get stuck.
 
 ## Send a change
 

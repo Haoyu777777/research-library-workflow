@@ -35,6 +35,13 @@ function fields(meta) {
  if(meta.bibliographyEvidence)m.bibliography_evidence=meta.bibliographyEvidence;if(meta.bibliographyDates)m.bibliography_dates=meta.bibliographyDates;if(meta.bibtexType)m.bibtex_type=meta.bibtexType;if(meta.bibtexExtras)m.bibtex_extras=meta.bibtexExtras;
  return m;
 }
+function httpsLink(value,base){
+ if(typeof value!=='string'||!value.trim())return '';
+ try{
+  const link=new URL(value,base);
+  return link.protocol==='https:'&&!link.username&&!link.password?link.href:'';
+ }catch{return '';}
+}
 function pageInfo(html,url) {
  const doc=new DOMParser().parseFromString(html,'text/html'),meta=n=>clean(doc.querySelector('meta[name="'+n+'"],meta[property="'+n+'"]')?.getAttribute('content'));
  const objects=[];const visit=o=>{if(!o||typeof o!=='object')return;if(Array.isArray(o)){o.forEach(visit);return;}objects.push(o);if(o['@graph'])visit(o['@graph']);};
@@ -44,8 +51,8 @@ function pageInfo(html,url) {
  let date=meta('citation_publication_date')||meta('citation_date')||meta('article:published_time')||article.datePublished||'';
  if(!date){const main=doc.querySelector('main,article'),text=main?.textContent?.slice(0,1200)||'';date=text.match(/(?:January|February|March|April|May|June|July|August|September|October|November|December)\s+\d{1,2},?\s+(?:19|20)\d{2}/)?.[0]||'';if(!date&&main?.querySelectorAll('time[datetime]').length===1)date=main.querySelector('time[datetime]').getAttribute('datetime');}
  const year=String(date).match(/\b(?:19|20)\d{2}\b/)?.[0]||'';
- const links=[...doc.querySelectorAll('a[href]')].map(a=>{try{return new URL(a.getAttribute('href'),url).href;}catch{return '';}}).filter(u=>/^https:\/\//.test(u)&&/\.pdf(?:[?#]|$)/i.test(u));
- const pdf=meta('citation_pdf_url');if(pdf)try{links.unshift(new URL(pdf,url).href);}catch{}
+ const links=[...doc.querySelectorAll('a[href]')].map(a=>httpsLink(a.getAttribute('href'),url)).filter(u=>/\.pdf(?:[?#]|$)/i.test(u));
+ const pdf=httpsLink(meta('citation_pdf_url'),url);if(pdf)links.unshift(pdf);
  return {title:meta('citation_title')||article.headline||meta('og:title'),year,date:String(date),pdfLinks:[...new Set(links)]};
 }
 const owned=new Set(['title','author','year','journal','volume','number','pages','publisher','isbn','issn','doi','url','eprint','archiveprefix']);
@@ -58,4 +65,4 @@ function cached(bib) {
  }
  return {type:header[1].toLowerCase(),extras};
 }
-module.exports={owned,cached,clean,norm,names,sameWork,fromCSL,fromRecord,fields,pageInfo};
+module.exports={owned,cached,clean,norm,names,sameWork,fromCSL,fromRecord,fields,pageInfo,httpsLink};

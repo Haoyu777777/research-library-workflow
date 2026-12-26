@@ -1,3 +1,4 @@
+const {nameToggle}=require('./accessibility');
 const libraryWrites=require('./library-writes');
 const {dedicated:Scope}=require('./library-scope');
 const {Modal,Setting,Notice,PluginSettingTab,parseYaml,apiVersion}=require('obsidian');
@@ -10,6 +11,7 @@ const guides=require('./guide-assets');
 const Upgrade=require('./upgrade');
 const Maintenance=require('./library-maintenance');
 const fm=raw=>parseYaml(raw.match(/^---\r?\n([\s\S]*?)\r?\n---/)?.[1]||'')||{};
+let setupId=0;
 class SetupModal extends Modal {
  constructor(plugin){super(plugin.app);this.plugin=plugin;this.accepted=false;this.backups=false;}
  async onOpen(){this.modalEl.addClass('research-dialog');this.titleEl.setText('Welcome to Research Library');await this.draw();}
@@ -132,14 +134,46 @@ class SetupModal extends Modal {
     }));
   }else el.createEl('p',{text:status.reason||(status.ready?'Your library is ready. Use Home to start reading.':'Setup creates Home, research folders and Help in this empty vault.')});
   if(status.ok)el.createEl('p',{text:'AI is optional. Choose My own draft to keep citation lookup off. Export LaTeX to use in your preferred editor.'});
- if(status.ok&&!status.ready){new Setting(el).setName('Set up this empty vault').setDesc('Create Home, Help and research folders at the top level of this dedicated vault. PDF++ preferences stay unchanged.').addToggle(c=>c.setValue(this.accepted).onChange(v=>{this.accepted=v;this.startButton?.setDisabled(!v);}));}
- if(status.ok&&(!status.ready||this.plugin.activeCore))new Setting(el).setName('Local backups').setDesc('Save verified ZIPs outside this vault. Backups may contain private files.').addToggle(c=>c.setValue(status.ready?status.backupsEnabled:this.backups).onChange(async v=>{if(!status.ready){this.backups=v;return;}
+ let consent,hint,creating=false;
+ const updateSetup=()=>{
+  hint.setText(creating?'Creating the library…':this.accepted?'Ready to create your library.':'Turn on “Set up this empty vault” to enable library creation.');
+  this.startButton.setDisabled(creating||!this.accepted);
+ };
+ if(status.ok&&!status.ready){
+  new Setting(el).setName('Set up this empty vault')
+   .setDesc('Create Home, Help and research folders at the top level of this dedicated vault. PDF++ preferences stay unchanged.')
+   .addToggle(c=>{
+    consent=nameToggle(c,'Set up this empty vault');
+    c.setValue(this.accepted).onChange(v=>{this.accepted=v;updateSetup();});
+   });
+ }
+ if(status.ok&&(!status.ready||this.plugin.activeCore))new Setting(el).setName('Local backups').setDesc('Save verified ZIPs outside this vault. Backups may contain private files.').addToggle(c=>nameToggle(c,'Local backups').setValue(status.ready?status.backupsEnabled:this.backups).onChange(async v=>{if(!status.ready){this.backups=v;return;}
    c.setDisabled(true);
    try{await this.plugin.setBackups(v);status.backupsEnabled=v;}
    catch(error){c.setValue(status.backupsEnabled);new Notice(error.message,8000);}
    finally{c.setDisabled(false);}}));
  new Setting(el).addButton(c=>c.setButtonText('Close').onClick(()=>this.close())).addButton(c=>c.setButtonText('Check again').onClick(()=>this.draw()));
- if(status.ok&&!status.ready)new Setting(el).addButton(c=>{this.startButton=c;c.setButtonText('Create my research library').setCta().setDisabled(!this.accepted).onClick(async()=>{c.setDisabled(true);try{await this.plugin.initializeCollection(this.backups);Start.setVisible(this.plugin,true);this.close();await this.plugin.open((this.plugin.libraryScope||Scope).paths.home);}catch(error){new Notice(error.message,8000);c.setDisabled(!this.accepted);}});});
+ if(status.ok&&!status.ready){
+  const id='rl-setup-hint-'+(++setupId);
+  hint=el.createEl('p',{cls:'research-meta',attr:{id,role:'status'}});
+  consent.toggleEl?.setAttribute('aria-describedby',id);
+  new Setting(el).addButton(c=>{
+   this.startButton=c;
+   c.buttonEl.setAttribute('aria-describedby',id);
+   c.setButtonText('Create my research library').setCta().onClick(async()=>{
+    if(creating||!this.accepted)return;
+    creating=true;updateSetup();
+    try{
+     await this.plugin.initializeCollection(this.backups);Start.setVisible(this.plugin,true);
+     this.close();await this.plugin.open((this.plugin.libraryScope||Scope).paths.home);
+    }catch(error){
+     new Notice(error.message,8000);
+     if(draw===this.drawToken){creating=false;updateSetup();hint.setText(error.message);}
+    }
+   });
+   updateSetup();
+  });
+ }
  if(status.ready&&status.ok)new Setting(el).addButton(c=>c.setButtonText('Open library').setCta().onClick(async()=>{
    try{await this.plugin.activate();if(this.plugin.disposed)return;this.close();await this.plugin.open((this.plugin.libraryScope||Scope).paths.home);}
    catch(error){new Notice(error.message,8000);}
@@ -164,13 +198,13 @@ class Settings extends PluginSettingTab {
 }
 module.exports=class ResearchLibraryDistribution extends Core {
  async open(path){const leaf=await super.open(path),scope=this.libraryScope||Scope;if(path===scope.paths.home||scope.under(path,'help'))await leaf.setViewState({type:'markdown',state:{file:path,mode:'preview'}});return leaf;}
- async onload(){this.addSettingTab(new Settings(this.app,this));this.addCommand({id:'explore-example',name:'Explore example',callback:()=>Start.example(this)});this.addCommand({id:'open-setup',name:'Set up research library',callback:()=>this.showSetup()});this.setupIcon=this.addRibbonIcon('library','Research library setup',()=>this.activeCore?this.open((this.libraryScope||Scope).paths.home):this.showSetup());this.register(()=>{this.disposed=true;this.exampleModal?.close();this.setupModal?.close();});this.app.workspace.onLayoutReady(()=>{this.startupTask=(async()=>{
+ async onload(){this.addSettingTab(new Settings(this.app,this));this.addCommand({id:'explore-example',name:'Explore example',callback:()=>Start.example(this)});this.addCommand({id:'open-setup',name:'Set up research library',callback:()=>this.showSetup()});this.setupIcon=this.addRibbonIcon('library','Research library setup',()=>this.activeCore?this.open((this.libraryScope||Scope).paths.home):this.showSetup());this.register(()=>{this.disposed=true;this.exampleModal?.close();this.setupModal?.close();});this.app.workspace.onLayoutReady(()=>{if(this.disposed)return;this.startupTask=(async()=>{
    let status;
    try{status=await this.setupStatus();}catch{if(!this.disposed)this.showSetup();return;}
    if(this.disposed)return;
    if(status.ready&&status.ok)await this.activate();
    else this.showSetup();
-  })().catch(error=>new Notice('Research Library: '+error.message,8000));});}
+  })().catch(error=>{if(!this.disposed)new Notice('Research Library: '+error.message,8000);});});}
  showSetup(){this.setupModal?.close();this.setupModal=new SetupModal(this);this.setupModal.open();}
  async setupStatus(){
   const {vault}=this.app;
@@ -270,7 +304,7 @@ module.exports=class ResearchLibraryDistribution extends Core {
       throw Error((error.message||'Setup failed.')+' Review the files kept in this vault before retrying, including '+sample+'.',{cause:error});
     }
   }
- async activate(){if(this.activeCore)return;if(this.activating)return this.activating;this.activating=(async()=>{const status=await this.setupStatus();if(this.disposed)return;if(!status.ready||!status.ok)throw Error(status.reason||'Complete research library setup first.');if(status.folder){
+ async activate(){if(this.disposed||this.activeCore)return;if(this.activating)return this.activating;this.activating=(async()=>{const status=await this.setupStatus();if(this.disposed)return;if(!status.ready||!status.ok)throw Error(status.reason||'Complete research library setup first.');if(status.folder){
     if(!status.folder.scope.active())throw Error(Folder.mismatch);
     this.libraryScope=status.folder.scope;
     this.folderIdentity=status.folder.identity;

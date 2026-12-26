@@ -16,10 +16,17 @@ function index(row){
  const titleKey=canonical(row.title);
  return {...row,fields:row.values.filter(([,v])=>v).map(([weight,v])=>({weight,lines:String(v).split(/\r?\n/).map(raw=>({raw,key:canonical(raw)})).filter(l=>l.key&&(l.key.replace(/^#+\s*/,'')!==titleKey||l.raw===row.title))}))};
 }
+// Keep privacy labels out of searchable fields and relevance scores.
+function caption(localOnly,...parts){
+ return [localOnly?'Private · Local only':'',...parts].filter(Boolean).join(' · ');
+}
+function highlight(mark,title,localOnly){
+ return index({group:'Highlights',mark,title:title+' · p'+mark.page,source:caption(localOnly),link:mark.sourceLink,values:[[5,mark.text]]});
+}
 function record(e){
  if(e.dismissed)return null;
  const group=e.kind==='definition'?'Definitions':({result:'Results',annotation:'Comments',note:'Notes'})[e.type]||'Papers';
- const source=[group==='Papers'?e.authors:e.parent?.title,e.m.source_page?'p'+e.m.source_page:'',e.type==='result'&&e.m.selection!=='accepted'?'Draft':''].filter(Boolean).join(' · ');
+ const source=caption(e.localOnly,group==='Papers'?e.authors:e.parent?.title,e.m.source_page?'p'+e.m.source_page:'',e.type==='result'&&e.m.selection!=='accepted'?'Draft':'');
  return index({group,title:e.title,source,entry:e,link:e.m.source_link,values:[[8,e.title],[7,e.statement],[6,e.proposedStatement],[5,e.originalComment],[5,e.ownText],[4,e.passage],[2,e.authors]]});
 }
 function find(rows,q){
@@ -52,4 +59,4 @@ function find(rows,q){
   return terms.every(t=>found.has(t))?[{...row,score,preview}]:[];
  }).sort((a,b)=>b.score-a.score||a.title.localeCompare(b.title));
 }
-module.exports={canonical,index,record,find};
+module.exports={canonical,index,record,find,caption,highlight};

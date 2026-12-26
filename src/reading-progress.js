@@ -22,6 +22,7 @@ class ReadingProgress{
   this.local=this.app.loadLocalStorage(storeKey)||{};
   this.sessions=new Map();
   this.app.workspace.onLayoutReady(()=>{
+   if(p.disposed)return;
    const w=this.app.workspace;
    p.registerInterval(window.setInterval(()=>this.sample(),750));
    p.registerEvent(w.on('active-leaf-change',()=>{this.pending=null;this.refresh();}));

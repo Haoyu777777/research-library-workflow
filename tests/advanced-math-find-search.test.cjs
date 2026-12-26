@@ -41,3 +41,11 @@ test('single variable queries find indexed variables and distinguish blackboard 
  for(const q of ['\\ZZ','\\mathbb{Z}','ℤ'])assert.deepEqual(find(rows,q).map(h=>h.title),['Ring']);
  assert.deepEqual(find(rows,'z').map(h=>h.title),['Plain']);
 });
+test('private search and highlight captions do not affect matching or scores',()=>{
+ const {highlight}=require('../src/math-search');
+ const mark={text:'orbit',page:2},entry={type:'result',title:'Orbit',m:{selection:'accepted'},parent:{title:'Atlas'}};
+ const rows=[false,true].flatMap(localOnly=>[record({...entry,localOnly}),highlight(mark,'Atlas',localOnly)]);
+ assert.deepEqual(rows.map(r=>r.source),['Atlas','','Private · Local only · Atlas','Private · Local only']);
+ assert.deepEqual(find(rows,'private'),[]);
+ assert.deepEqual(find(rows.slice(0,2),'orbit').map(h=>h.score),find(rows.slice(2),'orbit').map(h=>h.score));
+});

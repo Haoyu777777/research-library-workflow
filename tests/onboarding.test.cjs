@@ -27,9 +27,9 @@ class Modal{
  open(){return this.onOpen();}
  close(){this.onClose?.();}
 }
-function load(name,mocks={}){
+function load(name,mocks={},globals={}){
  const file=require.resolve('../src/'+name),native=createRequire(file),module={exports:{}};
- vm.runInNewContext(fs.readFileSync(file,'utf8'),{module,Buffer,require:k=>mocks[k]||(k==='obsidian'?{Modal}:native(k))});
+ vm.runInNewContext(fs.readFileSync(file,'utf8'),{module,Buffer,...globals,require:k=>mocks[k]||(k==='obsidian'?{Modal}:native(k))});
  return module.exports;
 }
 test('Example follows the selected passage, proof link and question without vault access or persistence',()=>{
@@ -118,12 +118,12 @@ test('Setup allows the demo but keeps the default welcome file and waits for exp
   setName(text){this.name=text;return this;}
   setDesc(){return this;}
   addButton(init){
-   const b=this.host.createEl('button');
+   const b=this.host.createEl('button');b.buttonEl=b;
    b.setButtonText=t=>{b.text=t;return b;};b.onClick=f=>{b.onclick=f;return b;};
    b.setCta=()=>b;b.setDisabled=v=>{b.disabled=v;return b;};init(b);return this;
   }
   addToggle(init){
-   const t={setValue:()=>t,onChange:f=>{toggles[this.name]=f;return t;}};
+   const t={toggleEl:this.host.createEl('div'),setValue:()=>t,onChange:f=>{toggles[this.name]=f;return t;}};
    init(t);return this;
   }
  }
@@ -167,7 +167,11 @@ test('Setup allows the demo but keeps the default welcome file and waits for exp
  p.setupStatus=async()=>({ok:true,ready:false,canPreview:true});
  await el.click('Check again');
  assert(p.setupModal.startButton.disabled);
+ const hint=el.all().find(x=>x.attrs.id===p.setupModal.startButton.attrs['aria-describedby']);
+ assert.match(hint.text,/Turn on.*Set up this empty vault/);
+ assert.equal(hint.attrs.role,'status');
  toggles['Set up this empty vault'](true);
+ assert.match(hint.text,/Ready to create/);
  await el.click('Preview folder');
  await el.click('Back');
  assert(p.setupModal.startButton.disabled);
@@ -208,11 +212,13 @@ test('Paper filter changes keep keyboard focus on the replacement control',async
 
 test('PDF menu explains read-only selections and uses the supported writer for editable ones',async()=>{
  const events=[],reader={file:{path:'Papers/Tree.pdf'}};
+ const copied=[];let rejectCopy=false;
  const Workflow=load('annotations',{'./highlight-editing':class{},
-  obsidian:{Modal,Notice:class{constructor(message){events.push(message);}}}});
+  obsidian:{Modal,Notice:class{constructor(message){events.push(message);}}}},
+  {navigator:{clipboard:{async writeText(text){if(rejectCopy)throw Error('Clipboard unavailable');copied.push(text);}}}});
  let editable=false;
  const owner={data:{pdfStates:{}},plus:{lib:{isEditable:child=>child===reader&&editable}},install:()=>({addAnnotation(){}})};
- const selection={file:reader.file,page:1,rects:[[1,2,3,4]]};
+ const selection={file:reader.file,text:'Fictional observation',sourceLink:'Papers/Tree.pdf#page=1',page:1,rects:[[1,2,3,4]]};
  const flow=Object.assign(Object.create(Workflow.prototype),{
   app:{workspace:{getLeavesOfType:()=>[{view:{file:reader.file,viewer:{child:reader}}}]}},
   plugin:{app:{vault:{getAbstractFileByPath:()=>reader.file}},pdfAnnotations:owner,run:fn=>fn()},readSelection:()=>selection,
@@ -226,6 +232,13 @@ test('PDF menu explains read-only selections and uses the supported writer for e
   flow.pdfMenu(menu,{pageNumber:1});return buttons;
  }
  const unavailable=actions();
+ flow.app.fileManager={generateMarkdownLink:()=> '[[Tree.pdf#page=1]]'};
+ await unavailable.Text();await unavailable['Passage link']();
+ assert.deepEqual(copied,['Fictional observation','[[Tree.pdf#page=1]]']);
+ assert.deepEqual(events.splice(0),['Selected text copied.','Passage link copied.']);
+ rejectCopy=true;
+ await assert.rejects(unavailable.Text(),/Clipboard unavailable/);
+ assert.equal(events.length,0);
  assert(!unavailable.Highlight&&!unavailable['Add comment']);
  unavailable['Why can’t I mark this PDF?']();
  assert.match(events.pop(),/native PDF editing/);

@@ -12,6 +12,10 @@ Use a test copy on macOS or Windows. The [0.5.0 desktop ZIP](https://github.com/
 
 Use one library per vault. Keep its path, Home properties and plugin settings together. If setup stops, check for leftover folders and edits before retrying with a fresh name. If reopening fails, check sync and restore the original folder and Home. A replacement folder at the same path needs the matching Home ID. Keep the same plugin version on both computers. For updates, follow [the upgrade steps](#upgrading-a-public-installation). Use **Home → New folder** to group papers. **Move to folder** moves a paper and its PDF together. Editing details keeps filenames unchanged until you choose **Home → More → Preview naming changes**. Enable local backups before applying the preview. **Library Health → Housekeeping** reviews only the library folder.
 
+## Set up an empty vault
+
+Enable PDF++ and Research Library Workflow as above. Move any default Welcome note outside the vault. In **Set up research library**, turn on **Set up this empty vault**, then choose **Create my research library**. If you want to keep existing notes in the vault, use **Preview folder** instead.
+
 ## Troubleshooting
 
 | Symptom | What to check |
@@ -28,7 +32,7 @@ Use one library per vault. Keep its path, Home properties and plugin settings to
 
 ## Files and network access
 
-- **Local work.** The plugin keeps PDFs, Markdown notes and generated files in the vault. Standard highlights and linked comments can modify PDFs through PDF++. In the development build, Research Library asks before deleting a library mark if PDF++ warnings are off. Keep the original version and a backup. Search and related research run locally. The plugin has no analytics or telemetry.
+- **Local work.** The plugin keeps PDFs, Markdown notes and generated files in the vault. Standard highlights and linked comments can modify PDFs through PDF++. Research Library asks before deleting a library mark if PDF++ warnings are off. Keep the original version and a backup. Search and related research run locally. The plugin has no analytics or telemetry.
 - **Interrupted edits.** Before each PDF write, a temporary copy (including any private draft) is verified in local application data outside the vault. A successful save removes it. After a failure, run **Show PDF recovery copies** on the same computer. Compare versions before deleting any leftover copies. These files can remain after uninstalling the plugin.
 - **Public lookup.** Choosing **Reading source** allows you to request lookups and downloads from arXiv, Crossref, DOI resolvers and publisher or source URLs. Identifier lookup sends the identifier. **Find missing details** may send a title and author names. Review matches before saving.
 - **Private writing.** Choose **My own draft** before importing unpublished work. This blocks the plugin’s online paper lookup and local AI transcription for that draft. Sync services, other plugins and the rest of your computer have their own settings.
@@ -47,6 +51,8 @@ Research Library does not provide synchronization. Keep files available offline 
 ## LaTeX export
 
 Choose **Home → More → Export LaTeX**. Select your notes and results, preview the LaTeX or BibTeX and choose **Save export**. Keep **main.tex**, **references.bib** when present and the excerpt images together. Open **main.tex** in your TeX editor or upload the files to Overleaf after checking for private material. The plugin uploads nothing.
+
+**Save export** closes the preview and displays the saved path. In Obsidian’s file explorer, right-click the saved folder under **Exports** and choose **Edit LaTeX**. Use **Save changes** after editing. Choose **Show in Finder** or **Show in File Explorer** to locate the source for external compilation.
 
 Edit **Help → Math commands** for export definitions. Obsidian renders standard math directly. Custom commands in the editor may need a separate preamble extension such as Extended MathJax.
 

@@ -12,6 +12,7 @@ module.exports=class PdfAnnotations {
   constructor(plugin){this.plugin=plugin;this.app=plugin.app;this.queues=new Map();this.timers=new Map();this.saving=Promise.resolve();this.activeVersions=new Map();}
   async onload(){
     let data=await this.plugin.loadData();
+    if(this.plugin.disposed)return;
     const adapter=this.app.vault.adapter,path=require('./desktop').pluginDir(this.plugin)+'/data.json';
     if(!data||!Object.keys(data).length){
       // A short read during Drive replacement must never become an empty save.
@@ -20,9 +21,12 @@ module.exports=class PdfAnnotations {
         if(!data||!Object.keys(data).length)throw Error('Library settings are empty. Wait for sync and reopen the vault.');
       }
     }
+    if(this.plugin.disposed)return;
     this.data=data||{};this.data.pdfRevisions ||= {};this.data.pendingCommentSync ||= {};this.noteRevision=Math.max(0,...Object.values(this.data.pendingCommentSync).filter(Number.isFinite));this.stopped=false;
     require('./pdf-checkpoint').install(this,discover(this.plugin).scope.root,Notice);
-    this.deletions=new DeletionSync(this);await this.deletions.loadJournal();this.deletions.onload();
+    this.deletions=new DeletionSync(this);await this.deletions.loadJournal();
+    if(this.plugin.disposed)return;
+    this.deletions.onload();
     this.plugin.registerEvent(this.app.vault.on('modify',file=>{
       if(file.extension!=='md'||!discover(this.plugin).scope.under(file.path,'annotations')||this.plugin.naming?.applying)return;
       const first=!this.data.pendingCommentSync[file.path];

@@ -11,6 +11,12 @@ test('Package, plugin and minimum app versions agree', () => {
   assert.equal(require('../versions.json')[manifest.version], manifest.minAppVersion);
   assert.equal(manifest.isDesktopOnly,true);
 });
+test('Every PDF.js loader in the desktop bundle explicitly disables evaluation',()=>{
+  const calls=[...build()['main.js'].matchAll(/pdfjsLib\.getDocument\(([^;]+?)\}\)/g)];
+  assert(calls.length>0);
+  for(const [,options] of calls)assert.match(options,/\bisEvalSupported\s*:\s*false\b/);
+});
+
 test('Fresh build is reproducible and never packages private modules or unexpected files', t => {
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),'research-release-'));
   t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
@@ -40,7 +46,7 @@ test('Installed Help matches the distribution guides, with single titles and esc
   const folder=path.join(root,'docs');
   const expected={};
   for(const file of fs.readdirSync(folder).filter(name=>name.endsWith('.md'))){
-    const text=fs.readFileSync(path.join(folder,file),'utf8');
+    const text=fs.readFileSync(path.join(folder,file),'utf8').replace(/\r\n?/g,'\n');
     assert.equal(text.match(/^# .+$/gm)?.length,1,file);
     for(const line of text.split('\n').filter(line=>line.startsWith('|')))
       assert.doesNotMatch(line,/\[\[[^\]]*?(?<!\\)\|/,file+' '+line);
@@ -55,4 +61,60 @@ test('Fresh installations contain exactly the reviewed set of public Help pages'
     'Design and navigation','Library setup','Math commands','Pilot guide','Project review','Questions',
     'Research library naming guide','Result connections','Result reuse','Search and review','Start here','Troubleshooting'];
   assert.deepEqual(Object.keys(require('../src/guide-assets')).sort(),expected.map(f=>'Help/'+f+'.md').sort());
+});
+
+test('public build and packaging use the same content checks without exposing matches',()=>{
+  const check=require('../scripts/public-content.cjs');
+  const {spawnSync}=require('node:child_process');
+  const examples=[
+    ['','Users','fiction','file'].join('/'),['C:','Users','fiction','file'].join('\\'),
+    'reader@'+'example.invalid','github_'+'pat_'+'x'.repeat(30),
+    'refresh'+'Token','dynamic'+'_agent_client','api_key: "'+'x'.repeat(16)+'"',
+    'Library records'+'/fiction.md','chatgpt-host'+'.json','\0'
+  ];
+  for(const text of examples)assert.throws(()=>check({'note.md':text}),/private or binary content in note.md/);
+  const result=spawnSync(process.execPath,['scripts/public-content.cjs'],{
+    cwd:root,input:JSON.stringify({'sample.md':examples[2]}),encoding:'utf8'
+  });
+  assert.notEqual(result.status,0);assert.match(result.stderr,/sample\.md/);
+  assert.ok(!result.stderr.includes(examples[2]));
+  check({'note.md':'A fictional library and a local PDF.'});
+});
+
+test('guide generation is stable across mixed line endings and preserves the guide source',t=>{
+  const sync=require('../scripts/sync-guides.cjs');
+  const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'rl-guides-'));
+  t.after(()=>fs.rmSync(tmp,{recursive:true,force:true}));
+  for(const name of ['src','docs'])fs.mkdirSync(path.join(tmp,name));
+  const source=path.join(tmp,'docs','Orbit.md'),file=path.join(tmp,'src','guide-assets.js');
+  const mixed='# Orbit\r\n\rExample\n';
+  fs.writeFileSync(source,mixed);sync(tmp);
+  const first=fs.readFileSync(file,'utf8');
+  assert.equal(fs.readFileSync(source,'utf8'),mixed);
+  assert.equal(require(file)['Help/Orbit.md'],'# Orbit\n\nExample\n');
+  fs.writeFileSync(source,'# Orbit\n\nExample\n');sync(tmp);
+  assert.equal(fs.readFileSync(file,'utf8'),first);
+});
+
+test('the explicit source archive includes every public build module and regression suite',()=>{
+  const script=fs.readFileSync(path.join(root,'scripts/package.py'),'utf8');
+  const files=[...script.matchAll(/^    '([^']+)',$/gm)].map(m=>m[1]);
+  assert.equal(files.length,new Set(files).size);
+  for(const dir of ['src','scripts','tests']){
+    for(const name of fs.readdirSync(path.join(root,dir))){
+      if(/\.(?:c?js|css|py)$/.test(name))assert.ok(files.includes(dir+'/'+name),name);
+    }
+  }
+});
+
+test('property and title hiding stays scoped, with qualified paths for nested Help links',()=>{
+  const css=build()['styles.css'];
+  for(const [,selectors,body] of css.matchAll(/([^{}]+)\{([^{}]+)\}/g)){
+    if(/display:\s*none/.test(body)&&/\.metadata-container|\.inline-title|\.rl-optional-empty/.test(selectors)){
+      for(const line of selectors.trim().split(/,\s*\n/))assert.match(line,/\.rl-library-page/);
+    }
+  }
+  assert.match(css,/\.rl-help .*data-href\$="\/Home".*data-href\*="\/Help\/"/);
+  assert.doesNotMatch(css,/font-size:\s*0\s*[;}]/);
+  assert.match(css,/\.nav-folder-title.*:not\(:has\(input,\[contenteditable=true\]\)\).*\.rl-export-caption/);
 });

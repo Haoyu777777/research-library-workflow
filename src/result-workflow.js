@@ -1,3 +1,4 @@
+const {submitOnEnter}=require('./accessibility');
 const discover=require('./library-discovery');
 const libraryWrites=require('./library-writes');
 const {Modal,Setting,Notice,parseYaml}=require('obsidian');
@@ -14,15 +15,16 @@ class SaveResultModal extends Modal {
   const c=this.context,project=c.projects[0]||p.projects.all()[0]?.id||'';this.form={title:c.title||'',usage:'direct',kind:types[c.kind]?c.kind:'theorem',project,reference:c.reference||p.references().find(f=>p.projects.contains(f,project))?.path||p.references()[0]?.path||'',page:c.page?String(c.page):''};
   const body=this.contentEl.createDiv({cls:'research-result-form'}),source=body.createEl('p',{cls:'research-meta research-result-source-summary'});this.sourceSummary=source;
   new Setting(body).setName('Title').addText(control=>{this.titleInput=control;control.setValue(this.form.title).setPlaceholder('A short name you will remember').onChange(v=>this.form.title=v);control.inputEl.setAttribute('aria-label','Result title');});
-  new Setting(body).setName('How will you use it?').addDropdown(control=>control.addOptions({direct:'Use directly',adaptation:'Adapt it'}).setValue('direct').onChange(v=>{this.form.usage=v;this.hint.setText(v==='adaptation'?'The note separates your proposed statement, changed assumptions and proof changes.':'Write the statement and your notes in the Markdown editor.');}));
+  new Setting(body).setName('How will you use it?').addDropdown(control=>{control.selectEl.setAttribute('aria-label','How will you use it?');control.addOptions({direct:'Use directly',adaptation:'Adapt it'}).setValue('direct').onChange(v=>{this.form.usage=v;this.hint.setText(v==='adaptation'?'The note separates your proposed statement, changed assumptions and proof changes.':'Write the statement and your notes in the Markdown editor.');});});
   this.hint=body.createEl('p',{text:'Write the statement and your notes in the Markdown editor.',cls:'research-meta'});
   const details=body.createEl('details',{cls:'research-result-source-details'});details.createEl('summary',{text:'Source and details'});
-  new Setting(details).setName('Kind').addDropdown(control=>control.addOptions(types).setValue(this.form.kind).onChange(v=>this.form.kind=v));
-  new Setting(details).setName('Project').addDropdown(control=>{for(const project of p.projects.all())control.addOption(project.id,project.title);control.setValue(this.form.project).onChange(v=>this.form.project=v);});
-  new Setting(details).setName('Paper').addDropdown(control=>{for(const file of p.references())control.addOption(file.path,p.fields(file).title||file.basename);control.setValue(this.form.reference).onChange(v=>{this.form.reference=v;this.form.page='';this.context.snapshot=null;this.context.sourceLink=null;this.pageInput.setValue('');this.updateSummary();});});
+  new Setting(details).setName('Kind').addDropdown(control=>{control.selectEl.setAttribute('aria-label','Kind');control.addOptions(types).setValue(this.form.kind).onChange(v=>this.form.kind=v);});
+  new Setting(details).setName('Project').addDropdown(control=>{control.selectEl.setAttribute('aria-label','Project');for(const project of p.projects.all())control.addOption(project.id,project.title);control.setValue(this.form.project).onChange(v=>this.form.project=v);});
+  new Setting(details).setName('Paper').addDropdown(control=>{control.selectEl.setAttribute('aria-label','Paper');for(const file of p.references())control.addOption(file.path,p.fields(file).title||file.basename);control.setValue(this.form.reference).onChange(v=>{this.form.reference=v;this.form.page='';this.context.snapshot=null;this.context.sourceLink=null;this.pageInput.setValue('');this.updateSummary();});});
   new Setting(details).setName('PDF page').addText(control=>{this.pageInput=control;control.setValue(this.form.page).setPlaceholder('PDF page number').onChange(v=>{this.form.page=v;this.updateSummary();});control.inputEl.setAttribute('aria-label','PDF page');});
   this.status=body.createEl('p',{cls:'research-meta research-form-error',attr:{role:'alert'}});
   const footer=this.contentEl.createDiv({cls:'research-result-footer'});new Setting(footer).addButton(control=>{this.saveButton=control;control.setButtonText('Save and write').setCta().onClick(()=>this.save());}).addButton(control=>control.setButtonText('Cancel').onClick(()=>this.close()));
+  for(const field of [this.titleInput,this.pageInput])submitOnEnter(field.inputEl,this.saveButton.buttonEl);
   if(!this.form.page||!this.form.reference)details.open=true;this.updateSummary();this.titleInput.inputEl.focus();
  }
  updateSummary(){const p=this.workflow.plugin,file=this.app.vault.getAbstractFileByPath(this.form.reference),title=p.fields(file).title||file?.basename||'Choose a paper';this.sourceSummary.setText(title+(this.form.page?' · PDF page '+this.form.page:''));}

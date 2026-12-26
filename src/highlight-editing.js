@@ -42,7 +42,15 @@ module.exports=class HighlightEditing{
   this.plugin.pdfAnnotations.data.highlightUpdateOperations ||= {};
   this.plugin.addCommand({id:'finish-highlight-updates',name:'Finish pending highlight updates',callback:()=>this.plugin.run(()=>this.recoverAll(true))});
   this.plugin.registerEvent(this.app.vault.on('rename',(file,old)=>{if(discover(this.plugin).scope.contains(old)&&discover(this.plugin).scope.contains(file.path)&&this.renamePending(file,old))this.plugin.run(()=>this.save());}));
-  this.app.workspace.onLayoutReady(()=>this.plugin.run(async()=>{await this.plugin.pdfAnnotations.deletions.ready;await this.flow.organizationReady;await this.recoverAll(false);}));
+  this.app.workspace.onLayoutReady(()=>{
+   if(this.flow.closed||this.plugin.disposed)return;
+   this.plugin.run(async()=>{
+    await this.plugin.pdfAnnotations.deletions.ready;
+    if(this.flow.closed)return;
+    await this.flow.organizationReady;
+    if(!this.flow.closed&&!this.plugin.disposed)await this.recoverAll(false);
+   });
+  });
   this.plugin.addCommand({id:'adjust-highlight',name:'Adjust highlight',checkCallback:checking=>{
    const note=this.app.workspace.getActiveFile(),selection=this.activeSelection();
    const linked=this.flow.isAnnotation(note)&&this.canAdjust(note);
@@ -55,7 +63,7 @@ module.exports=class HighlightEditing{
  get operations(){return this.plugin.pdfAnnotations.data.highlightUpdateOperations ||= {};}
  async save(){await this.plugin.pdfAnnotations.deletions.save();this.app.workspace.trigger('research-library-highlight-update');}
  pendingFor(note){return Object.values(this.operations).find(op=>op.note===note.path)||null;}
- async recoverAll(notify=false){let completed=0,blocked=0;for(const op of Object.values(this.operations)){if(!this.validOperation(op))continue;try{await (this.queue=(this.queue||Promise.resolve()).catch(()=>{}).then(()=>this.finishOperation(op)));completed++;}catch{blocked++;}}if(notify)new Notice(blocked?'Highlight update paused. Restore its source or retry after resolving the problem.':completed?'Highlight updates finished.':'No pending highlight updates.');return {completed,blocked};}
+ async recoverAll(notify=false){let completed=0,blocked=0;for(const op of Object.values(this.operations)){if(this.flow.closed)break;if(!this.validOperation(op))continue;try{await (this.queue=(this.queue||Promise.resolve()).catch(()=>{}).then(()=>this.finishOperation(op)));completed++;}catch{blocked++;}}if(notify)new Notice(blocked?'Highlight update paused. Restore its source or retry after resolving the problem.':completed?'Highlight updates finished.':'No pending highlight updates.');return {completed,blocked};}
  activeSelection(){
   const selected=this.flow.readSelection();if(selected)return selected;
   const recent=this.flow.lastSelection;
@@ -72,8 +80,8 @@ module.exports=class HighlightEditing{
   const deletion=this.plugin.pdfAnnotations.deletions,link=deletion.links[note.path];
   return link?.status==='active'&&deletion.locate(deletion.states[link.pdf],link)?.subtype==='/Highlight';
  }
- noteFor(source,version){
-  return this.flow.paperNotes(source.file.path,version).find(note=>{
+ noteFor(source,version,notes=this.flow.paperNotes(source.file.path,version)){
+  return notes.find(note=>{
    const m=this.plugin.fields(note),name=m.pdf_annotation_nm||m.annotation_external_id;
    if(Number(m.source_page)!==source.page)return false;
    return source.annotationNm||name?name===source.annotationNm:!!source.annotationId&&String(m.annotation_id)===String(source.annotationId)&&
@@ -84,11 +92,28 @@ module.exports=class HighlightEditing{
   const owner=this.plugin.pdfAnnotations,version=await owner.versionFor(selection.file),candidates=[];
   const state=await owner.deletions.inspect(selection.file);
   if(owner.deletions.versionForState(selection.file,state)!==version)throw Error('The source PDF changed. Select the passage again.');
-  for(const [index,mark] of state.annotations.filter(a=>a.page===selection.page&&a.subtype==='/Highlight').entries()){
-   const source={file:selection.file,page:selection.page,annotationId:mark.id,annotationNm:mark.nm,rect:mark.rect,revision:state.currentHash};
-   const rs=await this.rects(source).catch(()=>[]);
+  const marks=state.annotations.filter(a=>a.page===selection.page&&a.subtype==='/Highlight');
+  if(!marks.length)return candidates;
+  const path=selection.file.path;
+  // Read all candidate geometry from one document. Reshape still rechecks the
+  // chosen mark and file revision separately before editing the PDF.
+  const shapes=await owner.install().read(selection.file,doc=>{
+   const page=doc.getPage(selection.page-1);
+   return marks.map(mark=>{
+    try{
+     const found=owner.find(page,mark.id,mark.nm);
+     return found?readShape(found).rects:[];
+    }catch{return [];}
+   });
+  });
+  if(selection.file.path!==path)throw Error('The source PDF moved. Select the passage again.');
+  let notes;
+  for(const [index,mark] of marks.entries()){
+   const rs=shapes[index];
    if(!rs.length||!Geometry.covers(selection.rects,rs)||requireGrowth&&Geometry.covers(rs,selection.rects,.05))continue;
-   const note=this.noteFor(source,version);
+   const source={file:selection.file,page:selection.page,annotationId:mark.id,annotationNm:mark.nm,rect:mark.rect,revision:state.currentHash};
+   notes??=this.flow.paperNotes(path,version);
+   const note=this.noteFor(source,version,notes);
    candidates.push({source,note,label:note?(this.plugin.fields(note).annotation_title||note.basename):'Highlight '+(index+1)+' on page '+selection.page});
   }
   return candidates;
@@ -127,7 +152,6 @@ module.exports=class HighlightEditing{
    return {...readShape(found),pageBounds:Geometry.cropBounds(page)};
   });
  }
- async rects(source){return (await this.readHighlight(source)).rects;}
  savedSelection(m){
   const prefix=`${m.source_pdf}#page=${m.source_page}&selection=`;
   if(!m.pdf_annotation_nm||typeof m.source_text!=='string'||!m.source_text.trim()||
@@ -283,5 +307,5 @@ module.exports=class HighlightEditing{
    delete this.operations[op.id];await this.save();return {rects:op.rects,rect:op.rect,note:note?.path};
   }catch(error){op.problem=error.message||String(error);await this.save();throw Error('Highlight update pending: '+op.problem+' Use Finish pending highlight updates to retry.');}
  }
- async renderExcerpt(file,op){await loadPdfJs();discover(this.plugin).requirePDF(file,op.pdf);const bytes=await this.app.vault.readBinary(file),pdf=await window.pdfjsLib.getDocument({data:new Uint8Array(bytes),cMapPacked:true,cMapUrl:'/lib/pdfjs/cmaps/',standardFontDataUrl:'/lib/pdfjs/standard_fonts/'}).promise;try{return await this.flow.excerpt(await pdf.getPage(op.page),op.rect,op.id.replace(/-/g,''));}finally{await pdf.destroy();}}
+ async renderExcerpt(file,op){await loadPdfJs();discover(this.plugin).requirePDF(file,op.pdf);const bytes=await this.app.vault.readBinary(file),pdf=await window.pdfjsLib.getDocument({data:new Uint8Array(bytes),cMapPacked:true,cMapUrl:'/lib/pdfjs/cmaps/',standardFontDataUrl:'/lib/pdfjs/standard_fonts/',isEvalSupported:false}).promise;try{return await this.flow.excerpt(await pdf.getPage(op.page),op.rect,op.id.replace(/-/g,''));}finally{await pdf.destroy();}}
 };

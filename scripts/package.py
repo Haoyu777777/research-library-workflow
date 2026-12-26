@@ -11,17 +11,14 @@ import zipfile
 ROOT = Path(__file__).resolve().parent.parent
 ID = 'research-library-workflow'
 ASSETS = ('main.js', 'manifest.json', 'styles.css')
-PRIVATE = re.compile(
-    r'/(?:Users|home)/[^/\s]+/|[A-Z]:[\\/]Users[\\/]|GoogleDrive-[^/\s]+@|'
-    r'[\w.+-]+@[\w.-]+\.[a-z]{2,}|-----BEGIN [A-Z ]*PRIVATE KEY|'
-    r'(?:github_pat_|gh[pousr]_|sk-)[a-z0-9_-]{20,}|'
-    r'\b(?:refresh_token|access_token|api_key)["\x27]?\s*[:=]\s*["\x27][^"\x27]{12,}',
-    re.I)
 SOURCES = (
     '.gitattributes',
     'src/backup-archive.js',
     'src/folder-backup.js',
     'src/desktop.js',
+    'tests/accessibility.test.cjs',
+    'tests/lifecycle.test.cjs',
+    'tests/performance-batch.test.cjs',
     'tests/windows.test.cjs',
     '.github/workflows/test.yml',
     '.gitignore',
@@ -50,8 +47,10 @@ SOURCES = (
     'manifest.json',
     'package.json',
     'scripts/build.cjs',
+    'scripts/public-content.cjs',
     'scripts/package.py',
     'scripts/sync-guides.cjs',
+    'src/accessibility.js',
     'src/action-menus.js',
     'src/annotation-snapshot.js',
     'src/annotations.js',
@@ -181,14 +180,24 @@ SOURCES = (
     'versions.json',
 )
 
+def checked_files(base, names):
+    files = {}
+    for name in names:
+        path = base / name
+        if path.resolve() != path or not path.is_file() or path.stat().st_nlink != 1:
+            raise ValueError('Expected a regular file at ' + name)
+        files[name] = path.read_bytes()
+    text = {name: data.decode('utf-8') for name, data in files.items()}
+    scan = subprocess.run(['node', 'scripts/public-content.cjs'], cwd=ROOT,
+                          input=json.dumps(text).encode('utf-8'), stderr=subprocess.PIPE)
+    if scan.returncode:
+        raise ValueError(scan.stderr.decode('utf-8', errors='replace').strip() or 'Public content check failed')
+    return files
+
+
 def read_checked(base, name):
-    path = base / name
-    if path.resolve() != path or not path.is_file() or path.stat().st_nlink != 1:
-        raise ValueError('Expected a regular file at ' + name)
-    data = path.read_bytes()
-    if b'\0' in data or PRIVATE.search(data.decode('utf-8')):
-        raise ValueError('Check for private or binary content in ' + name)
-    return data
+    return checked_files(base, [name])[name]
+
 
 def archive(files):
     from io import BytesIO
@@ -211,7 +220,7 @@ def verify_archive(target, expected):
 
 
 def prepare():
-    source = {name: read_checked(ROOT, name) for name in SOURCES}
+    source = checked_files(ROOT, SOURCES)
     meta = json.loads(source['manifest.json'])
     version = meta['version']
     if meta['id'] != ID or not re.fullmatch(r'\d+\.\d+\.\d+', version):
@@ -227,8 +236,8 @@ def prepare():
             path.parent.mkdir(exist_ok=True, parents=True)
             path.write_bytes(data)
         subprocess.run(['node', 'scripts/build.cjs'], cwd=clean, check=True)
-        assets = {name: read_checked(clean/'dist', name) for name in ASSETS}
-        if assets != {name: read_checked(ROOT/'dist', name) for name in ASSETS}:
+        assets = checked_files(clean/'dist', ASSETS)
+        if assets != checked_files(ROOT/'dist', ASSETS):
             raise ValueError('Release build differs from dist. Check inputs and rebuild.')
     dest = ROOT/'packages'
     if dest.is_symlink():
@@ -243,6 +252,7 @@ def prepare():
         staged = Path(f.name)
         try:
             verify_archive(staged, files)
+            staged.chmod(0o644)
             staged.replace(target)
         finally:
             staged.unlink(missing_ok=True)
@@ -251,6 +261,7 @@ def prepare():
         print(checksum, target.name)
     with tempfile.NamedTemporaryFile(dir=dest, delete=False) as f:
         f.write(('\n'.join(checksums) + '\n').encode('ascii'))
+    Path(f.name).chmod(0o644)
     Path(f.name).replace(dest / f'{ID}-{version}-SHA256SUMS.txt')
 
 if __name__ == '__main__':

@@ -4,7 +4,7 @@ Start with the matching symptom below. Preserve your writing and existing files 
 
 ## I cannot find a paper or note
 
-On Home, check **Project**, **Show** and **Folder**. In search, choose **Find a paper** or **Find notes**, then **Clear filters** if needed. Clear the keywords separately; that button keeps them. Use **Match → Any words** for note titles, or **Author/Paper title** for source metadata. Try the note's own filename or **Recently edited** sorting.
+On **Home → Papers**, try **All projects**, **All items** and **All folders**. Open **Filters** and choose **Clear filters** to reset the search options. This keeps your project and keywords. Set **Search in** to **Papers and drafts** or **Notes and passages**. Under **Match**, choose **Any words** for note titles, **Author** or **Paper title** for source metadata. Try the note’s filename or sort by **Recently edited**.
 
 An item removed from a review sheet remains searchable. The removal notice's **Open note** returns directly to it. See [[Help/Search and review|Search and recall]].
 
@@ -12,7 +12,7 @@ An item removed from a review sheet remains searchable. The removal notice's **O
 
 Use **More → Add question**, and type in **Questions to check** or an existing **Open questions** section. The control is hidden when that section is empty. Move the editing caret outside the managed block, or use **Ctrl+E or ⌘E** to read the note. Confirm that you opened the annotation/result, rather than its source PDF or paper note.
 
-If text is present but the control is still missing, reopen the note and check that the Research Library helper is enabled. Older working-vault builds may not yet contain features being tested locally. See [[Help/Questions|Questions]].
+If text is present but the control is still missing, reopen the note and check that **Research Library Workflow** is enabled. See [[Help/Questions|Questions]].
 
 ## A question is missing from a review sheet or connection picker
 
@@ -22,13 +22,13 @@ For a connection, open a saved result → **More → Link results and questions�
 
 ## The note disappeared after I removed an item
 
-**Remove from review sheet**, unpinning and unchecking a connection keep the original notes. Use **Find notes**, or follow the removal notice's **Open note** link. If you used **Delete comment and highlight**, use **Undo** or the command palette's **Undo annotation deletion** to recover the linked pair when available.
+**Remove from review sheet**, unpinning and unchecking a connection keep the original notes. In Search and review, choose **Search in → Notes and passages**, or follow the removal notice's **Open note** link. If you used **Delete comment and highlight**, use **Undo** or the command palette's **Undo annotation deletion** to recover the linked pair when available.
 
 ## The PDF link or highlight does not open correctly
 
 If the comment says **PDF highlight missing**, use **More → PDF highlight → Restore PDF highlight** when that action is available. It recreates the mark from the saved selection on the same PDF version and keeps your comment.
 
-Check that the saved PDF is present locally, and use **Home → More → Library Health** for missing attachments. On a Drive vault, confirm the folder is **Available offline**. A physical PDF page number can differ from the printed page number.
+Check that the saved PDF is present locally, and use **Home → More → Library Health** for missing attachments. If you sync the vault, make the folder available offline. A physical PDF page number can differ from the printed page number.
 
 If the page is reloading, let it finish and retry **Open original passage**. A missing/deleted mark can leave a page link, and a changed PDF version can pause linked operations. Preserve the version you read rather than replacing it in place with another edition. For recovery, see [[Help/Backups and synchronization|Backups]].
 
@@ -44,7 +44,7 @@ If a popup reports a concurrent change, cancel and reopen it to preserve current
 
 ## I see code instead of controls, or math does not render
 
-Use reading mode or Live Preview, and move the caret outside the code block. Check that this vault's Research Library helper and required PDF/math plugins are enabled; do not delete managed research-library blocks. Use [[Help/Design and navigation|Editing and navigation]] for LaTeX syntax and shared commands.
+Use reading mode or Live Preview, and move the caret outside the code block. Enable **Research Library Workflow** and **PDF++** in this vault. Obsidian renders standard math directly. Custom commands may need a preamble extension. Keep the managed research-library blocks intact. Use [[Help/Design and navigation|Editing and navigation]] for LaTeX syntax and shared commands.
 
 Use standard LaTeX commands. For custom macros, check the settings of your separate math extension. See [[Help/Math commands|Math commands]].
 
@@ -62,7 +62,12 @@ Record the note type, the button/menu path you used, what you expected, and the 
 
 ## Interrupted paper move
 
-Keep the naming journal and the `_Naming staging` folder so you can recover the original paths. While a previous move is unfinished, the library pauses new moves and leaves the staged PDFs out of import review.
+Stop moving files and keep all copies, including the rename journal in the plugin directory.
+
+- In a dedicated vault, keep `naming-journal.json` and the `_Naming staging` folder.
+- In a shared vault, keep `naming-journal-<hash>.json` and any temporary files named `rl-move-` followed by 16 hexadecimal characters and the original extension. These can be beside the files being renamed.
+
+Finish syncing, then reopen the vault and follow [[Help/Research library naming guide#If a move stops|the recovery steps]].
 
 ## Interrupted highlight update
 
@@ -72,4 +77,4 @@ For a stepped, uneven or shifted highlight, right-click the mark in the PDF and 
 
 ## Find a missing annotation
 
-Open **Home → More → Recover annotations**. Filter by paper title, annotation title or PDF page, then choose **Restore** beside the matching annotation. The list only shows entries with enough saved information to attempt recovery.
+Open **Home → More → Recover annotations** or run **Review annotation recovery** from the command palette. Filter by paper title, annotation title or PDF page, then choose **Restore** or **Restore comment** beside the matching annotation. The list only shows entries with enough saved information to attempt recovery.

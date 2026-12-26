@@ -3,7 +3,13 @@ const path = require('node:path');
 const vm = require('node:vm');
 const root = path.resolve(__dirname, '..');
 const src = path.join(root, 'src');
-const read = file => fs.readFileSync(file, 'utf8');
+const checkPublic = require('./public-content.cjs');
+const decoder = new TextDecoder('utf-8', {fatal:true,ignoreBOM:true});
+function read(file) {
+  const stat=fs.lstatSync(file);
+  if(!stat.isFile()||stat.nlink!==1)throw Error('Expected a regular file at '+path.basename(file));
+  return decoder.decode(fs.readFileSync(file)).replace(/\r\n?/g,'\n');
+}
 
 function build() {
   const modules = new Map();
@@ -23,10 +29,7 @@ function build() {
   new vm.Script(code);
   const css = fs.readdirSync(src).filter(f => f.endsWith('.css')).sort().map(f => read(path.join(src, f))).join('\n');
   const assets = {'main.js': code, 'manifest.json': read(path.join(root, 'manifest.json')), 'styles.css': css};
-  for (const [file, content] of Object.entries(assets)) {
-    if (/\/Users\/[^/\s]+\/|\/home\/[^/\s]+\/|dynamic_agent_client|chatgpt-host\.json|refreshToken|Library records\/|research-library-[a-z-]+\/naming-journal\.json|-----BEGIN [A-Z ]*PRIVATE KEY|GoogleDrive-[^/\s]+@/i.test(content))
-      throw Error('Private content found in ' + file);
-  }
+  checkPublic(assets);
   return assets;
 }
 function writeBuild(out) {
