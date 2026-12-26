@@ -1,4 +1,5 @@
 const {Notice,loadPdfJs}=require('obsidian');
+const discover=require('./library-discovery');
 const typeset=require('./proof-math').typeset;
 const ResultLayout=require('./result-layout');
 function previewBlocks(e,{omitQuestion=false}={}){
@@ -42,12 +43,13 @@ function previewBlocks(e,{omitQuestion=false}={}){
  return blocks;
 }
 async function firstPage(p,host,path){
- const file=p.app.vault.getAbstractFileByPath(path);
+ const file=discover(p).annotationPDF(path)&&p.app.vault.getAbstractFileByPath(path);
  if(file?.extension!=='pdf'||file.stat.size>64*1024*1024){host.setText('First page unavailable. Open the paper to read it.');return;}
  host.setText('Loading first page…');
  let task;
  try{
   await loadPdfJs();
+  discover(p).requirePDF(file,path);
   const data=new Uint8Array(await p.app.vault.readBinary(file));
   if(!host.isConnected)return;
   task=window.pdfjsLib.getDocument({data,cMapPacked:true,cMapUrl:'/lib/pdfjs/cmaps/',standardFontDataUrl:'/lib/pdfjs/standard_fonts/',isEvalSupported:false});
@@ -93,6 +95,8 @@ function renderPreview(p,panel,e,options){
  if(!panel.childElementCount&&!options?.omitQuestion)panel.setText('No saved preview. Open in a new tab to inspect the note.');
 }
 function snapshot(p,host,path,fallback){
+ const scope=discover(p).scope;
+ if(!scope.under(path,'assets')||!/^Assets\/Excerpts\/[^/]+\.(png|jpe?g|webp)$/i.test(scope.relative(path)))return fallback();
  const image=path&&p.app.vault.getAbstractFileByPath(path);
  if(!image||!/^(png|jpe?g|webp)$/i.test(image.extension))return fallback();
  const img=host.createEl('img',{attr:{alt:'Saved PDF passage'}});
@@ -115,6 +119,7 @@ module.exports=class Previews {
   link.addClass('rl-preview-title');
   function check(){
    if(guard)guard();
+   if(e.file&&!discover(p).scope.contains(e.file.path))throw Error('Choose a library note.');
    if(e.file&&p.app.vault.getAbstractFileByPath(e.path)!==e.file)throw Error('This item moved. Reopen the list.');
   }
   function show(expand){
@@ -131,7 +136,7 @@ module.exports=class Previews {
     check();const leaf=await p.openReadingTab(e.file);close?.(leaf);
    });
    const pdf=e.mark?.sourceLink||e.m?.source_link||(['paper','draft'].includes(e.type)&&e.m.source_pdf);
-   if(pdf&&!options?.unavailable)p.button(nav,'View PDF',async()=>{check();const leaf=await p.openPdf(pdf,e.path);close?.(leaf);});
+   if(pdf&&discover(p).annotationPDF(String(pdf).split('#')[0])&&!options?.unavailable)p.button(nav,'View PDF',async()=>{check();const leaf=await p.openPdf(pdf,e.path);close?.(leaf);});
    if(e.file)p.button(nav,'Copy link',async()=>{
     check();
     const alias=e.title.replace(/[\[\]|]/g,' ');

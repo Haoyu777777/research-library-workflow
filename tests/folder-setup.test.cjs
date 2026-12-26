@@ -63,3 +63,9 @@ test('a blocked dedicated setup does not list unrelated note names or suggest em
  assert(!status.ok);
  assert.doesNotMatch(JSON.stringify(status),/Personal|Home\.md|move all/);
 });
+test('Windows preview reserves space for nested annotation names and rename staging',async t=>{
+ const {check,base}=fixture(t);
+ const length=240-base.length-'/Annotations'.length-2-52-24;
+ assert(!(await check('x'.repeat(length),'win32')).error);
+ assert.match((await check('x'.repeat(length+1),'win32')).error,/shorter/);
+});

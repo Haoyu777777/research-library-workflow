@@ -65,6 +65,7 @@ async function collect(plugin,scope,base,snapshot,upgrade=false){
  }
  const allowed=new Set(Object.values(scope.paths).map(p=>scope.relative(p).split('/')[0]));
  const inventory=Object.create(null);
+ const pluginFolder=upgrade?require('./desktop').pluginDir(plugin):null;
  const outputRoot=upgrade?scope.root:'files';
  inventory[outputRoot+'/Home.md']=await transfer(path.join(source,'Home.md'),snapshot&&path.join(snapshot,outputRoot,'Home.md'),plugin.pdfAnnotations.data.distributionSetup.libraryId??true);
  async function visit(dir,prefix=''){
@@ -89,7 +90,7 @@ async function collect(plugin,scope,base,snapshot,upgrade=false){
  let journalState=plugin.pdfAnnotations.deletions?.journal,history=data;
  if(upgrade){
   // Re-read passive history on every verification pass, without mutating live settings.
-  journalState=new Recovery.Journal(plugin);
+  journalState=new Recovery.Journal({...plugin,manifest:{...plugin.manifest,dir:pluginFolder}});
   history={...data,annotationDeletionHistory:structuredClone(data.annotationDeletionHistory||[])};
   await journalState.read(history);
  }
@@ -100,7 +101,7 @@ async function collect(plugin,scope,base,snapshot,upgrade=false){
  const settings=JSON.stringify({format:1,libraryRoot:scope.root,pluginVersion:plugin.manifest.version,recovery:journal});
  const files=[[journal,raw],['library.json',settings]];
  if(upgrade){
-  const dir=(plugin.app.vault.configDir||'.obsidian')+'/plugins/research-library-workflow/';
+  const dir=pluginFolder+'/';
   const {libraryId,pluginVersion}=data.distributionSetup;
   const distributionSetup={version:1,mode:'folder',libraryRoot:scope.root,libraryId,pluginVersion,backupsEnabled:false};
   files[0]=[dir+journal,raw];

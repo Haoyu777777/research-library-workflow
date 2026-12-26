@@ -100,3 +100,22 @@ test('Paired losses are grouped once per paper, with no guess if the PDF is unav
  assert.deepEqual(issues[0].notes,[note.path,'second']);
  input.unavailable=[pdf];assert(!codes(input).includes('absent-pair'));
 });
+test('health reports isolated journal damage until the next clean read',()=>{
+ const {input}=fixture();
+ input.damagedRecovery=1;
+ assert.deepEqual(codes(input),['damaged-recovery']);
+ input.damagedRecovery=0;
+ assert.deepEqual(codes(input),[]);
+});
+test('orphaned shared rename staging files are reported even without a journal',()=>{
+ const {input}=fixture();
+ input.files.push('School/Library/Papers/rl-move-0123456789abcdef.PDF');
+ assert.deepEqual(codes(input),['rename']);
+});
+test('health surfaces orphaned proof memos without deleting or reconnecting them',()=>{
+ const {input,result}=fixture();
+ result.m.type='research-result';
+ result.m.proof_dependencies=[{target:'r:lost',status:'adapt',assumptions:'finite'}];
+ const before=structuredClone(input);
+ assert.ok(codes(input).includes('proof-links'));assert.deepEqual(input,before);
+});

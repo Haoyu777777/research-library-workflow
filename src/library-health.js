@@ -1,6 +1,7 @@
 // Pure inspection of a single local snapshot. No writes or recovery calls.
 const Recovery=require('./recovery-journal');
-function inspect({files,records,states={},data={},blocked=[],journal,backupFailed,unavailable=[]}){
+const Proof=require('./proof-graph');
+function inspect({files,records,states={},data={},blocked=[],damagedRecovery,journal,backupFailed,unavailable=[]}){
   const paths=new Set(files), unknown=new Set(unavailable), groups=new Map(), issues=[], seen=new Set();
   function add(code,title,detail,targets=[],recovery=false){
     targets=[...new Set(targets.filter(Boolean))];
@@ -35,7 +36,9 @@ function inspect({files,records,states={},data={},blocked=[],journal,backupFaile
     if(/conflicted copy|sync conflict|conflict(ed)? \d{4}[-/]/i.test(path.split('/').pop()))
       add('conflict','Possible sync conflict','Compare both copies before making changes.',[path]);
   }
-  if((journal&&!['complete','rolled back'].includes(journal.phase))||files.some(p=>p.startsWith('_Naming staging/')))
+  if(damagedRecovery)add('damaged-recovery','Incomplete annotation recovery files',
+    'Some recovery files could not be verified. The originals were kept. Check sync and reopen the vault before relying on Undo.');
+  if((journal&&!['complete','rolled back'].includes(journal.phase))||files.some(p=>p.startsWith('_Naming staging/')||/(?:^|\/)rl-move-[a-f0-9]{16}\.(pdf|md)$/i.test(p)))
     add('rename','Unfinished file move','Keep the naming journal and staging folder. Review the interrupted move before renaming papers.');
   if(backupFailed)add('backup','Last backup failed','Check free space and try again after saving changes.');
   for(const path of unknown)add('unavailable','PDF check incomplete','Make the file available offline, then check again.',[path]);
@@ -51,6 +54,11 @@ function inspect({files,records,states={},data={},blocked=[],journal,backupFaile
   for(const r of records){
     const {path,m,pdf,kind}=r;
     if(kind==='index')continue;
+    if(m.proof_dependencies!=null){
+      const {problem}=Proof.inspect(m);
+      if(problem)add('proof-links','Proof links need review',problem,[path]);
+    }
+    if(kind==='result')group('result-id',Proof.identity(m),path);
     if(!validPdf(pdf)){
       add('pdf','Source PDF not found',pdf||'The note has no saved PDF path.',[path]);
     }else if(kind!=='paper'){
@@ -86,7 +94,7 @@ function inspect({files,records,states={},data={},blocked=[],journal,backupFaile
       }
       for(const [key,pool,label] of [['uses_results',results,'result'],['related_questions',notes,'question']]){
         const links=m[key];if(links==null)continue;
-        if(!Array.isArray(links)||links.some(id=>typeof id!=='string'||!id.trim()||pool.filter(other=>other!==r&&other.m.id===id).length!==1))
+        if(!Array.isArray(links)||links.some(id=>typeof id!=='string'||!id.trim()||pool.filter(other=>other!==r&&Proof.identity(other.m)===id.trim()).length!==1))
           add(key,'Broken '+label+' connection','Review connections on this result.',[path]);
       }
     }
@@ -94,7 +102,8 @@ function inspect({files,records,states={},data={},blocked=[],journal,backupFaile
   for(const {type,values} of groups.values()){
     if(values.size<2)continue;
     const list=[...values].sort();
-    if(type==='folders'){
+    if(type==='result-id')add('result-id','Duplicate result identity','Check the identifiers before editing proof links.',list);
+    else if(type==='folders'){
       const targets=list.map(f=>[...indexes,...notes].find(n=>n.path.slice(0,n.path.lastIndexOf('/'))===f)?.path);
       add('folders','Comments split across folders','Check these folders for the same paper version.',targets);
     }else if(type==='copies')add('copies','Identical PDFs','Compare copies and their linked notes before moving files.',list);

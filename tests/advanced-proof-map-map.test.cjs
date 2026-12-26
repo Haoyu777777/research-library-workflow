@@ -25,3 +25,15 @@ test('empty and unsaved claims work without ids',()=>{
  const claim={m:{}},x=node('x');assert.equal(map(claim).rows.length,1);
  assert.equal(build(claim,G.graph([x]),[edge(x,'check')]).issues,1);assert.deepEqual(claim.m,{});
 });
+test('changed adaptations keep their status and memo in review',()=>{
+ const a=node('a'),root=node('root',edge(a,'adapt'));
+ a.statement='Revised';const before=structuredClone(root),view=map(root,a);
+ assert.match(view.rows[1].state,/Source changed.*Needs adaptation/);
+ assert.equal(view.rows[1].memo,'finite');assert.deepEqual(root,before);
+});
+test('malformed root and nested links leave intact paths visible',()=>{
+ const leaf=node('leaf'),a=node('a',null,edge(leaf)),root=node('root',null,edge(a));
+ const view=map(root,a,leaf);
+ assert.ok(view.root.problem);assert.ok(view.rows[1].problem);
+ assert.equal(view.rows[2].entry,leaf);assert.equal(view.issues,2);
+});

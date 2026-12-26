@@ -65,6 +65,7 @@ module.exports=class LibraryMaintenance {
   if(folderRevision&&(!scope.root||!upgradeTo))throw Error('Missing upgrade folder.');
   const base=this.app.vault.adapter.getBasePath?.() || this.app.vault.adapter.basePath;
   if(!base)throw new Error('A local vault is required for this backup.');
+  const settingsPath=upgradeTo&&!folderRevision?Desktop.pluginDir(this.plugin)+'/data.json':null;
   const destination=upgradeTo?this.upgradeFolder():Desktop.backupFolder(os.homedir(),process.env?.LOCALAPPDATA,false);
   const overlap='Choose a backup location and vault outside each other.';
   if(contains(base,destination)||contains(destination,base))throw Error(overlap);
@@ -93,13 +94,21 @@ module.exports=class LibraryMaintenance {
      if(!sameFiles(inventory,await this.inventory(snapshot,true)))throw Error('Incomplete folder snapshot.');
      stable=sameFiles(inventory,await collect());
     }else{
-     await fs.cp(base,snapshot,{recursive:true,filter:src=>!this.skipBackupPath(path.relative(base,src))});
+     await fs.cp(root,snapshot,{recursive:true,filter:async src=>{
+      const rel=path.relative(root,src);
+      if(this.skipBackupPath(rel))return false;
+      const stat=await fs.lstat(src);
+      if(stat.isSymbolicLink())throw Error('Backup paused: the library contains a symbolic link ('+rel+').');
+      if(!stat.isDirectory()&&!stat.isFile())throw Error('Backup paused: unsupported file ('+rel+').');
+      return true;
+     }});
      inventory=await this.inventory(snapshot,true);
      stable=sameFiles(inventory,await this.inventory(base));
     }
     if(stable)break;
    }
    if(!stable)throw new Error('The library changed during backup. Try again after your edits finish saving.');
+   if(settingsPath&&!Object.hasOwn(inventory,settingsPath))throw Error('Backup is missing the plugin settings. Check the plugin folder.');
    const restore=await Archive.create(snapshot,partial,!!scope.root);
    const archiveSha256=await hashFile(partial);
    await fs.rm(snapshot,{recursive:true});
@@ -118,7 +127,7 @@ module.exports=class LibraryMaintenance {
    Folder.check(this.plugin,scope);
    await fs.rename(partial+'.json',metadata);
    try{await fs.rename(partial,zip);}catch(error){await fs.rm(metadata,{force:true});throw error;}
-   if(upgradeTo)return {zip,revision:folderRevision||inventory[Desktop.relative(this.plugin.manifest.dir)+'/data.json']};
+   if(upgradeTo)return {zip,revision:folderRevision||inventory[settingsPath]};
    this.lastBackup={at:Date.now(),zip};try{localStorage.setItem(this.backupKey(false),JSON.stringify(this.lastBackup));}catch{new Notice('Backup saved. The next automatic backup time could not be stored.');}if(!quiet)new Notice('Backup saved in '+destination);return {zip,manifest:zip+'.manifest.json',fileCount:Object.keys(inventory).length};
   }finally{
    for(const file of [partial,partial+'.json'])await fs.rm(file,{force:true}).catch(()=>{});
@@ -128,13 +137,14 @@ module.exports=class LibraryMaintenance {
  async dailyBackup(){
   if(!this.plugin.pdfAnnotations?.data?.distributionSetup?.backupsEnabled)return;
   let previous;try{previous=JSON.parse(localStorage.getItem(this.backupKey(false)));}catch{}
-  if(this.lastBackup&&(!previous||this.lastBackup.at>previous.at))previous=this.lastBackup;
+  if(!Number.isFinite(previous?.at)||previous.at>Date.now())previous=null;
+  if(Number.isFinite(this.lastBackup?.at)&&this.lastBackup.at<=Date.now()&&(!previous||this.lastBackup.at>previous.at))previous=this.lastBackup;
   if(!previous||Date.now()-previous.at>24*60*60*1000)await this.backup({quiet:true});
  }
  async status(){
   const base=this.app.vault.adapter.getBasePath?.() || this.app.vault.adapter.basePath,files=discover(this.plugin).files(),conflicts=files.filter(f=>/conflicted copy|sync conflict|conflict(ed)? \d{4}[-/]/i.test(f.name)).map(f=>f.path);
   const missing=this.plugin.references().filter(f=>!this.plugin.paperInfo(f).file).map(f=>f.path);let backup;try{backup=JSON.parse(localStorage.getItem(this.backupKey(false)));}catch{}
-  return {vault:base,insideGoogleDrive:/\/(?:GoogleDrive-[^/]+|Google Drive|My Drive)\//i.test(Desktop.relative(base||'')),conflicts,missingPdfs:missing,lastBackup:backup?.zip || null};
+  return {vault:base,insideGoogleDrive:/\/(?:GoogleDrive-[^/]+|Google Drive|My Drive)(?:\/|$)/i.test(Desktop.relative(base||'')),conflicts,missingPdfs:missing,lastBackup:backup?.zip || null};
  }
  startHealth(){
   const plugin=this.plugin,{workspace,vault,metadataCache}=this.app;
@@ -211,7 +221,7 @@ module.exports=class LibraryMaintenance {
   try{if(log&&await v.adapter.exists(log))journal=JSON.parse(await v.adapter.read(log))||{};}catch{journal={};}
   try{backupFailed??=!!localStorage.getItem(this.backupKey());}catch{}
   const states=Object.fromEntries(Object.entries(ds.states||{}).filter(([path])=>!lib.scope.root||lib.scope.paperPDF(path))),unavailable=[];
-  const input={files,records,states,data:lib.healthData(pa.data),blocked:[...(pa.syncProblems?.keys()||[])].filter(path=>!lib.scope.root||lib.annotationPath(path)),journal,backupFailed,unavailable};
+  const input={files,records,states,damagedRecovery:ds.journal?.damaged?.size,data:lib.healthData(pa.data),blocked:[...(pa.syncProblems?.keys()||[])].filter(path=>!lib.scope.root||lib.annotationPath(path)),journal,backupFailed,unavailable};
   const quick=Health.inspect(input);
   if(!deep)return quick;
   // Never call reconcile, retry, accept, or an annotation writer from a scan.
@@ -232,6 +242,10 @@ module.exports=class LibraryMaintenance {
   return Health.inspect(input);
  }
  async showStatus(){
+  if(this.plugin.libraryScope?.root){
+   const Naming=require('./naming'),naming=new Naming(this.plugin),pending=await naming.interrupted();
+   if(pending)return naming.reviewInterrupted(pending);
+  }
   this.modal?.close();
   const modal=this.modal=new Modal(this.app),p=this.plugin;
   let closed=false,generation=0;

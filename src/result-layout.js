@@ -1,11 +1,43 @@
 // Preserve populated research sections; start new result notes with only the essentials.
 const optional=new Set(['Assumptions and conventions','My understanding','Modified statement and assumptions','My proof or argument','Open questions']);
-function compact(raw){const front=raw.match(/^---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/)?.[0]||'',body=raw.slice(front.length);const lines=body.split('\n');let fence=null,parts=[],part={heading:null,lines:[]};for(const line of lines){const mark=line.match(/^\s*(`{3,}|~{3,})/);if(mark){if(!fence)fence=mark[1];else if(mark[1][0]===fence[0]&&mark[1].length>=fence.length)fence=null;}const heading=!fence&&line.match(/^## (.+)$/);if(heading){parts.push(part);part={heading:heading[1],lines:[]};}else part.lines.push(line);}parts.push(part);const kept=parts.filter(p=>!optional.has(p.heading)||p.lines.join('\n').trim());if(!kept.some(p=>p.heading==='Notes'))kept.push({heading:'Notes',lines:[]});return front+kept.map(p=>(p.heading?'## '+p.heading+'\n\n':'')+p.lines.join('\n').replace(/^\n+|\n+$/g,'')).join('\n\n').trim()+'\n';}
-// Read real headings only: a heading inside a fenced example is statement text.
-function sections(raw){const lines=raw.split('\n'),out=[];let fence=null,current=null;
- for(let i=0;i<lines.length;i++){const mark=lines[i].match(/^\s*(`{3,}|~{3,})/);if(mark){if(!fence)fence=mark[1];else if(mark[1][0]===fence[0]&&mark[1].length>=fence.length)fence=null;continue;}const h=!fence&&lines[i].match(/^(#{2,3}) (.+?)\s*$/);if(h){if(current)current.end=i;current={title:h[2],level:h[1].length,start:i,end:lines.length};out.push(current);}}
- return out.map(s=>({...s,text:lines.slice(s.start+1,s.end).join('\n').trim()}));}
-function section(raw,title){const list=sections(raw),s=list.find(s=>s.title===title);if(!s)return '';const lines=raw.split('\n'),end=list.find(h=>h.start>s.start&&h.level<=s.level)?.start??lines.length;return lines.slice(s.start+1,end).join('\n').trim();}
+const frontPattern=/^\uFEFF?---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/;
+function preserveEol(raw,text){return raw.includes('\r\n')?text.replace(/\r?\n/g,'\r\n'):text;}
+function compact(raw){
+ const front=raw.match(frontPattern)?.[0]||'',body=raw.slice(front.length);
+ const lines=body.split(/\r?\n/),heads=sections(body).filter(h=>h.level===2);
+ const kept=[lines.slice(0,heads[0]?.start).join('\n').trimEnd()];
+ for(const [i,h] of heads.entries()){
+  const text=lines.slice(h.start+1,heads[i+1]?.start).join('\n').replace(/^\n+|\n+$/g,'');
+  if(text.trim()||!optional.has(h.title))kept.push('## '+h.title+(text?'\n\n'+text:''));
+ }
+ if(!heads.some(h=>h.title==='Notes'))kept.push('## Notes');
+ return front+preserveEol(raw,kept.filter(Boolean).join('\n\n')+'\n');
+}
+// A fenced example can contain shorter fences or opening markers with info strings.
+function sections(raw){
+ const lines=raw.split(/\r?\n/),out=[];
+ let fence=null,current=null;
+ const front=raw.match(frontPattern)?.[0]||'';
+ for(let i=front.split('\n').length-1;i<lines.length;i++){
+  const mark=lines[i].match(/^ {0,3}(\x60{3,}|~{3,})(.*)$/);
+  if(fence){
+   if(mark&&mark[1][0]===fence[0]&&mark[1].length>=fence.length&&!mark[2].trim())fence=null;
+   continue;
+  }
+  if(mark){fence=mark[1];continue;}
+  const h=lines[i].match(/^(#{2,3}) (.+?)\s*$/);
+  if(!h)continue;
+  if(current)current.end=i;
+  current={title:h[2],level:h[1].length,start:i,end:lines.length};out.push(current);
+ }
+ return out.map(s=>({...s,text:lines.slice(s.start+1,s.end).join('\n').trim()}));
+}
+function section(raw,title){
+ const list=sections(raw),s=list.find(s=>s.title===title);
+ if(!s)return '';
+ const end=list.find(h=>h.start>s.start&&h.level<=s.level)?.start;
+ return raw.split(/\r?\n/).slice(s.start+1,end).join('\n').trim();
+}
 function proposed(raw){return section(raw,'Proposed statement')||section(raw,'Modified statement and assumptions');}
 function published(raw){return section(raw,'Published statement')||section(raw,'Statement');}
 const draftHeadings=['Proposed statement','Changed assumptions','Proof changes'];
@@ -45,6 +77,7 @@ function upgrade(raw,m={}){
  return next;
 }
 function adapt(raw,m={}){
+ if(raw.includes('\r\n'))return preserveEol(raw,adapt(raw.replace(/\r\n/g,'\n'),m));
  raw=upgrade(raw,m);
  const lines=raw.split('\n'),headings=sections(raw),work=headings.find(s=>s.level===2&&s.title==='My work'),end=headings.find(s=>s.start>work.start&&s.level===2)?.start??lines.length;
  const existing=new Set(headings.filter(s=>s.start>work.start&&s.start<end).map(s=>s.title)),missing=draftHeadings.filter(t=>!existing.has(t));
@@ -54,7 +87,8 @@ function adapt(raw,m={}){
 }
 function normalizeResult(raw,m,usage=m.result_usage||'direct'){
  if(m.type!=='research-result'||!['direct','adaptation'].includes(usage))throw Error('Open a saved result first.');
- const front=raw.match(/^---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/);
+ if(raw.includes('\r\n'))return preserveEol(raw,normalizeResult(raw.replace(/\r\n/g,'\n'),m,usage));
+ const front=raw.match(frontPattern);
  if(!front)throw Error('Missing result metadata.');
  const body=raw.slice(front[0].length),next=usage==='adaptation'?adapt(body,m):upgrade(body,m);
  const header=front[0].replace(/^(?:result_usage|result_layout):.*(?:\r?\n|$)/gm,'');

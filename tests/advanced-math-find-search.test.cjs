@@ -27,3 +27,17 @@ test('a single blackboard symbol does not match letters buried in words',()=>{
  const rows=[make('Zero','factorization'),make('Group','SL₂(ℤ)')];
  for(const q of ['\\ZZ','ℤ','\\mathbb{Z}'])assert.deepEqual(find(rows,q).map(r=>r.title),['Group']);
 });
+test('Unicode powers, Greek letters and comparison aliases match their TeX forms',()=>{
+ for(const [raw,tex] of [['xⁿ','x^{n}'],['x⁻¹','x^{-1}'],['Γ','\\Gamma'],['a ≠ b','a \\ne b']]){
+  assert.equal(canonical(raw),canonical(tex));
+  assert.equal(find([make('Example',raw)],tex).length,1);
+ }
+});
+test('single variable queries find indexed variables and distinguish blackboard symbols',()=>{
+ const rows=[make('Word','extra'),make('Index','$x_1$'),make('Plain','z'),make('Ring','ℤ')];
+ assert.deepEqual(find(rows,'x').map(h=>h.title),['Index']);
+ assert.equal(find([make('Indexed','x₁')],'x').length,1);
+ assert.notEqual(canonical('Γ'),canonical('γ'));
+ for(const q of ['\\ZZ','\\mathbb{Z}','ℤ'])assert.deepEqual(find(rows,q).map(h=>h.title),['Ring']);
+ assert.deepEqual(find(rows,'z').map(h=>h.title),['Plain']);
+});

@@ -82,18 +82,8 @@ Use **Pinned** for reminders, a [[Help/Project review|review sheet]] for project
 
 ## LaTeX export
 
-On Windows, use **Save export**. Right-click the saved export, choose **Edit LaTeX**, then press **Ctrl+S** to save edits. Use **Show in File Explorer** and compile the source in a trusted LaTeX editor. Built-in PDF preview and compilation are macOS features.
-
-On each Mac, open **Home → More → PDF setup**. If the compiler is missing, install Tectonic in Terminal with `brew install tectonic` and choose **Check again**. When needed, choose **Prepare packages** while online. Wait for the offline sample to pass. This step uses only a fixed example. Your exports compile offline, so extra packages in edited source must already be cached.
-
-Choose **Home → More → Export LaTeX**, select items in order and choose **Preview LaTeX**. Check the private material and transcription warnings. Notebook entries always include their text.
-
-- On macOS, **Compile PDF** saves a new folder under **Exports** and opens **main.pdf** in another tab. It uses Tectonic offline on this computer. Each Mac needs the compiler and cached LaTeX packages.
-- **Save export** saves the same source files without compiling. Keep **main.tex** and any excerpt images together. The bibliography is built in. Use **references.bib** to reuse the records in another manuscript.
-
-On macOS, **Preview PDF** lets you check the pages before saving. Choose **Back to source** to return. Your selections stay checked during this session until you use **Clear selection**.
-
-In **Library folders → Exports**, click a title to open the PDF or edit its source if it has no PDF yet. Choose **Edit** beside a PDF, or right-click an export in **Files → Edit LaTeX**. **Save changes** updates the source alone. On macOS, **Compile PDF** saves the edits and updates the PDF in that export. Changes here do not edit your original notes.
+Choose **Home → More → Export LaTeX**. Select your notes and results, preview the LaTeX or BibTeX and choose **Save export**. Keep **main.tex**, **references.bib** when present and the excerpt images together. Open **main.tex** in your TeX editor or upload the files to Overleaf after checking for private material. The plugin uploads nothing.
+In **Exports**, right-click an export and choose **Edit LaTeX**. Save with Cmd+S or Ctrl+S. Use **Show in Finder** or **Show in File Explorer** to locate the source. Existing PDFs are preserved.
 
 Edit the suggested export name in the preview if needed. The date and a number for repeated exports are added automatically. Under **Files → Exports**, click a title to open the PDF or preview the saved LaTeX source. Use the arrow to see the files.
 

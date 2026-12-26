@@ -39,3 +39,28 @@ test('blackboard symbols export both in prose and inside existing math',()=>{
  const {latex}=require('../src/tex-format');
  assert.equal(latex('ℤ and $x∈ℤ$').trim(),'$\\mathbb{Z}$ and $x∈\\mathbb{Z}$');
 });
+test('trimmed result identities retain one adapted memo and expose duplicate identities',()=>{
+ const a=result('a',' b ','b'),b=result(' b '),memo={...edge(b),status:'adapt'};
+ a.m.proof_dependencies=[memo];
+ const before=structuredClone(a),g=G.graph([a,b]);
+ assert.deepEqual(G.edges(a.m),[memo]);assert.deepEqual(g.incoming('r:b'),[a]);
+ g.validate(a,G.edges(a.m));assert.deepEqual(a,before);
+ assert.equal(G.graph([b,result('b')]).get('r:b'),null);
+ assert.throws(()=>G.edges({...a.m,proof_dependencies:[memo,{...memo,target:' r:b '}]}),/Unrecognized/);
+ assert.throws(()=>G.edges({...a.m,uses_results:[]}),/no matching/);
+});
+test('damaged branches do not hide cycles or block unrelated proofs',()=>{
+ const root=result('root'),a=result('a','bad','c'),bad=result('bad'),c=result('c','root'),other=result('other');
+ bad.m.proof_dependencies=[null];
+ const g=G.graph([root,a,bad,c,other]),link={target:'r:a',status:'check',assumptions:''};
+ assert.equal(G.stamp(bad),null);assert.throws(()=>G.edges(bad.m),/Unrecognized/);
+ assert.ok(g.walk('r:a').has('r:root'));assert.throws(()=>g.validate(root,[link]),/Circular/);
+ c.m.uses_results=[];
+ assert.throws(()=>g.validate(root,[link]),/Cannot verify/);
+ g.validate(root,[edge(other)]);
+ root.m.uses_results=['a'];g.validate(root,[link,edge(other)]);g.validate(root,[]);
+});
+test('long proof chains traverse without exhausting the call stack',()=>{
+ const rows=Array.from({length:10000},(_,i)=>result(String(i),String(i+1)));
+ assert.equal(G.graph(rows).walk('r:0').size,10001);
+});

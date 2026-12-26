@@ -5,7 +5,10 @@ function linkDetails(entry,graph){
   return G.edges(entry.m).map(d=>{
    const target=graph.get(d.target);
    const available=graph.eligible(target);
-   const status=!available?'Check dependency':d.status==='check'||d.stamp!==G.stamp(target)?'Check assumptions':d.status==='adapt'?'Needs adaptation':'Use directly';
+   const current=available?G.stamp(target):null;
+   const status=!available?'Check dependency':!current?'Check source links':
+    d.status==='check'||d.stamp!==current?(d.status==='adapt'?'Check assumptions · Needs adaptation':'Check assumptions'):
+    d.status==='adapt'?'Needs adaptation':'Use directly';
    return {text:[available?target.title:'Source unavailable',status,d.assumptions].filter(Boolean).join(' · '),review:status!=='Use directly'};
   });
  }catch{return [{text:'Check links in Proof dependencies.',review:true}];}

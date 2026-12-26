@@ -1,6 +1,5 @@
 const libraryWrites=require('./library-writes');
 const discover=require('./library-discovery');
-const {dedicated:Scope}=require('./library-scope');
 const Desktop=require('./desktop');
 const HighlightGeometry=require('./highlight-geometry');
 const HighlightEditing=require('./highlight-editing');
@@ -28,9 +27,10 @@ class TitleModal extends Modal {
 
 module.exports=class AnnotationWorkflow {
   attachReference(fields,reference){
+    if(reference&&!discover(this.plugin).scope.isReference(reference))throw Error('Choose a paper note inside the library.');
     if(reference)fields.reference=reference;
     const parent=reference?{path:reference,m:this.plugin.fields(this.app.vault.getAbstractFileByPath(reference))}:null;
-    if(Scope.isPrivate({m:fields,parent})){
+    if(discover(this.plugin).scope.isPrivate({m:fields,parent})){
       fields.local_processing_only=true;
       fields.source_kind='draft';
     }
@@ -134,10 +134,7 @@ module.exports=class AnnotationWorkflow {
   pdfMenuComment(source,state,version){
     const marker=state?.annotations.find(mark=>mark.page===source.page&&mark.id===source.annotationId&&source.rect.every((value,i)=>Math.abs(value-mark.rect?.[i])<.15));
     if(!marker||!version)return null;
-    return this.paperNotes(source.file.path,version).find(note=>{
-      const m=this.plugin.fields(note),name=m.pdf_annotation_nm||m.annotation_external_id;
-      return m.source_page===source.page&&(name?name===marker.nm:m.annotation_id===marker.id);
-    });
+    return this.highlightEditing.noteFor({...source,annotationNm:marker.nm,rect:marker.rect},version);
   }
   isAnnotation(file){return discover(this.plugin).annotationPath(file?.path)&&['imported-annotation','research-annotation'].includes(this.plugin.fields(file).type);}
   annotations(){
@@ -430,6 +427,7 @@ module.exports=class AnnotationWorkflow {
     const leaf=this.app.workspace.getLeavesOfType('pdf').find(l=>l.view.containerEl.contains(page));if(!discover(this.plugin).manages(leaf?.view.file))return;
     const selection=window.getSelection();if(selection&&!selection.isCollapsed&&selection.toString().trim())return;
     const number=Number(page.dataset.pageNumber),state=this.plugin.pdfAnnotations.data.pdfStates[leaf.view.file.path];
+    if(!state?.version||!Array.isArray(state.annotations))return;
     const notes=this.annotations().filter(f=>{const m=this.plugin.fields(f);return m.source_pdf===leaf.view.file.path&&m.source_page===number&&m.source_sha256===state?.version;});
     if(!notes.length)return;
     // PDF object IDs can change on save. Resolve the existing note by its
@@ -569,7 +567,7 @@ module.exports=class AnnotationWorkflow {
       const m=this.plugin.fields(f);
       const name=m.pdf_annotation_nm||m.annotation_external_id;
       return m.capture_key===key || (original&&m.source_pdf===source.file.path&&m.source_sha256===version&&m.source_page===source.page&&
-        (original.nm?name===original.nm||!name&&m.annotation_id===original.id:!name&&m.annotation_id===original.id));
+        (original.nm?name===original.nm:!name&&m.annotation_id===original.id));
     });
     const cached=this.created.get(key),existing=previous || (cached&&this.app.vault.getAbstractFileByPath(cached));
     if(existing){await this.plugin.pdfAnnotations.backfill(existing);await this.openForWriting(existing);new Notice('Opened your existing note for this passage.');return existing;}
@@ -708,7 +706,7 @@ module.exports=class AnnotationWorkflow {
     el.addClass('research-annotation-toolbar');
     const m=this.plugin.fields(file);
     const notes=this.paperNotes(m.source_pdf,m.source_sha256),index=notes.findIndex(note=>note.path===file.path),pdf=this.app.vault.getAbstractFileByPath(m.source_pdf);
-    const context=['PDF page '+m.source_page,index>=0?'Comment '+(index+1)+' of '+notes.length:null,Scope.isPrivate(m)?'Local only':null].filter(Boolean).join(' · ');
+    const context=['PDF page '+m.source_page,index>=0?'Comment '+(index+1)+' of '+notes.length:null,discover(this.plugin).scope.isPrivate(m)?'Local only':null].filter(Boolean).join(' · ');
     const alerts=el.createDiv({cls:'rl-page-alerts'});
     const detached=this.plugin.pdfAnnotations.deletions.links[file.path]?.status==='detached';
     if(detached)alerts.createEl('p',{text:'PDF highlight missing. Your comment is saved.',cls:'research-meta',attr:{role:'status'}});

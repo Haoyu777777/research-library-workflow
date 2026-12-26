@@ -15,12 +15,21 @@ const authorNames=value=>(Array.isArray(value)?value:value?[value]:[]).map(a=>ty
 const authorAliases=value=>(Array.isArray(value)?value:value?[value]:[]).flatMap(a=>{if(typeof a==='string')return [a];const initials=String(a?.given||'').split(/[\s.-]+/).filter(Boolean).map(word=>Array.from(word)[0]).join(' ');return [a?.literal,[a?.given,a?.family].filter(Boolean).join(' '),[a?.family,a?.given].filter(Boolean).join(' '),[initials,a?.family].filter(Boolean).join(' '),[a?.family,initials].filter(Boolean).join(' ')];}).filter(Boolean).join(' ');
 function paperMatches(meta,query,field='any'){const fields={paperTitle:meta.title || '',author:authorAliases(meta.author),filename:[meta.source_pdf,meta.original_relative_path].filter(Boolean).join(' ')};const haystacks=Object.entries(fields).filter(([k])=>field==='any'||k===(field==='title'?'paperTitle':field)).map(([,v])=>bibliographic(v));return terms(query).every(t=>haystacks.some(h=>h.includes(bibliographic(t))));}
 const terms=query=>[...String(query || '').matchAll(/"([^"]+)"|(\S+)/g)].map(m=>normalize(m[1] || m[2])).filter(Boolean);
-const fingerprint=value=>createHash('sha256').update(String(value || '').trim()).digest('hex');
+const digest=value=>createHash('sha256').update(value.trim()).digest('hex');
+const fingerprint=value=>digest(value.replace(/\r\n?/g,'\n'));
+function sameQuestion(saved,text){
+ // Accept pre-normalization Windows hashes until the next explicit status change.
+ return !saved||saved===fingerprint(text)||saved===digest(text.replace(/\r?\n/g,'\r\n'));
+}
 const withoutManaged=text=>String(text || '').replace(/```(?:research-library|bibtex)\s*\n[\s\S]*?```/g,'').replace(/!\[\[[^\]]+\]\]/g,'').trim();
 function sections(body){
  body=PaperLayout.withoutReference(body);
- const result={};let heading='',fence=false;
- for(const line of body.split('\n')){if(/^\s*```/.test(line))fence=!fence;const match=!fence&&line.match(/^##\s+(.+?)\s*$/);if(match){heading=normalize(match[1]);result[heading] ||= '';continue;}result[heading]=(result[heading] || '')+line+'\n';}
+ const result=Object.create(null);let heading='',fence=null;
+ for(const line of body.split('\n')){
+  const mark=line.match(/^ {0,3}(\x60{3,}|~{3,})(.*)$/);
+  if(!fence&&mark)fence=mark[1];
+  else if(fence&&mark&&mark[1][0]===fence[0]&&mark[1].length>=fence.length&&!mark[2].trim())fence=null;
+  const match=!fence&&line.match(/^##\s+(.+?)\s*$/);if(match){heading=normalize(match[1]);result[heading] ||= '';continue;}result[heading]=(result[heading] || '')+line+'\n';}
  for(const key of Object.keys(result))result[key]=withoutManaged(result[key]);return result;
 }
 function questionSections(body){
@@ -46,14 +55,14 @@ function makeEntry(file,raw,m,scope=Scope){
  const relative=scope.relative(file.path);
  if(!relative)return null;
  let type;if(['research-annotation','imported-annotation'].includes(m.type))type='annotation';else if(m.type==='research-result')type='result';else if(scope.isReference(file.path))type=scope.isPrivate({file,m})?'draft':'paper';else if(m.type==='research-project'||m.type==='research-note'||/^(Notes|Proofs)\//.test(relative))type='note';else return null;
- const body=raw.replace(/^---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/,''),parts=sections(body);
+ const body=raw.replace(/^\uFEFF?---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/,'').replace(/\r\n/g,'\n'),parts=sections(body);
  const excluded=new Set(['source passage','your original comment','bibliography','reference details','your annotations','annotations','published statement','statement','source']);
  const ownText=Object.entries(parts).filter(([name])=>!excluded.has(name)).map(([,value])=>value).join('\n').trim();
  return {file,path:file.path,type,m,title:m.annotation_title || m.title || file.basename,parts,ownText,statement:type==='result'?ResultLayout.published(raw):parts['published statement'] || parts.statement || '',proposedStatement:m.result_usage==='adaptation'?ResultLayout.proposed(raw):'',originalComment:m.annotation_comment || '',passage:m.source_text || '',questionSection:questionSections(body),modified:file.stat?.mtime || 0};
 }
 function enrich(entry,parent,projectIDs,scope=Scope){
  const m=entry.m,kind=entry.type==='annotation'?(m.annotation_kind || 'comment'):entry.type==='result'?(m.kind || 'theorem'):(m.review_kind || ''),questionText=entry.questionSection || (kind==='question'?[entry.ownText,entry.originalComment,entry.passage].filter(Boolean).join('\n'):'');
- const hasQuestions=kind==='question'||!!entry.questionSection.trim(),resolved=hasQuestions&&m.question_status==='resolved'&&(!m.resolved_question_hash||m.resolved_question_hash===fingerprint(questionText));
+ const hasQuestions=kind==='question'||!!entry.questionSection.trim(),resolved=hasQuestions&&m.question_status==='resolved'&&sameQuestion(m.resolved_question_hash,questionText);
  const context=parent?.m || m,authors=authorNames(context.author).join(', ');
  const metadata=[entry.title,context.title,authors,m.citekey,context.citekey,context.pdf_version,context.original_relative_path,m.collection,context.collection,...projectIDs].filter(Boolean).join(' ');
  return {...entry,parent,authors,kind,projectIDs,questionText,hasQuestions,resolved,pinned:m.review_pinned===true,dismissed:entry.type==='result'&&m.selection==='dismissed',needsReview:['paper','draft'].includes(entry.type)?m.metadata_status!=='checked':entry.type==='result'&&m.selection==='accepted'&&ResultStatus.transcriptionState(m,entry.statement)!=='checked',localOnly:scope.isPrivate({...entry,parent}),fields:{title:normalize(entry.title),noteTitle:['paper','draft'].includes(entry.type)?'':bibliographic(entry.title),writing:normalize(entry.ownText),statement:normalize(entry.statement),comment:normalize(entry.originalComment),passage:normalize(entry.passage),metadata:normalize(metadata),paperTitle:bibliographic(context.title),author:bibliographic(authorAliases(context.author)),filename:bibliographic([entry.path,context.source_pdf,context.original_relative_path].filter(Boolean).join(' '))}};
@@ -180,12 +189,12 @@ module.exports=class SearchReview {
   this.plugin.addCommand({id:'review-pinned','name':'Review pinned research items',callback:()=>this.plugin.run(()=>this.open({view:'pinned',project:this.plugin.projects.active()}))});
   this.plugin.addCommand({id:'review-questions','name':'Review open research questions',callback:()=>this.plugin.run(()=>this.open({view:'questions',project:this.plugin.projects.active()}))});
   this.plugin.registerEvent(this.app.metadataCache.on('changed',file=>this.queue(file)));
-  this.plugin.registerEvent(this.app.vault.on('modify',file=>{if(file.extension==='md')this.queue(file);}));
-  this.plugin.registerEvent(this.app.vault.on('create',file=>{if(file.extension==='md')this.queue(file);}));
+  this.plugin.registerEvent(this.app.vault.on('modify',file=>{if(file.extension?.toLowerCase()==='md')this.queue(file);}));
+  this.plugin.registerEvent(this.app.vault.on('create',file=>{if(file.extension?.toLowerCase()==='md')this.queue(file);}));
   this.plugin.registerEvent(this.app.vault.on('delete',this.library.watch(file=>{this.forget(file.path);this.emit();})));
   this.plugin.registerEvent(this.app.vault.on('rename',this.library.watch((file,old)=>{
    this.forget(old);
-   if(file.extension==='md')this.queue(file);
+   if(file.extension?.toLowerCase()==='md')this.queue(file);
    else if(!file.extension&&this.library.touches(file.path)){
     for(const note of this.library.markdown())if(note.path.startsWith(file.path+'/'))this.queue(note);
    }
@@ -203,7 +212,7 @@ module.exports=class SearchReview {
   }
  }
  queue(file){
-  if(this.closed||!this.library.indexPath(file.path)||file.extension!=='md')return;
+  if(this.closed||!this.library.indexPath(file.path)||file.extension?.toLowerCase()!=='md')return;
   const path=file.path;
   clearTimeout(this.timers.get(path));
   this.timers.set(path,setTimeout(()=>{
@@ -217,14 +226,14 @@ module.exports=class SearchReview {
  }
  async indexFile(file){
   const path=file.path,vault=this.app.vault;
-  if(this.closed||!this.library.indexPath(file.path)||file.extension!=='md'||vault.getAbstractFileByPath(path)!==file)return;
+  if(this.closed||!this.library.indexPath(file.path)||file.extension?.toLowerCase()!=='md'||vault.getAbstractFileByPath(path)!==file)return;
   clearTimeout(this.timers.get(path));this.timers.delete(path);
   const token={};this.reads.set(path,token);
   const current=()=>!this.closed&&this.reads.get(path)===token&&file.path===path&&vault.getAbstractFileByPath(path)===file;
   try{
    const raw=await vault.read(file);
    if(!current())return;
-   const m=parseYaml(raw.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/)?.[1] || '') || {},entry=this.library.validSources(m)?makeEntry(file,raw,m,this.library.scope):null;
+   const m=parseYaml(raw.match(/^\uFEFF?---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/)?.[1] || '') || {},entry=this.library.validSources(m)?makeEntry(file,raw,m,this.library.scope):null;
    if(entry)this.records.set(path,entry);else this.records.delete(path);
    this.failures.delete(path);
   }catch(error){if(current()){this.records.delete(path);this.failures.set(path,error.message);}}

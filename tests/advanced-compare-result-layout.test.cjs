@@ -39,3 +39,17 @@ test('new and upgraded adaptations keep one editable line below each draft headi
   }
  }
 });
+test('compaction and adaptation preserve BOM, Windows line endings and fenced examples',()=>{
+ const raw='\uFEFF'+(legacy+'\n## Open questions\n\n').replace(/\n/g,'\r\n');
+ const compact=L.compact(raw),next=L.normalizeResult(raw,metadata,'adaptation');
+ for(const result of [compact,next]){
+  assert(result.startsWith('\uFEFF---\r\n'));
+  assert(!/(?<!\r)\n/.test(result));
+  assert.equal(L.published(result),L.published(legacy));
+ }
+ assert(!compact.includes('## Open questions'));
+ assert.equal(L.normalizeResult(next,metadata,'adaptation'),next);
+ const example='## Statement\n~~~text\n~~~other\n## Notes\nexample\n~~~\n## My work\n';
+ assert.deepEqual(L.sections(example).map(s=>s.title),['Statement','My work']);
+ assert(L.published(example).includes('## Notes'));
+});

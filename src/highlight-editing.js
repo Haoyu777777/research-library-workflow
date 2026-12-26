@@ -9,8 +9,8 @@ function sameShape(a,b){
 }
 function readShape({dict}){
  const context=dict.context;
- const quads=dict.get(context.obj('QuadPoints'))?.asArray?.().map(n=>n.asNumber())||[];
- return {quads,rects:Geometry.fromQuads(quads),nm:dict.get(context.obj('NM'))?.decodeText?.()||null};
+ const quads=(dict.lookup?.(context.obj('QuadPoints'))??dict.get(context.obj('QuadPoints')))?.asArray?.().map(n=>n.asNumber())||[];
+ return {quads,rects:Geometry.fromQuads(quads),nm:(dict.lookup?.(context.obj('NM'))??dict.get(context.obj('NM')))?.decodeText?.()||null};
 }
 const sameQuads=(a,b)=>a.length===b.length&&a.every((value,i)=>Math.abs(value-b[i])<.000001);
 class ChooseHighlight extends Modal{
@@ -76,7 +76,8 @@ module.exports=class HighlightEditing{
   return this.flow.paperNotes(source.file.path,version).find(note=>{
    const m=this.plugin.fields(note),name=m.pdf_annotation_nm||m.annotation_external_id;
    if(Number(m.source_page)!==source.page)return false;
-   return source.annotationNm&&name?name===source.annotationNm:String(m.annotation_id)===String(source.annotationId);
+   return source.annotationNm||name?name===source.annotationNm:!!source.annotationId&&String(m.annotation_id)===String(source.annotationId)&&
+    source.rect?.length===4&&m.annotation_rect?.length===4&&source.rect.every((v,i)=>Math.abs(v-m.annotation_rect[i])<.15);
   });
  }
  async extensionCandidates(selection,requireGrowth=false){
@@ -84,7 +85,7 @@ module.exports=class HighlightEditing{
   const state=await owner.deletions.inspect(selection.file);
   if(owner.deletions.versionForState(selection.file,state)!==version)throw Error('The source PDF changed. Select the passage again.');
   for(const [index,mark] of state.annotations.filter(a=>a.page===selection.page&&a.subtype==='/Highlight').entries()){
-   const source={file:selection.file,page:selection.page,annotationId:mark.id,annotationNm:mark.nm,revision:state.currentHash};
+   const source={file:selection.file,page:selection.page,annotationId:mark.id,annotationNm:mark.nm,rect:mark.rect,revision:state.currentHash};
    const rs=await this.rects(source).catch(()=>[]);
    if(!rs.length||!Geometry.covers(selection.rects,rs)||requireGrowth&&Geometry.covers(rs,selection.rects,.05))continue;
    const note=this.noteFor(source,version);
@@ -108,7 +109,7 @@ module.exports=class HighlightEditing{
    if(!mark||source.rect&&!source.rect.every((v,i)=>Math.abs(v-mark.rect?.[i])<.15)){
     throw Error('The PDF highlight changed. Reopen the PDF and choose it again.');
    }
-   source={...source,annotationNm:mark.nm,revision:state.currentHash};
+   source={...source,annotationNm:mark.nm,rect:mark.rect,revision:state.currentHash};
    note ||= this.noteFor(source,owner.deletions.versionForState(source.file,state));
   }
   if(note){
@@ -197,6 +198,7 @@ module.exports=class HighlightEditing{
   note ||= this.noteFor(source,version);
   if(note)await this.flushReadyNote(note);
   const m=note?await this.fields(note):null;if(m&&m.source_sha256!==version)throw Error('The source version changed. The highlight was kept.');
+  if(note&&!m?.excerpt_image)throw Error('The source snapshot is missing. The highlight was kept.');
   const {rects:previous,quads:previousQuads,nm:existingNm,pageBounds}=await this.readHighlight(source);
   if(selection&&!Geometry.covers(selection.rects,previous))throw Error('Include the entire existing highlight in your new selection.');
   const quadPoints=rects=>owner.plus.lib.highlight.geometry.rectsToQuadPoints(rects);
@@ -215,7 +217,7 @@ module.exports=class HighlightEditing{
    rects=Geometry.padTextRects(rects,pageBounds);
   }
   const rect=Geometry.bounds(rects);
-  if(Object.values(this.operations).some(op=>op.pdf===source.file.path&&(op.nm===source.annotationNm||op.annotationId===source.annotationId)))throw Error('Finish the pending highlight update before changing this mark again.');
+  if(Object.values(this.operations).some(op=>op.pdf===source.file.path&&(op.nm&&op.nm===source.annotationNm||op.annotationId&&op.annotationId===source.annotationId)))throw Error('Finish the pending highlight update before changing this mark again.');
   const op={id:crypto.randomUUID(),pdf:source.file.path,version,page:source.page,annotationId:source.annotationId,nm:existingNm,newNm:existingNm||'research-'+crypto.randomUUID(),previous,previousQuads,nextQuads:quadPoints(rects),rects,rect,note:note?.path||null,oldExcerpt:m?.excerpt_image||null,oldCaptureKey:m?.capture_key||null,selection:selection?{text:selection.text,sourceLink:selection.sourceLink}:null,stage:'prepared'};
   this.operations[op.id]=op;await this.save();const result=await this.finishOperation(op);new Notice(aligned?'Highlight realigned.':selection?'Highlight extended. Your comment was kept.':'Highlight made uniform.');return result;
  }
@@ -228,7 +230,20 @@ module.exports=class HighlightEditing{
    if(op.note&&!note)throw Error('The linked note is unavailable. Restore it before finishing this update.');
    let m=note?await this.fields(note):null;if(note&&(m.source_pdf!==op.pdf||m.source_sha256!==op.version||Number(m.source_page)!==op.page))throw Error('The note now points to a different source.');
    const io=owner.install();
-   const target=doc=>{const page=doc.getPage(op.page-1),found=owner.find(page,op.annotationId,op.newNm)||owner.find(page,op.annotationId,op.nm||undefined);if(!found)throw Error('The highlight is missing. Restore it before retrying.');return found;};
+   const target=(doc,before)=>{
+    const page=doc.getPage(op.page-1);
+    const found=owner.find(page,op.annotationId,op.newNm)||(!op.nm&&owner.find(page,op.annotationId));
+    if(!found)throw Error('The highlight is missing. Restore it before retrying.');
+    const d=found.dict,c=d.context,shape=readShape(found);
+    if(String((d.lookup?.(c.obj('Subtype'))??d.get(c.obj('Subtype'))))!=='/Highlight'||(shape.nm||op.nm)&&shape.nm!==op.newNm)
+     throw Error('The highlight identity changed.');
+    if(before?.annotations){
+     if(!shape.nm&&before.annotations.some(a=>a.nm===op.newNm))throw Error('Ambiguous highlight identity.');
+     const matches=before.annotations.filter(a=>shape.nm?a.nm===shape.nm:a.id===op.annotationId&&!a.nm);
+     if(matches.length!==1||matches[0].page!==op.page||matches[0].subtype!=='/Highlight')throw Error('Ambiguous highlight identity.');
+    }
+    return found;
+   };
    const isPrevious=shape=>op.previousQuads?sameQuads(shape.quads,op.previousQuads):sameShape(shape.rects,op.previous);
    const isUpdated=shape=>op.nextQuads?sameQuads(shape.quads,op.nextQuads):sameShape(shape.rects,op.rects);
    const verifyShape=(shape,prepared)=>{
@@ -237,10 +252,23 @@ module.exports=class HighlightEditing{
    const current=await io.read(file,doc=>readShape(target(doc)));
    verifyShape(current,op.stage==='prepared');
    if(current.nm&&current.nm!==op.newNm)throw Error('The highlight identity changed.');
-   if(!current.nm){await io.process(file,doc=>{if(owner.activeVersions.get(file.path)!==op.version)throw Error('The source version changed.');const found=owner.find(doc.getPage(op.page-1),op.annotationId,op.nm||undefined);if(!found)throw Error('The highlight is missing.');const c=found.dict.context,author=found.dict.get(c.obj('T'));owner.setString(found.dict,'NM',op.newNm);if(author)found.dict.set(c.obj('T'),author);else found.dict.delete(c.obj('T'));});}
+   if(op.stage==='prepared'||!current.nm){
+    await io.process(file,(doc,before)=>{
+     if(owner.activeVersions.get(file.path)!==op.version)throw Error('The source version changed.');
+     const found=target(doc,before),shape=readShape(found);
+     verifyShape(shape,op.stage==='prepared');
+     if(shape.nm!==current.nm)throw Error('The highlight identity changed.');
+     const dict=found.dict,c=dict.context;
+     if(!shape.nm)owner.setString(dict,'NM',op.newNm);
+     if(!isUpdated(shape)){
+      dict.set(c.obj('QuadPoints'),c.obj(op.nextQuads||owner.plus.lib.highlight.geometry.rectsToQuadPoints(op.rects)));
+      dict.set(c.obj('Rect'),c.obj(op.rect));dict.set(c.obj('CA'),c.obj(.3));dict.delete(c.obj('AP'));
+     }
+    });
+    op.stage='pdf-saved';await this.save();
+   }
    op.nm=op.newNm;
    if(note){await this.flushReadyNote(note);m=await this.fields(note);if(m.capture_key!==op.oldCaptureKey&&m.capture_key!==op.captureKey&&op.oldCaptureKey)throw Error('The note capture changed after this update was interrupted.');await this.plugin.update(note,{pdf_annotation_nm:op.nm});m=await this.fields(note);await this.bindLegacyResults(note,m);}
-   if(op.stage==='prepared'){await io.process(file,doc=>{if(owner.activeVersions.get(file.path)!==op.version)throw Error('The source version changed.');const found=owner.find(doc.getPage(op.page-1),op.annotationId,op.nm);if(!found)throw Error('The highlight is missing.');verifyShape(readShape(found),true);const d=found.dict,c=d.context;d.set(c.obj('QuadPoints'),c.obj(op.nextQuads||owner.plus.lib.highlight.geometry.rectsToQuadPoints(op.rects)));d.set(c.obj('Rect'),c.obj(op.rect));d.set(c.obj('CA'),c.obj(.3));d.delete(c.obj('AP'));});op.stage='pdf-saved';await this.save();}
    if(note){
     if(!op.excerpt||!this.app.vault.getAbstractFileByPath(op.excerpt)){op.excerpt=await this.renderExcerpt(file,op);await this.save();}
     const excerpt=op.excerpt;

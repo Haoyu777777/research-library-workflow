@@ -28,7 +28,9 @@ async function preview(vault,root,guides,platform=process.platform){
  const plan=layout(scope,guides);
  const base=vault.adapter?.getBasePath?.()||vault.adapter?.basePath;
  if(!base||!path.isAbsolute(base))return {error:'Use a local desktop vault to check folders.'};
- if(platform==='win32'&&plan.notes.some(n=>base.length+1+n.length>240))
+ // Reserve a paper folder, a nested comment and the temporary rename stem.
+ if(platform==='win32'&&(base.length+scope.paths.annotations.length+2+52+24>240||
+    plan.notes.some(n=>base.length+1+n.length>240)))
   return {error:'Choose a shorter path so the library files fit on Windows.'};
  try{
   let current=base,relative='';
@@ -88,7 +90,7 @@ async function locate(vault,setup,parse){
 async function install(plugin,root,guides){
  if(plugin.initializing||plugin.activeCore||plugin.activating||plugin.libraryScope)throw Error('Setup is already running or a library is active.');
  plugin.initializing=true;
- const vault=plugin.app.vault,created=[];
+ const vault=plugin.app.vault,created=[],folders=[];
  let guard,committing=false;
  try{
   const status=await plugin.setupStatus();
@@ -102,8 +104,8 @@ async function install(plugin,root,guides){
   guard=writes({app:plugin.app,libraryScope:scope});
   const ensure=()=>{if(plugin.disposed||!active())throw Error(mismatch);};
   if(plugin.disposed)throw Error('Setup closed.');
-  directory=await guard.setupRoot();
-  for(const name of plan.folders){ensure();await guard.createFolder(name);}
+  directory=await guard.setupRoot();folders.push(directory);
+  for(const name of plan.folders){ensure();folders.push(await guard.createFolder(name));}
   const files=guideFiles(scope,guides);
   files[scope.paths.review]='---\ntype: research-search\n---\n\n# Search and review\n\n\x60\x60\x60research-library\nsearch-review\n\x60\x60\x60\n';
   files[scope.paths.home]='---\ntype: research-home\nresearch_library_distribution: '+MARKER+'\nresearch_library_id: '+id+'\n---\n\n# Research library\n\n\x60\x60\x60research-library\nhome\n\x60\x60\x60\n';
@@ -130,7 +132,8 @@ async function install(plugin,root,guides){
    try{if((await plugin.storage().inspect()).value)throw Error('Settings changed. Keep the new folder and reopen setup.');}
    catch{throw Error('Check the new folder and settings before retrying. Setup files were kept.');}
   }
-  if(created.length)await plugin.rollbackSetup(created,error,guard);
+  try{if(created.length)await plugin.rollbackSetup(created,error,guard);}
+  finally{if(folders.length)await guard.removeCreatedFolders(folders);}
   throw error;
  }finally{plugin.initializing=false;}
  if(!plugin.disposed)await plugin.activate();

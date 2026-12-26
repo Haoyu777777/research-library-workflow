@@ -5,28 +5,44 @@ const scripts=new RegExp('['+sub+']+|['+sup+']+','gu');
 const script=t=>(sub.includes(t[0])?'_':'^')+'{'+t.normalize('NFKC').replaceAll('−','-')+'}';
 const blackboard=c=>'\\mathbb{'+({'ℤ':'Z','ℚ':'Q','ℝ':'R','ℂ':'C','ℕ':'N','𝔽':'F'})[c]+'}';
 function prose(text){
- return esc(text).replace(/[ℤℚℝℂℕ𝔽]/gu,c=>'$'+blackboard(c)+'$').replace(new RegExp('([a-zA-Z]?)(['+sub+sup+']+)','gu'),(_,base,t)=>'$'+(base||'{}')+t.replace(scripts,script)+'$');
+ const groups=new RegExp('\\b(SL|GL|PSL|PGL|SO|Sp)(['+sub+']+)\\(([ℤℚℝℂℕ𝔽])\\)','gu');
+ const symbols=new RegExp('([ℤℚℝℂℕ𝔽])(['+sub+sup+']*)|([a-zA-Z]?)(['+sub+sup+']+)','gu');
+ const ordinary=t=>esc(t).replace(symbols,(_,symbol,powers,base,t)=>'$'+(symbol?blackboard(symbol):base||'{}')+(powers??t).replace(scripts,script)+'$');
+ let out='',start=0;
+ for(const m of text.matchAll(groups)){
+  out+=ordinary(text.slice(start,m.index))+'$\\mathrm{'+m[1]+'}'+script(m[2])+'('+blackboard(m[3])+')$';
+  start=m.index+m[0].length;
+ }
+ return out+ordinary(text.slice(start));
 }
-function latex(raw,link=()=>null,citation=null){
+function inlineText(text){
+ return latex(text.replace(/\s+/g,' '),null,null,true);
+}
+function latex(raw,link=()=>null,citation=null,single=false){
  const text=raw.replace(/\r\n?/g,'\n').replace(/^\x60{3}(?:research-library|bibtex)[^\n]*\n[\s\S]*?^\x60{3}[ \t]*$/gm,'')
   .replace(/!\[\[.*?\]\]/g,'').replace(/\u0000/g,'');
  const tokens=[];
  // Hold math, links and citations intact while parsing headings and list markers.
- const plain=text.replace(/\$\$[\s\S]*?(?<!\\)\$\$|(?<!\\)\$(?!\$)[^\n$]*(?<!\\)\$|\\\[[\s\S]*?\\\]|\\\(.+?\\\)|\[\[[^\]\n]+\]\]|\\cite(?:\[[^\]\n]*\])?\{[a-zA-Z0-9:+_./, -]+\}/g,part=>{
+ const plain=text.replace(/\\\\|\\\$|\$\$(?:\\[\s\S]|[^\\$]|\$(?!\$))*\$\$|\$(?!\$)(?:\\[^\n]|[^\\\n$])*\$|\\\[[\s\S]*?\\\]|\\\([\s\S]*?\\\)|\[\[[^\]\n]+\]\]|\\cite(?:\[(?:[^\[\]\n]|\[[^\]\n]*\])*\])?\{[a-zA-Z0-9:+_./, -]*\}/g,part=>{
   let value=part;
   if(part.startsWith('\\cite')){
-   const keys=part.match(/\{([^{}]+)\}$/)[1];
-   if(citation)for(const key of keys.split(','))citation(key.trim());
-   const locator=part.match(/^\\cite\[([^\]]*)\]/);
+   const keys=part.match(/\{([^{}]*)\}$/)[1];
+   if(citation){
+    if(keys.split(',').some(k=>!k.trim()))throw Error('Check the empty citation key.');
+    for(const key of keys.split(','))citation(key.trim());
+   }
+   const locator=part.match(/^\\cite\[(.*)\]\{/);
    if(!citation)value=prose(part);
    else if(locator)value='\\cite['+prose(locator[1])+']{'+keys+'}';
   }else if(part.startsWith('[[')){
    const [path,alias]=part.slice(2,-2).split('|'),key=link?.(path.split('#')[0]);
    value=prose(alias||path.split('/').pop().split('#')[0])+(key?'~\\cite{'+key+'}':'');
-  }else value=part.replace(/[ℤℚℝℂℕ𝔽]/gu,blackboard).replace(scripts,script);
+  }else value=part.replace(new RegExp('_(['+sub+']+)|[\\^](['+sup+']+)','gu'),(_,low,high)=>low||high).replace(/[ℤℚℝℂℕ𝔽]/gu,blackboard).replace(scripts,script);
+  if(single&&(value.startsWith('$$')||value.startsWith('\\[')))value='$'+value.slice(2,-2).trim()+'$';
   return '\0'+(tokens.push(value)-1)+'\0';
  });
  const inline=t=>prose(t).replace(/\*\*([^*\n]+)\*\*/g,'\\textbf{$1}').replace(/\0(\d+)\0/g,(_,i)=>tokens[Number(i)]);
+ if(single)return inline(plain).trim();
  const out=[];let list='';
  const end=()=>{if(list)out.push('\\end{'+list+'}');list='';};
  for(const line of plain.split('\n')){
@@ -43,18 +59,42 @@ function latex(raw,link=()=>null,citation=null){
  }
  end();return out.join('\n').trim();
 }
-function commands(raw,body){
- const defs=raw.split(/\r?\n/).filter(l=>/^\\(?:newcommand|providecommand|DeclareMathOperator)\{\\[A-Za-z]+\}/.test(l));
- const used=new Set();
- for(let n=0;n<=defs.length;n++){
-  const count=used.size;
-  for(const line of defs){
-   const name=line.match(/\{\\([A-Za-z]+)\}/)[1];
-   if(!used.has(line)&&new RegExp('\\\\'+name+'(?![A-Za-z])').test(body)){used.add(line);body+='\n'+line;}
-  }
-  if(count===used.size)break;
+// Read complete definitions only. Ignore braces in comments and escaped delimiters.
+function definitionEnd(text,start){
+ let depth=0;
+ for(let i=start;i<text.length;i++){
+  if(text[i]==='\\'){i++;continue;}
+  if(text[i]==='%'){
+   i=text.indexOf('\n',i);
+   if(i<0)break;
+  }else if(text[i]==='{')depth++;
+  else if(text[i]==='}'&&!--depth)return i+1;
  }
- return defs.filter(l=>used.has(l)).join('\n');
+ return -1;
+}
+function commands(raw,body){
+ const source=raw.replace(/\r\n?/g,'\n'),defs=[];
+ const head=/^[ \t]*\\(?:newcommand|renewcommand|providecommand|DeclareMathOperator)\*?\s*(?:\{\s*\\([A-Za-z]+)\s*\}|\\([A-Za-z]+))\s*(?:\[\d\]\s*(?:\[[^\]\n]*\]\s*)?)?\{/gm;
+ let match;
+ while((match=head.exec(source))){
+  const name=match[1]||match[2],end=definitionEnd(source,head.lastIndex-1);
+  defs.push({name,text:end<0?null:source.slice(match.index,end)});
+  if(end<0)break;
+  head.lastIndex=end;
+ }
+ const needed=new Set();
+ function collect(text){
+  for(const m of text.matchAll(/\\([a-zA-Z]+)/g))needed.add(m[1]);
+ }
+ collect(body);
+ for(let count=-1;count!==needed.size;){
+  count=needed.size;
+  for(const def of defs)if(needed.has(def.name)){
+   if(!def.text)throw Error('Incomplete definition for \\'+def.name+' in Math commands.');
+   collect(def.text);
+  }
+ }
+ return defs.filter(d=>needed.has(d.name)).map(d=>d.text).join('\n');
 }
 function document(body,defs,bib){
  const preamble=String.raw`\documentclass[11pt]{article}
@@ -77,4 +117,4 @@ function document(body,defs,bib){
   \ifdim\RLwidth>\linewidth #1\else\scalebox{1.4}{#1}\fi\par\endgroup\nopagebreak}`;
  return [preamble,commands(defs,body+bib),'\\begin{document}',body,bib?'\\begin{thebibliography}{99}\n'+bib+'\n\\end{thebibliography}':'','\\end{document}\n'].filter(Boolean).join('\n\n');
 }
-module.exports={latex,commands,document};
+module.exports={latex,inlineText,commands,document};

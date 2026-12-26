@@ -15,3 +15,23 @@ test('transcription refuses resource links and executable fences while accepting
   assert.throws(()=>validateText(raw),/Markdown/);
  assert.equal(validateText('$x<y$'),'$x<y$');
 });
+
+test('math function types remain valid while hidden resources fail closed',()=>{
+ const {validateText}=load('transcription'),formula='$x < f: A \\to B$';
+ assert.equal(validateText(formula),formula);
+ for(const raw of ['[ref]: https://example.org','[x](https&#58;//example.org)','[x](ht\ttps://example.org)','&lt;img src=x&gt;'])
+  assert.throws(()=>validateText(raw),/Markdown/);
+});
+test('inequalities, set builders and link functions remain valid mathematical prose',()=>{
+ const {validateText}=load('transcription');
+ for(const formula of ['$x<f: A \\to B$','$\\{k<n: k \\text{ odd}\\}$','For $x<y$, let $one = 1$.','$d<link(v)$','$x<y, y>z$'])
+  assert.equal(validateText(formula),formula);
+});
+test('transcription rejects disguised URLs, HTML sources and reference definitions',()=>{
+ const {validateText}=load('transcription');
+ for(const text of ['[click][1]\n\n[1]: https://example.invalid','[x](&#x68;ttps://example.invalid)',
+  '[x](java\tscript:alert(1))','[x](java&#10;script&colon;alert(1))','<picture><source srcset="a"></picture>',
+  '<base href="other">','<form></form>','https://example.invalid','> [r]: local.png',
+  '$\\href{local}{label}$','&lt;picture&gt;','<source>'])
+  assert.throws(()=>validateText(text),/Markdown/,text);
+});

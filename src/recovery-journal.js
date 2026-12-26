@@ -12,11 +12,14 @@ function merge(history,records){
     if(!r?.key||!r.link?.note||!r.link.pdf||typeof r.at!=='string'||!Object.hasOwn(rank,r.status))continue;
     const prior=byKey.get(r.key);
     if(!prior){history.push(r);byKey.set(r.key,r);continue;}
+    if(r.at===prior.at&&(r.pathRevision||0)>(prior.pathRevision||0)){
+      prior.link=r.link;prior.body=r.body;prior.pathRevision=r.pathRevision;
+    }
     if(rank[r.status]>rank[prior.status]){
       prior.status=r.status;
       if(r.restoredAt)prior.restoredAt=r.restoredAt;
     }
-    if(r.keptDeletedAt&&r.at===prior.at&&identity(r.link)===identity(prior.link)
+    if(r.keptDeletedAt&&r.at===prior.at&&(identity(r.link)===identity(prior.link)||r.link.version===prior.link.version&&r.link.nm&&r.link.nm===prior.link.nm)
       &&(!prior.keptDeletedAt||r.keptDeletedAt>prior.keptDeletedAt))prior.keptDeletedAt=r.keptDeletedAt;
     prior.body??=r.body;prior.snapshot??=r.snapshot;
   }
@@ -60,7 +63,7 @@ function scopedRecord(scope,r){
  const l=r?.link;
  if(!scope.under(l?.note,'annotations')||!l.note.endsWith('.md')||!scope.paperPDF(l.pdf))return null;
  if(typeof r.key!=='string'||typeof r.at!=='string'||!Object.hasOwn(rank,r.status))return null;
- const record=select(r,['key','at','status','reason','body','snapshot','restoredAt','keptDeletedAt']);
+ const record=select(r,['key','at','status','reason','body','snapshot','pathRevision','restoredAt','keptDeletedAt']);
  record.link=select(l,['note','pdf','version','page','id','nm','rect','status']);
  return record;
 }
@@ -90,8 +93,9 @@ class Journal {
     this.adapter=plugin.app.vault.adapter;
     this.plugin=plugin;
     this.scope=require('./library-discovery')(plugin).scope;
-    this.dir=plugin.manifest.dir+'/'+namespace(this.scope);
-    this.seen=new Set();this.known=new Map();this.editions=new Map();
+    const dir=plugin.manifest.dir?.replace(/\/+$/,'')||require('./desktop').pluginDir(plugin);
+    this.dir=dir+'/'+namespace(this.scope);
+    this.seen=new Set();this.known=new Map();this.editions=new Map();this.papers=new Set();this.damaged=new Set();
   }
   check(data){
     const setup=data.distributionSetup;
@@ -102,47 +106,74 @@ class Journal {
   index(rows){
     for(const [path,content,version] of rows){
       if(typeof path!=='string'||this.scope.root&&!this.scope.paperPDF(path)||!digest.test(content)||!digest.test(version))continue;
+      this.papers.add(path);
       const k=JSON.stringify([path,content]);
       if(!this.editions.has(k))this.editions.set(k,new Set());
       this.editions.get(k).add(version);
     }
   }
+  hasPaper(path){return this.papers.has(path);}
   version(path,content){
     const ids=this.editions.get(JSON.stringify([path,content]));
     return ids?.size===1?[...ids][0]:null;
   }
-  async read(data){
+  async read(data,{skipDamaged=false}={}){
+    const pending=[],a=this.adapter;
     this.check(data);
-    const a=this.adapter;
-    if(!await a.exists(this.dir))return;
+    if(!await a.exists(this.dir)){this.damaged.clear();return [];}
+    const damaged=[];
     const history=data.annotationDeletionHistory;
+    const keys=new Map(history.map(r=>[r.key,r]));
     for(const p of (await a.list(this.dir)).files.sort()){
       const id=p.split('/').pop().match(/^([a-f0-9]{64})\.json$/)?.[1];
       if(!id||p!==this.dir+'/'+id+'.json'||this.seen.has(p))continue;
       const raw=await a.read(p);
-      if(hash(raw)!==id)throw Error('Incomplete recovery file. Wait for sync to finish and reload.');
-      const batch=JSON.parse(raw);
-      if(batch.schema!==1||!Array.isArray(batch.records)||!Array.isArray(batch.editions))throw Error('Unknown recovery format.');
+      let batch;
+      try{
+       if(hash(raw)!==id)throw Error('Incomplete recovery file. Wait for sync to finish and reload.');
+       batch=JSON.parse(raw);
+       if(batch.schema!==1||!Array.isArray(batch.records)||!Array.isArray(batch.editions)||
+          batch.editions.some(e=>!Array.isArray(e))||batch.records.some(r=>!r?.link||typeof r.key!=='string'||!r.key||
+            typeof r.at!=='string'||!Object.hasOwn(rank,r.status)||typeof r.link.note!=='string'||typeof r.link.pdf!=='string'))throw Error('Unknown recovery format.');
+      }catch(error){if(!skipDamaged)throw error;damaged.push(p);continue;}
       this.check(data);
       if((batch.libraryRoot??'')!==this.scope.root)throw Error('Recovery file belongs to another library.');
       const records=batch.records.map(r=>scopedRecord(this.scope,r)).filter(Boolean);
       if(this.scope.root){
-        const keys=new Map(history.map(r=>[r.key,r]));
+
         for(const r of records){
           const prior=keys.get(r.key);
           if(prior&&!scopedRecord(this.scope,prior))throw Error('Recovery identity belongs to another library.');
         }
       }
+      pending.push({batch,records,p});
+    }
+    this.check(data);
+    const imported=new Map();
+    for(const {batch,records,p} of pending){
       this.index(batch.editions);
-      for(const r of records)this.known.set(r.key,hash(JSON.stringify(r)));
+      for(const r of records){
+        if(!imported.has(r.key))imported.set(r.key,new Set());
+        imported.get(r.key).add(hash(JSON.stringify(r)));
+      }
       merge(history,records);this.seen.add(p);
     }
+    // A merge can combine a rename and a later status. Only skip writing
+    // the result if that exact record already exists on disk.
+    if(imported.size)for(const item of history){
+      const versions=imported.get(item.key);
+      if(!versions)continue;
+      const id=hash(JSON.stringify(scopedRecord(this.scope,item)));
+      if(versions.has(id))this.known.set(item.key,id);
+    }
+    this.damaged=new Set(damaged);
+    return damaged;
   }
   async persist(data){
     this.check(data);
     const editions=[],records=[],known=[];
     for(const [pdf,s] of Object.entries(data.pdfStates)){
-      if(this.scope.root&&!this.scope.paperPDF(pdf)||!digest.test(s.contentHash)||!digest.test(s.version)||this.editions.has(JSON.stringify([pdf,s.contentHash])))continue;
+      if(this.scope.root&&!this.scope.paperPDF(pdf)||!digest.test(s.contentHash)||!digest.test(s.version)||this.editions.get(JSON.stringify([pdf,s.contentHash]))?.has(s.version))continue;
       editions.push([pdf,s.contentHash,s.version]);
     }
     for(const item of data.annotationDeletionHistory){
@@ -152,9 +183,16 @@ class Journal {
       records.push(JSON.parse(raw));known.push([r.key,id]);
     }
     if(!records.length&&!editions.length)return;
-    const raw=JSON.stringify({schema:1,...(this.scope.root?{libraryRoot:this.scope.root}:{}),records,editions}),p=this.dir+'/'+hash(raw)+'.json',a=this.adapter;
+    const batch={schema:1,...(this.scope.root?{libraryRoot:this.scope.root}:{}),records,editions},a=this.adapter;
+    let raw=JSON.stringify(batch),p=this.dir+'/'+hash(raw)+'.json';
+    // A truncated copy may occupy the intended hash path. Keep it intact
+    // and save independently verified local evidence as a separate event.
+    if(this.damaged.has(p)){
+      raw=JSON.stringify({...batch,replacesDigest:hash(raw)});
+      p=this.dir+'/'+hash(raw)+'.json';
+    }
     if(!await a.exists(this.dir))await a.mkdir(this.dir);
-    if(!await a.exists(p))await a.write(p,raw);
+    if(!await a.exists(p))await require('./protected-data').writeJournal(a,p,raw,null);
     if(await a.read(p)!==raw)throw Error('Recovery copy could not be verified. Try again after sync finishes.');
     this.seen.add(p);this.index(editions);
     for(const [key,id] of known)this.known.set(key,id);

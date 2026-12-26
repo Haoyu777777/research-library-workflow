@@ -1,6 +1,5 @@
 const discover=require('./library-discovery');
 const libraryWrites=require('./library-writes');
-const {dedicated:Scope}=require('./library-scope');
 const {Modal,Setting,Notice,parseYaml}=require('obsidian');
 const {randomUUID}=require('crypto');
 const ResultLayout=require('./result-layout');
@@ -50,7 +49,7 @@ module.exports=class ResultWorkflow {
   let snapshot=context.snapshot,current;
   if(snapshot){if(snapshot.reference!==reference||snapshot.pdfPath!==paper.path||snapshot.page!==number)throw Error('The selected paper or page differs from the captured passage. Reopen Save a result from that passage.');current=await p.transcription.validateSnapshot(snapshot);}
   const version=await p.pdfAnnotations.versionFor(paper.file);if(snapshot&&version!==snapshot.version)throw Error('The PDF version changed. Reopen Save a result from the current passage.');const sourceLink=snapshot?current.sourceLink:paper.path+'#page='+number;
-  const localOnly=Scope.isPrivate({file,m,pdfPath:paper.path})||Scope.isPrivate(snapshot)||Scope.isPrivate(current);
+  const localOnly=discover(p).scope.isPrivate({file,m,pdfPath:paper.path})||discover(p).scope.isPrivate(snapshot)||discover(p).scope.isPrivate(current);
   const fields={type:'research-result',id,title:title.trim(),kind,project,projects:[project],origin:'user',selection:'accepted',transcription_status:'unchecked',mathematical_status:'not-verified',result_usage:usage,result_layout:2,source_pdf:paper.path,source_sha256:version,source_page:number,source_link:sourceLink,reference,...(snapshot?{source_annotation:snapshot.path,...(snapshot.stableMarker?{source_annotation_marker:snapshot.stableMarker}:{}),excerpt_image:snapshot.imagePath,source_image_sha256:snapshot.imageHash}:{}),...(localOnly?{local_processing_only:true,source_kind:m.record_kind||'draft'}:{})};
   // Source statement stays blank until the user writes/transcribes it. Captured
   // extraction and personal comments are never silently treated as mathematics.

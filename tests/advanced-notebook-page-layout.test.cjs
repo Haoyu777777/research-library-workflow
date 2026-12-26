@@ -38,3 +38,8 @@ test('Paper results are restricted to the selected PDF edition',()=>{
  const m={source_pdf:'a.pdf',source_sha256:'A'},a={entry:{m}},b={entry:{m:{...m,source_sha256:'B'}}};
  assert.deepEqual(forSource([a,b],m),[a]);assert.deepEqual(forSource([a,b],{}),[]);
 });
+test('proof insertion and empty prompts use the note’s existing Windows line endings',()=>{
+ const raw=body.replace(/\n/g,'\r\n');
+ assert.equal(proofPosition(raw).add,'## Possible changes / proof ideas\r\n\r\n');
+ assert.equal(blankRanges(path,raw+'## Open questions\r\n').length,1);
+});

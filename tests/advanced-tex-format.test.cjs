@@ -25,14 +25,6 @@ test('headings and lists are structured without changing display math or inventi
 test('Unicode scripts survive text, wikilink labels, math and combined powers',()=>{
  assert.equal(latex('See [[A|Cᵢ]] and $a₂₁+b⁻¹$ or x₀².',()=> 'Paper'),'See $C_{i}$~\\cite{Paper} and $a_{21}+b^{-1}$ or $x_{0}^{2}$.');
 });
-test('offline compiler diagnostics keep source export available',async()=>{
- const c=require('../src/tex-compile');
- await assert.rejects(c.findCompiler('/nonexistent',[]),/compilation|compil/i);
- assert.match(c.problem('error: main.tex:11: undefined command',true),/line 11/);
- assert.match(c.problem('Missing character: There is no x (U+1D62)',false),/U\+1D62/);
- assert.match(c.problem('package not cached',true),/cached/);
- assert.equal(c.problem('Rerunning TeX',false),'');
-});
 const names=require('../src/tex-names');
 test('Readable export titles use local date, reserve existing labels and preserve duplicate copies',()=>{
  const now=new Date(2026,11,21,23,55);
@@ -53,14 +45,37 @@ test('Old and current LaTeX folders get titles without claiming unrelated direct
  assert.equal(names.describe('Personal - 2026-12-21',tex.replaceAll('RLheading','another')),undefined);
 });
 
-test('A fatal source error takes priority over a first-pass citation warning',()=>{
- const c=require('../src/tex-compile');
- assert.match(c.problem('warning: main.tex:8: Citation One undefined\nerror: main.tex:25: Undefined control sequence',true),/line 25/);
- assert.match(c.problem('Citation One undefined',false),/citation/);
-});
-
 test('Dated folders with a main.tex stay editable after replacing generated headings',()=>{
  assert.equal(names.edited('My chapter - 2026-12-21 (2)').label,'My chapter - 2026-12-21 (2)');
  assert.equal(names.edited('LaTeX-2026-12-21-62c23dd8').label,'LaTeX export - 2026-12-21');
  assert.equal(names.edited('Unrelated'),undefined);
+});
+
+test('blackboard scripts use one math span and redundant script markers are normalized',()=>{
+ assert.equal(latex('ℝⁿ and $x_₁$'),'$\\mathbb{R}^{n}$ and $x_{1}$');
+});
+test('multiline definitions preserve dependencies, stars and unbraced names',()=>{
+ const definitions=String.raw`\providecommand\Base{\mathbb{R}}
+\newcommand*{\Orbit}[1]{
+  \Base^{#1} % } ignored
+}
+\renewcommand\Size[1]{\Orbit{#1}}
+\DeclareMathOperator*{\rank}{rank}`;
+ assert.equal(commands(definitions+'\n\\newcommand{\\Unused}{x}',String.raw`\rank \Size{2}`),definitions);
+ assert.throws(()=>commands('\\newcommand{\\Broken}{x','\\Broken'),/Incomplete definition/);
+});
+test('single-line export fields keep display math inline and omit block formatting',()=>{
+ const {inlineText}=require('../src/tex-format');
+ assert.equal(inlineText('\\[SL_2(Z)\\]'),'$SL_2(Z)$');
+ assert.equal(inlineText('- a\n$$b_2$$'),'- a $b_2$');
+ assert.equal(latex('SL₂(ℤ)'),'$\\mathrm{SL}_{2}(\\mathbb{Z})$');
+});
+test('multiline math, literal dollars and citation locators stay intact',()=>{
+ const math='\\(a_1\n+b_2\\)';
+ assert.equal(latex(math),math);
+ assert.equal(latex('cost \\$5 and $a_1$'),'cost \\$5 and $a_1$');
+ const cite='\\cite[Thm. [A]]{First,Next}',seen=[];
+ assert.equal(latex(cite,null,k=>seen.push(k)),cite);
+ assert.deepEqual(seen,['First','Next']);
+ assert.throws(()=>latex('\\cite{k,}',null,()=>{}),/empty citation/);
 });

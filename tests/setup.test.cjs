@@ -106,3 +106,11 @@ test('Settings appearing during fresh setup abort it without overwriting synced 
   await assert.rejects(plugin.initializeCollection(),/appeared/);
   assert(!files.has('Home.md'));
 });
+
+test('a settings mirror failure after commit keeps the library intact',async()=>{
+ const {plugin,files}=distribution();
+ plugin.manifest.dir='.obsidian/plugins/example';
+ plugin.saveData=async()=>{files.set(plugin.manifest.dir+'/data.json',{});throw Error('mirror failed');};
+ await assert.rejects(plugin.initializeCollection(),/Setup files kept/);
+ assert.ok(files.has('Home.md'));
+});

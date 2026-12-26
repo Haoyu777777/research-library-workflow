@@ -125,3 +125,19 @@ test('folder upgrades recheck Home after backup and never allow an older build t
  assert.match((await make().setupStatus()).reason,/newer/);
  assert.equal((await next.setupStatus()).ready,true);
 });
+test('failed setup removes only empty created folders and allows a clean retry',async t=>{
+ const {vault,make,disk,map}=await fixture(t),p=make(),create=vault.create;
+ vault.adapter.rmdir=(name,recursive)=>{
+  assert.equal(recursive,false);
+  fs.rmdirSync(disk(name));map.delete(name);
+ };
+ vault.create=async(name,text)=>{
+  if(name===home)throw Error('interrupted setup');
+  return create(name,text);
+ };
+ await assert.rejects(Folder.install(p,root,guides),/interrupted setup/);
+ assert(!fs.existsSync(disk(root)));assert(fs.existsSync(disk('Work/Other.md')));
+ vault.create=create;
+ await Folder.install(p,root,guides);
+ assert(fs.existsSync(disk(home)));
+});

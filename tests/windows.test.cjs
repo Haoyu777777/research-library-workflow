@@ -92,11 +92,6 @@ test('ZIP restore preserves hidden settings and Unicode in an isolated workspace
  assert.equal(fs.readFileSync(input,'utf8'),'∆\r\n');
 });
 test('Windows exports and edits LaTeX without exposing or running a compiler',async()=>{
- let calls=0;
- const compiler=win('tex-compile',{child_process:{execFile:()=>calls++}});
- await assert.rejects(compiler.prepare(),/Save export/);
- await assert.rejects(compiler.compile({text:'example',images:[]}),/Save export/);
- assert.equal(calls,0);
  const buttons={},saved=new Map(),source={path:'Exports/Example/main.tex',name:'main.tex'};
  const vault={adapter:{list:()=>({folders:[],files:[]})},createFolder(){},create:(f,s)=>saved.set(f,s),
   getAbstractFileByPath:f=>f===source.path?source:null,read:f=>saved.get(f.path),process:(f,fn)=>saved.set(f.path,fn(saved.get(f.path)))};
@@ -110,9 +105,23 @@ test('Windows exports and edits LaTeX without exposing or running a compiler',as
  saved.set(source.path,'old');
  const editor=new SourceEditor(p,{title:'Example'},source,'old',null);
  editor.onOpen();
- assert(buttons['Show in File Explorer']&&buttons['PDF options']);
+ assert(buttons['Show in File Explorer']&&!buttons['PDF options']);
  assert(!buttons['Preview PDF']&&!buttons['Compile PDF']);
  editor.area.value='new';editor.area.oninput();
  await buttons['Save changes'].click();
  assert.equal(saved.get(source.path),'new');
+});
+test('drive-relative LOCALAPPDATA cannot redirect backups or PDF recovery',async()=>{
+ const home='C:\\Work';
+ assert.equal(D.backupFolder(home,'D:relative',false),D.backupFolder(home,null,false));
+ const checkpoint=win('pdf-checkpoint',{path:path.win32},'\nprocess.env.LOCALAPPDATA="D:relative";');
+ await assert.rejects(checkpoint.directory('C:\\Vault','',true),/Cannot verify/);
+});
+test('Windows paper and note paths leave room for a temporary rename stem',()=>{
+ const vault={adapter:{getBasePath:()=> 'C:\\Vault'}};
+ for(const ext of ['.pdf','.MD']){
+  const dir='p'.repeat(240-8-2-ext.length-24);
+  assert.equal(D.room(vault,dir,ext),24);
+  assert.throws(()=>D.room(vault,dir+'p',ext),/shorter/);
+ }
 });

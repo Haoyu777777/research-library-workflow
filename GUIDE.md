@@ -18,7 +18,7 @@ Use one library per vault. Keep its path, Home properties and plugin settings to
 | --- | --- |
 | I cannot find the plugin in Browse. | Download the [0.5.0 desktop ZIP](https://github.com/Haoyu777777/research-library-workflow/releases/download/0.5.0/research-library-workflow-0.5.0-desktop-alpha.zip). The source ZIP is for developers. |
 | The plugin does not appear after I copy it. | Check that `.obsidian/plugins/research-library-workflow/main.js` exists beside `manifest.json` and `styles.css`. Remove an extra level of nesting if needed. If you changed the vault configuration folder, use its `plugins` directory. Reload Obsidian. |
-| Setup does not offer Create my research library. | Read the reason above the buttons. Enable PDF++, move the default Welcome note outside an empty test vault if needed, then select **Check again**. Keep existing collections intact. |
+| Setup does not offer a new library. | Enable PDF++ and choose **Check again**. In an existing vault, choose **Preview folder**. Keep unrelated notes in place. |
 | I cannot highlight selected text. | Check that PDF++ is enabled and allows native PDF editing. Open an editable local copy of the PDF. Right-click the selected passage and choose **Why can’t I mark this PDF?** for details. |
 | How do I write on an earlier highlight? | Open **Home → Comments**, choose the paper and select **Add comment**. In a comment, **More → Keep highlight only** removes the comment while retaining the mark. |
 | A highlight or link is missing. | Check that the same PDF version is available locally. Open **Home → More → Library Health → Check PDFs**. Compare any saved copies before restoring them. |
@@ -44,16 +44,9 @@ For a recovery check, extract the ZIP into a new empty location outside sync. Ke
 
 Research Library does not provide synchronization. Keep files available offline on both computers, use the same plugin release and finish syncing before switching. Avoid editing a shared PDF on both devices at once. To share a reading position, focus the PDF and run **Save reading place for all devices** (called **Save reading place for both Macs** in 0.2.0).
 
-## Optional PDF compilation
+## LaTeX export
 
-Choose **Home → More → Export LaTeX** to save the source, selected BibTeX entries and images. Open **Edit LaTeX** on a saved export to revise or recompile it.
-
-Windows preview users can save and edit the exported files, then choose **Show in File Explorer** and compile in an external editor. The following steps apply to macOS.
-
-1. Open **Home → More → PDF setup** on each Mac.
-2. If necessary, install [Tectonic](https://formulae.brew.sh/formula/tectonic) separately. With Homebrew, run `brew install tectonic`. The plugin checks the usual Homebrew locations, `~/.local/bin` and `~/.cargo/bin`.
-3. Choose **Check again**. If requested, choose **Prepare packages** while online. Tectonic downloads packages using a built-in example in a temporary folder. This setup step uses no research files.
-4. Once the offline check passes, use **Preview PDF** or **Compile PDF**. Compiling your export uses a temporary folder, macOS isolation and Tectonic’s cached-only and untrusted options. Packages added by hand may need separate preparation.
+Choose **Home → More → Export LaTeX**. Select your notes and results, preview the LaTeX or BibTeX and choose **Save export**. Keep **main.tex**, **references.bib** when present and the excerpt images together. Open **main.tex** in your TeX editor or upload the files to Overleaf after checking for private material. The plugin uploads nothing.
 
 Edit **Help → Math commands** for export definitions. Obsidian renders standard math directly. Custom commands in the editor may need a separate preamble extension such as Extended MathJax.
 

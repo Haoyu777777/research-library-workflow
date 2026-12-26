@@ -1,12 +1,16 @@
 // Normalize spelling variants without trying to prove mathematical equivalence.
-const symbols={ZZ:'ℤ',QQ:'ℚ',RR:'ℝ',CC:'ℂ',NN:'ℕ',FF:'𝔽',alpha:'α',beta:'β',gamma:'γ',delta:'δ',epsilon:'ε',varepsilon:'ε',theta:'θ',lambda:'λ',mu:'μ',nu:'ν',pi:'π',rho:'ρ',sigma:'σ',tau:'τ',phi:'φ',varphi:'φ',omega:'ω',infty:'∞',le:'≤',leq:'≤',ge:'≥',geq:'≥',neq:'≠',times:'×',in:'∈',subseteq:'⊆',to:'→'};
+const symbols={ZZ:'ℤ',QQ:'ℚ',RR:'ℝ',CC:'ℂ',NN:'ℕ',FF:'𝔽',alpha:'α',beta:'β',gamma:'γ',delta:'δ',epsilon:'ε',varepsilon:'ε',theta:'θ',lambda:'λ',mu:'μ',nu:'ν',pi:'π',rho:'ρ',sigma:'σ',tau:'τ',phi:'φ',varphi:'φ',omega:'ω',infty:'∞',le:'≤',leq:'≤',ge:'≥',geq:'≥',ne:'≠',neq:'≠',Gamma:'Γ',Delta:'Δ',Theta:'Θ',Lambda:'Λ',Xi:'Ξ',Pi:'Π',Sigma:'Σ',Phi:'Φ',Psi:'Ψ',Omega:'Ω',times:'×',in:'∈',subseteq:'⊆',to:'→'};
 function canonical(text){
- return String(text||'').replace(/\\(?:mathbb|mathrm|mathbf|mathsf|mathcal|operatorname|text|left|right|big|Big)\b\s*/g,'')
+ return String(text||'').replace(/\\mathbb\s*(?:\{\s*([ZQRCNF])\s*\}|([ZQRCNF])\b)/g,(_,a,b)=>symbols[(a||b).repeat(2)])
+  .replace(/\\(?:mathbb|mathrm|mathbf|mathsf|mathcal|operatorname|text|left|right|big|Big)\b\s*/g,'')
   .replace(/\\([a-zA-Z]+)/g,(_,cmd)=>Object.hasOwn(symbols,cmd)?symbols[cmd]:cmd)
-  .replace(/[⁰¹²³⁴⁵⁶⁷⁸⁹]+/g,x=>'^'+x.normalize('NFKC'))
-  .normalize('NFKC').toLowerCase().replace(/[−–]/g,'-').replace(/>=/g,'≥').replace(/<=/g,'≤')
-  .replace(/\\[,;! ]|[{}$]/g,'').replace(/\s*_\s*/g,'').replace(/\s*([()^=≤≥×∈⊆→])\s*/g,'$1')
-  .replace(/\b(sl|gl|psl|pgl|so|sp)\s+(?=\d|[ndm]\b)/g,'$1').replace(/\s+/g,' ').trim();
+  .replace(/\^?([⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁼⁽⁾ⁱⁿ]+)/gu,(_,x)=>'^'+x.normalize('NFKC'))
+  // Compatibility folding would turn blackboard letters into ordinary variables.
+  .replace(/[^ℤℚℝℂℕ𝔽ΓΔΘΛΞΠΣΦΨΩ]+/gu,part=>part.normalize('NFKC').toLowerCase()).replace(/[−–]/g,'-').replace(/>=/g,'≥').replace(/<=/g,'≤')
+  .replace(/\\[,;! ]|[{}$]/g,'').replace(/\s*_\s*/g,'').replace(/\s*([()^=≤≥≠×∈⊆→])\s*/g,'$1')
+  .replace(/\b(sl|gl|psl|pgl|so|sp)\s+(?=\d|[ndm]\b)/g,'$1')
+  .replace(/\b((?:sl|gl|psl|pgl|so|sp)(?:\d+|[ndm])\()([zqrcnf])\)/g,(_,prefix,k)=>prefix+symbols[k.toUpperCase().repeat(2)]+')')
+  .replace(/\s+/g,' ').trim();
 }
 function index(row){
  const titleKey=canonical(row.title);
@@ -19,15 +23,24 @@ function record(e){
  return index({group,title:e.title,source,entry:e,link:e.m.source_link,values:[[8,e.title],[7,e.statement],[6,e.proposedStatement],[5,e.originalComment],[5,e.ownText],[4,e.passage],[2,e.authors]]});
 }
 function find(rows,q){
- const phrase=canonical(q.replace(/"/g,'')),tokens=canonical(q.replace(/"/g,'')).split(' ').filter(Boolean);
+ const phrase=canonical(q.replace(/"/g,'')),tokens=phrase.split(' ').filter(Boolean);
  if(!tokens.length)return [];
  const terms=q.includes('"')?Array.from(q.matchAll(/"([^"]+)"|([^"]+)/g),m=>m[1]?[canonical(m[1])]:canonical(m[2]).split(' ')).flat().filter(Boolean):tokens;
  if(!terms.length)return [];
+ const letters=new Map(terms.filter(t=>/^[a-z]$/.test(t)).map(t=>[t,new RegExp('(?<![\\p{L}\\p{N}])'+t+'(?![\\p{L}\\p{N}])','u')]));
  return rows.flatMap(row=>{
   const found=new Set();let score=0,preview='',best=0;
   for(const {weight,lines} of row.fields)for(const {key,raw} of lines){
    let n=0,at=-1;
-   for(const t of terms){const i=/^[a-z]$/.test(t)?key.search(new RegExp('(?<![\\p{L}\\p{N}])'+t+'(?![\\p{L}\\p{N}])','u')):key.indexOf(t);if(i<0)continue;found.add(t);n++;if(at<0)at=i;}
+   for(const t of terms){
+    let i=letters.has(t)?key.search(letters.get(t)):key.indexOf(t);
+    // Index folding joins x and its subscript. Check the original boundary
+    // for a variable query without matching the x in an ordinary word.
+    if(i<0&&letters.has(t)&&key.includes(t)&&/[_₀-₉ₐ-ₜᵢⱼ]/u.test(raw))
+     i=raw.toLowerCase().replace(/[₀-₉ₐ-ₜᵢⱼ]/gu,'_').search(letters.get(t));
+    if(i<0)continue;
+    found.add(t);n++;if(at<0)at=i;
+   }
    if(!n)continue;
    const rank=weight*n+(key.includes(phrase)?10:0)+(key===phrase?12:0);
    score=Math.max(rank,score);

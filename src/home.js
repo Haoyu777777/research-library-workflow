@@ -1,4 +1,4 @@
-const {dedicated:Scope}=require('./library-scope');
+const discover=require('./library-discovery');
 const Start=require('./onboarding');
 // One project scope, shared by each Home section and the inline search.
 const tabs=['Papers','Comments','Results','Notebook','Review'];
@@ -59,7 +59,7 @@ function render(p,el,bar,refs,{Search,Reading,menu}){
  button(search,'Filters',()=>advanced({q:input.value}));
  const nav=el.createDiv({cls:'rl-h-tabs',attr:{role:'group','aria-label':'Library sections'}});
  const body=el.createDiv({cls:'rl-h-body'});
- let entries=[],index,highlights=[],busy=false,missing=0,loading=false,timer,ready=false;
+ let entries=[],index,highlights=[],busy=false,missing=0,pass=null,timer,ready=false;
  const active=()=>el.isConnected&&body.parentElement===el;
  const label=(host,text)=>host.createDiv({cls:'rl-home-label',text});
  const info=(host,text)=>host.createDiv({cls:'research-meta',text});
@@ -109,7 +109,7 @@ function render(p,el,bar,refs,{Search,Reading,menu}){
    }
   }
   const tools=body.createDiv({cls:'research-actions rl-home-paperbar'});
-  const drafts=sources.filter(f=>Scope.isPrivate({file:f,m:p.fields(f)})).length;
+  const drafts=sources.filter(f=>discover(p).scope.isPrivate({file:f,m:p.fields(f)})).length;
   tools.createSpan({cls:'rl-home-summary',text:[['paper',sources.length-drafts],['draft',drafts]].map(([word,n])=>n+' '+word+(n===1?'':'s')).join(' · ')});
   if(!hasAdd)button(tools,'Add paper',addPaper,true);
   button(tools,'New folder',newFolder);
@@ -124,10 +124,10 @@ function render(p,el,bar,refs,{Search,Reading,menu}){
  }
  function comments(){
   const files=entries.filter(e=>e.type==='annotation').map(e=>e.file);
-  const groups=aw.groups(files),known=new Set(groups.map(g=>g.pdf));
+  const groups=aw.groups(files),known=new Set(groups.map(g=>JSON.stringify([g.pdf,g.version])));
   const highlightsOnly=sources.filter(f=>{
-   const {path}=p.paperInfo(f);
-   return path&&!known.has(path)&&p.pdfAnnotations.data.pdfStates[path]?.annotations?.some(a=>a.subtype==='/Highlight');
+   const {path}=p.paperInfo(f),version=p.fields(f).source_sha256,cache=p.pdfAnnotations.data.pdfStates[path];
+   return path&&version&&cache?.version===version&&!known.has(JSON.stringify([path,version]))&&cache.annotations?.some(a=>a.subtype==='/Highlight');
   });
   label(body,'Comments and highlights by paper');
   if(!groups.length&&!highlightsOnly.length)info(body,'Open a PDF and select text. Right-click → Highlight or Add comment to collect passages here.');
@@ -172,24 +172,36 @@ function render(p,el,bar,refs,{Search,Reading,menu}){
  }
  let showHighlights;
  async function loadHighlights(){
-  if(loading)return;
-  loading=true;busy=true;
+  // Reuse one pass while typing. Clearing the query cancels it, including
+  // any pending PDF reads, and the next search starts with a fresh index.
+  if(pass)return;
+  const token=pass={},current=()=>pass===token&&active()&&input.value.trim();
+  busy=true;
   const seen=new Set();let notesFor;
-  for(const f of sources){
-   if(!active()||!input.value.trim()){loading=false;busy=false;highlights=[];missing=0;return;}
-   const {file,path}=p.paperInfo(f),version=p.fields(f).source_sha256;
-   if(!path||!file){missing++;continue;}
-   if(seen.has(path))continue;seen.add(path);
-   const cache=p.pdfAnnotations.data.pdfStates[path];
-   if(cache?.annotations&&!cache.annotations.some(a=>a.subtype==='/Highlight'))continue;
-   try{
-    notesFor??=aw.paperNoteLookup();
-    const marks=await aw.highlightRows(file,version,notesFor(path,version),true);
-    if(!marks){missing++;continue;}
-    for(const mark of marks)if(mark.text)highlights.push(Search.math.index({group:'Highlights',mark,title:(p.fields(f).title||f.basename)+' · p'+mark.page,link:mark.sourceLink,values:[[5,mark.text]]}));
-   }catch{missing++;}
+  try{
+   for(const f of sources){
+    if(!current())return;
+    const {file,path}=p.paperInfo(f),version=p.fields(f).source_sha256;
+    if(!path||!file){missing++;continue;}
+    const key=JSON.stringify([path,version]);
+    if(seen.has(key))continue;seen.add(key);
+    const cache=p.pdfAnnotations.data.pdfStates[path];
+    if(cache?.version===version&&cache?.annotations&&!cache.annotations.some(a=>a.subtype==='/Highlight'))continue;
+    try{
+     notesFor??=aw.paperNoteLookup();
+     const marks=await aw.highlightRows(file,version,notesFor(path,version),true);
+     if(!current())return;
+     if(!marks||file.path!==path||p.paperInfo(f).file!==file||p.fields(f).source_sha256!==version){missing++;continue;}
+     for(const mark of marks)if(mark.text)highlights.push(Search.math.index({group:'Highlights',mark,title:(p.fields(f).title||f.basename)+' · p'+mark.page,link:mark.sourceLink,values:[[5,mark.text]]}));
+    }catch{if(current())missing++;}
+   }
+  }finally{
+   if(pass===token){
+    busy=false;
+    if(current())showHighlights?.();
+    else{pass=null;highlights=[];missing=0;}
+   }
   }
-  busy=false;if(active()&&input.value.trim())showHighlights?.();
  }
  function matches(q){
   index??=entries.map(Search.math.record).filter(Boolean);
@@ -229,6 +241,7 @@ function render(p,el,bar,refs,{Search,Reading,menu}){
   if(!ready){info(body,'Loading library…');return;}
   if(s.failures.size)info(body,s.failures.size+' notes could not be indexed.');
   if(input.value.trim()){p.run(loadHighlights);matches(input.value.trim());return;}
+  pass=null;highlights=[];missing=0;busy=false;
   ({Papers:paperPanel,Comments:comments,Results:results,Notebook:notebook,Review:review})[state.tab](restoreFocus);
  }
  input.oninput=()=>{state.q=input.value;clearTimeout(timer);timer=setTimeout(()=>{if(active())p.run(draw);},160);};

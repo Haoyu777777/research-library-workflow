@@ -1,9 +1,7 @@
 const libraryWrites=require('./library-writes');
 const discover=require('./library-discovery');
-const {dedicated:Scope}=require('./library-scope');
 const Desktop=require('./desktop');
 const {Modal,Notice}=require('obsidian');
-const Compiler=require('./tex-compile');
 const Format=require('./tex-format');
 const ResultLayout=require('./result-layout');
 const ResultStatus=require('./result-status');
@@ -28,7 +26,7 @@ async function prepare(p,selected,work){
   await s.indexFile(file);
   const e=s.entry(file.path);
   if(!eligible(e))throw Error('An item changed. Reopen export.');
-  const m=e.m,body=raw.replace(/^---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/,'');
+  const m=e.m,body=raw.replace(/^\uFEFF?---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/,'');
   const render=t=>Format.latex(t,path=>{
    const f=cache.getFirstLinkpathDest(path,file.path);
    if(!scope.contains(f?.path))return '';
@@ -43,10 +41,10 @@ async function prepare(p,selected,work){
    cite(matches[0].file);
   });
   const page=blocks.length&&m.type==='research-note'?'\\clearpage\n':'';
-  const parts=[page+'\\RLheading{'+Format.latex(e.title)+'}'];
-  if(Scope.isPrivate(e))warnings.add('Includes private material. Check before sharing.');
+  const parts=[page+'\\RLheading{'+Format.inlineText(e.title)+'}'];
+  if(discover(p).scope.isPrivate(e))warnings.add('Includes private material. Check before sharing.');
   if(m.type==='research-note'){
-   const note=render(body.replace(/^# .+$/m,''));
+   const note=render(body.replace(/^(?:[ \t]*\r?\n)*# [^\r\n]+/,''));
    if(!note)throw Error('Write some text in '+e.title+' before exporting.');
    parts.push(note);
   }else{
@@ -77,7 +75,7 @@ async function prepare(p,selected,work){
     const own=/^(my work|my proof or argument|my thoughts|proof changes|changed assumptions|proposed statement|modified statement and assumptions|possible changes \/ proof ideas|notes|my understanding)$/i.test(h.title);
     if(!(work&&own)&&!(/^(proof|notation|your notation|proof ingredients|assumptions and conventions|conclusion)$/i.test(h.title)))continue;
     if(own)warnings.add('Includes personal work and draft material.');
-    parts.push('\\subsection*{'+Format.latex(h.title)+(own?' (draft)':'')+'}',render(h.text));
+    parts.push('\\subsection*{'+Format.inlineText(h.title)+(own?' (draft)':'')+'}',render(h.text));
    }
   }
   titles.push(e.title);
@@ -94,7 +92,7 @@ async function prepare(p,selected,work){
   const names=[].concat(m.author||[]).map(a=>typeof a==='string'?a:a.literal||[a.given,a.family].filter(Boolean).join(' ')).join(', ');
   const arxiv=m.arxiv_id||m.arxiv;
   const detail=[names,paper.title,m['container-title']||m.journal,m.issued?.['date-parts']?.[0]?.[0]||m.year,m.DOI||m.doi||(arxiv?'arXiv:'+arxiv:m.pdf_version)].filter(Boolean).join('. ');
-  return '\\bibitem{'+key+'} '+Format.latex(detail.replace(/\$\$[^$]*\$\$|\$[^$]*\$|\\\([^)]*?\\\)|\b(SL|GL|PSL|PGL|Sp)_([a-zA-Z]|\d+)\((Z|R|C|Q)\)/g,(_,g,n,k)=>!g?_:'$\\mathrm{'+g+'}_{'+n+'}(\\mathbb{'+k+'})$'));
+  return '\\bibitem{'+key+'} '+Format.inlineText(detail.replace(/\s+/g,' ').replace(/\$\$[^$]*\$\$|\$[^$]*\$|\\\([\s\S]*?\\\)|\\\[[\s\S]*?\\\]|\b(SL|GL|PSL|PGL|Sp)_([a-zA-Z]|\d+)\((Z|R|C|Q)\)/g,(_,g,n,k)=>!g?_:'$\\mathrm{'+g+'}_{'+n+'}(\\mathbb{'+k+'})$'));
  }).join('\n');
  const text=Format.document(blocks.join('\n\n'),defs?await v.read(defs):'',refs);
  return {text,bib,images,name:Names.suggest(titles),warnings:[...warnings],count:keys.size};
@@ -104,7 +102,6 @@ class ExportModal extends Modal{
  onOpen(){
   const p=this.p,s=p.searchReview,el=this.contentEl;
   this.modalEl.addClass('rl-tex');this.titleEl.setText('Export LaTeX');
-  p.button(el,Desktop.windows?'PDF options':'PDF setup',()=>p.openCompilerSetup());
   const refs=s.references(),rows=[...s.records.keys()].map(k=>s.entry(k,refs)).filter(eligible).sort((a,b)=>a.title.localeCompare(b.title));
   const valid=new Set(rows.map(r=>r.file));
   for(const file of this.selected)if(!valid.has(file))this.selected.delete(file);
@@ -132,7 +129,7 @@ class ExportModal extends Modal{
     box.checked=this.selected.has(e.file);
     box.onchange=()=>{if(box.checked)this.selected.add(e.file);else this.selected.delete(e.file);count();};
     const desc=label.createDiv({text:e.title});
-    desc.createEl('small',{text:[e.type==='note'?'Notebook':e.kind,source,Scope.isPrivate(e)?'Private':''].filter(Boolean).join(' · ')});
+    desc.createEl('small',{text:[e.type==='note'?'Notebook':e.kind,source,discover(p).scope.isPrivate(e)?'Private':''].filter(Boolean).join(' · ')});
    }
    if(!list.childElementCount)list.createEl('p',{text:'No matching items. Save a result, classify a passage or write a notebook entry.'});
   };
@@ -150,27 +147,17 @@ class Preview extends Modal{
   name.value=this.data.name;
   const area=el.createEl('textarea',{attr:{readonly:'','aria-label':'LaTeX source'}});area.value=text;
   const nav=el.createDiv({cls:'rl-math-actions'});
-  p.button(nav,Desktop.windows?'PDF options':'PDF setup',()=>p.openCompilerSetup());
   if(bib){const toggle=p.button(nav,'BibTeX',()=>{area.value=area.value===text?bib:text;toggle.setText(area.value===text?'BibTeX':'LaTeX');});}
   p.button(nav,'Copy visible text',async()=>{await navigator.clipboard.writeText(area.value);new Notice('Copied.');});
   const status=el.createEl('p',{cls:'research-meta',attr:{role:'status','aria-live':'polite'}});
-  const finish=async withPDF=>{
+  const finish=async()=>{
    if(this.pending)return;
    const title=Names.clean(name.value);
    if(!title){status.setText('Enter a name for this export.');name.focus();return;}
-   this.pending=true;name.disabled=save.disabled=true;if(peek)peek.disabled=compile.disabled=true;
+   this.pending=true;name.disabled=save.disabled=true;
    const v=this.app.vault,root=discover(p).scope.paths.exports;let dir=root;
    const controller=this.controller=new AbortController();
-   let pdf,opened;
    try{
-    if(withPDF){
-     status.setText('Compiling locally…');
-     try{pdf=await Compiler.compile(this.data,controller.signal);}
-     catch(error){
-      if(!controller.signal.aborted)status.setText(error.code?'Could not start the local compiler. Use Save export.':error.message);
-      return;
-     }
-    }
     if(controller.signal.aborted||!el.isConnected)return;
     status.setText('Saving export…');
     await libraryWrites(p).ensureFolder(root);
@@ -181,108 +168,28 @@ class Preview extends Modal{
     for(const image of images)await libraryWrites(p).createBinary(dir+'/'+image.name,image.bytes);
     if(bib)await libraryWrites(p).create(dir+'/references.bib',bib);
     await libraryWrites(p).create(dir+'/main.tex',text);
-    if(pdf)opened=await libraryWrites(p).createBinary(dir+'/main.pdf',pdf);
-   }catch{
-    const message='Export incomplete. Check '+dir+' and available space.';
+   }catch(error){
+    const message='Export incomplete. Check '+dir+'. '+error.message;
     if(el.isConnected)status.setText(message);else new Notice(message);
     return;
-   }finally{this.pending=false;name.disabled=save.disabled=false;if(peek)peek.disabled=compile.disabled=false;}
-   const active=!controller.signal.aborted;
+   }finally{this.pending=false;name.disabled=save.disabled=false;}
    this.close();this.parent.close();new Notice('Saved '+dir,7000);
-   if(opened&&active){
-    try{await p.openReadingTab(opened);}
-    catch{new Notice('PDF saved. Open '+opened.path+' from Files.');}
-   }
   };
-  const peek=Desktop.windows?null:p.button(nav,'Preview PDF',async()=>{
-   if(this.pending)return;
-   this.pending=save.disabled=compile.disabled=true;
-   try{await previewPDF(this,this.data,status,peek);}
-   finally{this.pending=save.disabled=compile.disabled=false;}
-  });
-  const save=p.button(nav,'Save export',()=>finish(false));
-  const compile=Desktop.windows?null:p.button(nav,'Compile PDF',()=>finish(true),true);
-  if(compile)compile.title='Compile offline and save the PDF with its LaTeX files';
+  const save=p.button(nav,'Save export',finish,true);
  }
  onClose(){this.controller?.abort();}
 }
 module.exports=async function open(p){await p.searchReview.ready;new ExportModal(p).open();};
 
-async function pdfDoc(bytes){
- await require('obsidian').loadPdfJs();
- return window.pdfjsLib.getDocument({data:new Uint8Array(bytes).slice(),isEvalSupported:false,disableAutoFetch:true}).promise;
-}
-class PdfPreview extends Modal{
- constructor(app,doc){super(app);this.previewDocument=doc;}
- onOpen(){
-  this.modalEl.addClass('rl-tex');
-  this.titleEl.setText('PDF preview');
-  const box=this.contentEl.createDiv({cls:'rl-tex-pages'}),nav=this.contentEl.createDiv({cls:'rl-math-actions'});
-  const button=(text,action)=>{const b=nav.createEl('button',{text});b.onclick=action;return b;};
-  const prev=button('Previous',()=>draw(index-1)),label=nav.createSpan(),next=button('Next',()=>draw(index+1));
-  button('Back to source',()=>this.close());
-  let index=1;
-  const draw=async n=>{
-   index=n;
-   prev.disabled=next.disabled=true;
-   label.setText(n+' / '+this.previewDocument.numPages);
-   box.empty();box.scrollTop=0;
-   try{
-    const page=await this.previewDocument.getPage(n);
-    if(!box.isConnected)return;
-    const unit=page.getViewport({scale:1});
-    const viewport=page.getViewport({scale:Math.min(1800/unit.width,3000/unit.height)});
-    const canvas=box.createEl('canvas');
-    canvas.width=viewport.width;canvas.height=viewport.height;
-    await page.render({canvasContext:canvas.getContext('2d'),viewport}).promise;
-   }catch{if(box.isConnected)box.setText('Could not display this page.');}
-   finally{prev.disabled=n===1;next.disabled=n===this.previewDocument.numPages;}
-  };
-  draw(1);
- }
- onClose(){this.previewDocument.destroy().catch(()=>{});}
-}
-async function previewPDF(modal,data,status,button){
- if(button.disabled)return;
- const controller=modal.controller=new AbortController();
- button.disabled=true;status.setText('Preparing preview…');
- try{
-  const pdf=await Compiler.compile(data,controller.signal);
-  const doc=await pdfDoc(pdf);
-  if(controller.signal.aborted)return doc.destroy();
-  status.setText('Preview only · No files saved');
-  new PdfPreview(modal.app,doc).open();
- }catch(e){if(!controller.signal.aborted)status.setText(e.code?'Could not preview this source.':e.message);}
- finally{button.disabled=false;}
-}
-const fingerprint=bytes=>require('crypto').createHash('sha256').update(new Uint8Array(bytes)).digest('hex');
-async function readPdf(v,path){
- const file=v.getAbstractFileByPath(path);
- if(!file){
-  if(await v.adapter.exists(path))throw Error('Wait for the PDF to finish syncing.');
-  return {};
- }
- const bytes=await v.readBinary(file);
- return {file,bytes,hash:fingerprint(bytes)};
-}
-async function checkPdf(bytes){
- const doc=await pdfDoc(bytes);
- try{
-  for(let n=1;n<=doc.numPages;n++){
-   const page=await doc.getPage(n);
-   if((await page.getAnnotations()).some(a=>a.subtype!=='Link'))throw Error('This PDF contains annotations. Keep it and save the source separately.');
-  }
- }finally{await doc.destroy();}
-}
 class SourceEditor extends Modal{
  sourceText(){
   const value=this.area.value.replace(/\r\n?/g,'\n');
   if(value===this.text.replace(/\r\n?/g,'\n'))return this.text;
   return this.text.includes('\r\n')?value.replace(/\n/g,'\r\n'):value;
  }
- constructor(p,item,source,text,original){
-  super(p.app);Object.assign(this,{p,item,source,text,original});
-  this.target=source.path.replace(/\.tex$/,'.pdf');
+ constructor(p,item,source,text){
+  super(p.app);Object.assign(this,{p,item,source,text});
+  this.target=source.path;
  }
  close(){
   if(this.writing)return;
@@ -299,7 +206,6 @@ class SourceEditor extends Modal{
   const area=this.area=el.createEl('textarea',{attr:{'aria-label':'Saved LaTeX source',spellcheck:'false'}});
   area.value=this.text;
   const nav=el.createDiv({cls:'rl-math-actions'});
-  p.button(nav,Desktop.windows?'PDF options':'PDF setup',()=>p.openCompilerSetup());
   const status=el.createEl('p',{cls:'research-meta',attr:{role:'status','aria-live':'polite'}});
   const confirm=this.confirm=el.createDiv();confirm.hidden=true;
   confirm.createSpan({text:'Discard unsaved edits? '});
@@ -307,66 +213,33 @@ class SourceEditor extends Modal{
   p.button(confirm,'Discard',()=>{this.discard=true;this.close();});
   const changed='The source changed elsewhere. Copy your edits and reopen the export.';
   const check=async()=>{
-   if(discover(p).scope.exportKind(source.path)!=='source'||v.getAbstractFileByPath(source.path)!==source||source.path.replace(/\.tex$/,'.pdf')!==this.target||await v.read(source)!==this.text)throw Error(changed);
+   if(discover(p).scope.exportKind(source.path)!=='source'||v.getAbstractFileByPath(source.path)!==source||source.path!==this.target||await v.read(source)!==this.text)throw Error(changed);
   };
-  const run=async mode=>{
+  const run=async()=>{
    if(this.busy)return;
    const text=this.sourceText();
    if(!text.trim()){status.setText('Enter LaTeX source first.');return;}
    this.busy=true;confirm.hidden=true;area.readOnly=true;
-   save.disabled=true;if(compile)compile.disabled=true;
+   save.disabled=true;
    const controller=this.controller=new AbortController();
-   let opened;
    try{
     await check();
     if(controller.signal.aborted)return;
-    if(mode!=='save'){
-     const images=[];
-     for(const f of source.parent.children){
-      if(discover(p).scope.exportKind(f.path)==='image'&&/^excerpt-\d+\.(png|jpg|jpeg)$/.test(f.name))images.push({name:f.name,bytes:await v.readBinary(f)});
-     }
-     if(controller.signal.aborted)return;
-     if(mode==='preview'){await previewPDF(this,{text,images},status,preview);return;}
-     preview.disabled=true;status.setText('Compiling locally…');
-     const pdf=await Compiler.compile({text,images},controller.signal);
-     if(controller.signal.aborted)return;
-     if(this.original.bytes)await checkPdf(this.original.bytes);
-     const before=await readPdf(v,this.target);
-     if(before.hash!==this.original.hash||before.file!==this.original.file)throw Error('The PDF changed elsewhere. Reopen the export before recompiling.');
-     await check();
-     if(controller.signal.aborted)return;
-     this.writing=true;
-     if(text!==this.text)await libraryWrites(p).process(source,old=>{if(old!==this.text)throw Error(changed);return text;});
-     this.text=text;
-     if((await readPdf(v,this.target)).hash!==before.hash)throw Error('Source saved. PDF changed elsewhere. Reopen the export.');
-     if(before.file){
-      try{await libraryWrites(p).modifyBinary(before.file,pdf);}
-      catch{throw Error('Source saved. Check the PDF and available disk space before retrying.');}
-      opened=before.file;
-     }else opened=await libraryWrites(p).createBinary(this.target,pdf);
-    }else{
      this.writing=true;
      await libraryWrites(p).process(source,old=>{if(old!==this.text)throw Error(changed);return text;});
      this.text=text;
-     status.setText(Desktop.windows?'Source saved.':'Source saved · Compile PDF to update the document.');
-     return;
-    }
+     status.setText('Source saved.');
    }catch(e){
     if(!controller.signal.aborted)status.setText(e.code?'Could not finish. Check the export files and try again.':e.message);
     return;
    }finally{
-    this.writing=this.busy=area.readOnly=false;if(preview)preview.disabled=compile.disabled=false;
+    this.writing=this.busy=area.readOnly=false;
     save.disabled=this.sourceText()===this.text;
    }
-   this.close();new Notice('Saved source and PDF.');
-   await p.openReadingTab(opened,{beside:true});
   };
   p.button(nav,'Copy LaTeX',async()=>{await navigator.clipboard.writeText(area.value);new Notice('Copied.');});
-  const preview=Desktop.windows?null:p.button(nav,'Preview PDF',()=>run('preview'));
-  const save=p.button(nav,'Save changes',()=>run('save'));
-  const compile=Desktop.windows?null:p.button(nav,'Compile PDF',()=>run('compile'),true);
-  if(compile)compile.title='Save edits and update the PDF in this folder';
-  if(Desktop.windows)p.button(nav,'Show in File Explorer',()=>{
+  const save=p.button(nav,'Save changes',run,true);
+  p.button(nav,'Show in '+Desktop.fileManager,()=>{
    try{Desktop.reveal(v,source);}catch(error){status.setText(error.message);}
   });
   save.disabled=true;
@@ -403,8 +276,8 @@ module.exports.install=function install(p){
   const name=filename||(item.pdf?.endsWith('/print.pdf')&&v.getAbstractFileByPath(item.path+'/print.tex')?'print.tex':'main.tex');
   const file=v.getAbstractFileByPath(item.path+'/'+name);
   if(!file||file.extension!=='tex')throw Error('The source moved. Check the export folder.');
-  const text=await v.read(file),original=Desktop.windows?null:await readPdf(v,file.path.replace(/\.tex$/,'.pdf'));
-  new SourceEditor(p,item,file,text,original).open();
+  const text=await v.read(file);
+  new SourceEditor(p,item,file,text).open();
  }
  p.texExports={list:()=>Array.from(items.values()),edit,open};
  p.registerEvent(w.on('file-menu',(menu,file)=>{

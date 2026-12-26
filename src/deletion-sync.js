@@ -49,7 +49,8 @@ module.exports=class DeletionSync {
     const data=this.owner.data;
     data.annotationDeletionHistory ||= [];
     this.journal=new Recovery.Journal(this.plugin);
-    await this.journal.read(data);
+    const damaged=await this.journal.read(data,{skipDamaged:true});
+    if(damaged?.length)new Notice('Some recovery files are incomplete. The originals were kept. Check sync and reopen before relying on Undo.',12000);
     this.plugin.registerDomEvent(window,'focus',()=>this.run(async()=>{
       await this.ready;
       await this.save(true);
@@ -58,7 +59,7 @@ module.exports=class DeletionSync {
   }
   async save(refresh=false){
     this.owner.saving=this.owner.saving.catch(()=>{}).then(async()=>{
-      if(refresh)await this.journal.read(this.owner.data);
+      if(refresh)await this.journal.read(this.owner.data,{skipDamaged:true});
       await this.journal?.persist(this.owner.data);
       if(!refresh)await this.plugin.saveData(this.owner.data);
     });
@@ -162,8 +163,8 @@ module.exports=class DeletionSync {
         pages.push({box:page.getMediaBox(),crop:page.getCropBox(),rotation:page.getRotation().angle,streams:hashes});
         for(const ref of page.node.Annots()?.asArray() || []){
           const dict=ctx.lookup(ref);if(!dict?.get)continue;
-          const subtype=String(dict.get(ctx.obj('Subtype')) || '');if(!['/Highlight','/Text','/Underline','/FreeText','/StrikeOut','/Squiggly'].includes(subtype))continue;
-          const nm=dict.get(ctx.obj('NM'))?.decodeText?.() || null,rect=dict.get(ctx.obj('Rect'))?.asArray?.().map(x=>x.asNumber());
+          const subtype=String((dict.lookup?.(ctx.obj('Subtype'))??dict.get(ctx.obj('Subtype'))) || '');if(!['/Highlight','/Text','/Underline','/FreeText','/StrikeOut','/Squiggly'].includes(subtype))continue;
+          const nm=(dict.lookup?.(ctx.obj('NM'))??dict.get(ctx.obj('NM')))?.decodeText?.() || null,rect=(dict.lookup?.(ctx.obj('Rect'))??dict.get(ctx.obj('Rect')))?.asArray?.().map(x=>x.asNumber());
           annotations.push({page:i+1,id:`${ref.objectNumber}R${ref.generationNumber?ref.generationNumber:''}`,nm,rect,subtype,snapshot:Snapshot.capture(page,ref)});
         }
       }
@@ -280,6 +281,7 @@ module.exports=class DeletionSync {
   async retry(path){
     if(!discover(this.plugin).annotationPDF(path))return;
     const file=this.app.vault.getAbstractFileByPath(path);if(file?.extension!=='pdf')return;
+    let conflict;
     for(const [key,link] of Object.entries({...this.pending})){
       if(this.undoing||link.pdf!==path||key!==link.note||!discover(this.plugin).annotationPath(key))continue;
       const record=this.confirmedRecord(link);
@@ -294,7 +296,10 @@ module.exports=class DeletionSync {
       const current=await this.inspect(file);if(this.versionForState(file,current)!==link.version)continue;
       if(this.undoing||this.pending[key]!==link)continue;
       if(record.keptDeletedAt)continue;
-      if(!this.deletionTarget(current,link,record)){
+      // A changed mark must not starve unrelated confirmed deletions.
+      let target;
+      try{target=this.deletionTarget(current,link,record);}catch(error){conflict??=error;continue;}
+      if(!target){
         delete this.pending[key];await this.save();continue;
       }
       const beforeCommit=()=>{
@@ -315,6 +320,7 @@ module.exports=class DeletionSync {
       },{beforeCommit});
       if(applied&&this.pending[key]===link){delete this.pending[key];await this.save();}
     }
+    if(conflict)throw conflict;
   }
   confirmPdfDeletion(file,page){
     return new Promise(resolve=>{
@@ -349,7 +355,6 @@ module.exports=class DeletionSync {
       if(this.versionForState(pdf,current)!==link.version)throw Error('The comment belongs to a different saved PDF version.');
       const marker=this.findRecoveryMark(current,link.nm,link.page);
       if(marker?.subtype!=='/Highlight')throw Error('The linked PDF highlight is unavailable.');
-      const record=await this.stageDeletion(link,body,marker,'comment-only');
       const io=this.owner.install(),original=fields.annotation_comment||'';
       const popup=await io.read(pdf,doc=>{
         const found=this.owner.find(doc.getPage(link.page-1),null,link.nm);
@@ -362,6 +367,7 @@ module.exports=class DeletionSync {
           throw Error('The comment changed. Open it and try again.');
       };
       await checkNote();
+      const record=await this.stageDeletion(link,body,marker,'comment-only');
       if(popup!==original)await io.process(pdf,async(doc,before)=>{
         await checkNote();
         if(this.owner.activeVersions.get(pdf.path)!==link.version||this.findRecoveryMark(before,link.nm,link.page)?.subtype!=='/Highlight'){
@@ -370,23 +376,26 @@ module.exports=class DeletionSync {
         const found=this.owner.find(doc.getPage(link.page-1),null,link.nm);
         if(io.getContentsFromAnnotation(found.dict)!==popup)throw Error('The PDF comment changed. Open the comment and try again.');
         io.setContentsToAnnotation(found.dict,original);
-      },{preserveHighlights:true});
+      },{preserveHighlights:true,beforeCommit:checkNote});
       try{
         await checkNote();
         await libraryWrites(this.plugin).trash(file,body,link);
       }catch(error){
         if(popup!==original&&this.app.vault.getAbstractFileByPath(path)===file){
-          await io.process(pdf,doc=>{
+          try{await io.process(pdf,doc=>{
             if(this.owner.activeVersions.get(pdf.path)!==link.version)throw Error('PDF changed. Check the saved comment.');
             const found=this.owner.find(doc.getPage(link.page-1),null,link.nm);
             if(found&&io.getContentsFromAnnotation(found.dict)===original)io.setContentsToAnnotation(found.dict,popup);
-          },{preserveHighlights:true});
+          },{preserveHighlights:true});}catch(rollback){
+            new Notice('The PDF popup could not be restored. Your comment was kept. Check the paper before retrying.',10000);
+            if(error instanceof Error&&Object.isExtensible(error))error.rollbackError=rollback;
+          }
         }
         throw error;
       }
       delete this.pending[path];
       delete this.links[path];
-      delete this.owner.data.pendingCommentSync[path];
+      delete this.owner.data.pendingCommentSync?.[path];delete this.owner.data.pendingCommentInputs?.[path];
       clearTimeout(this.owner.timers.get(path));
       this.owner.timers.delete(path);
       for(const [key,value] of this.plugin.annotationWorkflow?.created||[])if(value===path)this.plugin.annotationWorkflow.created.delete(key);
@@ -400,20 +409,35 @@ module.exports=class DeletionSync {
     await this.flushNote(file);await this.remember(file,this.plugin.fields(file),true);
     const path=file.path,link=this.links[path];
     const body=await this.app.vault.read(file);
-    const record=link&&await this.stageDeletion(link,body,null,'confirmed-note');
-    if(removeLinkedMark&&link?.status==='active'&&!record?.snapshot)
-      throw Error('No verified Undo snapshot. Reopen the PDF before deleting this comment.');
+    let marker=link&&this.linkedMark(file);
+    if(removeLinkedMark&&link?.status==='active'){
+      const pdf=this.app.vault.getAbstractFileByPath(link.pdf);
+      if(!pdf||!marker?.snapshot)throw Error('No verified Undo snapshot. Reopen the PDF before deleting this comment.');
+      await this.owner.queues.get(link.pdf);
+      const current=await this.inspect(pdf);
+      marker=this.versionForState(pdf,current)===link.version&&this.deletionTarget(current,link,marker);
+      if(!marker)throw Error('The linked highlight changed. Reopen the PDF before deleting this comment.');
+      await this.flushNote(file);
+      if(this.app.vault.getAbstractFileByPath(path)!==file||await this.app.vault.read(file)!==body)
+        throw Error('The comment changed. Open it and try again.');
+    }
+    const record=link&&await this.stageDeletion(link,body,marker,'confirmed-note');
     this.suppressed.add(path);
     try{
       await libraryWrites(this.plugin).trash(file,body,link);
       delete this.links[path];
+      delete this.owner.data.pendingCommentSync?.[path];delete this.owner.data.pendingCommentInputs?.[path];
       clearTimeout(this.owner.timers.get(path));
       this.owner.timers.delete(path);
       for(const [key,value] of this.plugin.annotationWorkflow?.created||[])if(value===path)this.plugin.annotationWorkflow.created.delete(key);
       if(removeLinkedMark&&link?.status==='active'){
         this.pending[path]={...link,confirmedDeletionKey:record.key};
         await this.save();
-        try{await this.retry(link.pdf);}finally{await this.finishDeletion(record);}
+        try{await this.retry(link.pdf);}catch(error){
+          record.status='deleted';await this.save();
+          throw Error('Comment removed. PDF deletion paused. Undo is available. '+error.message,{cause:error});
+        }
+        await this.finishDeletion(record);
       }else await this.finishDeletion(record);
       await this.idle();
     }finally{this.suppressed.delete(path);}
@@ -531,9 +555,9 @@ module.exports=class DeletionSync {
     modal.open();
   }
   async stageDeletion(link,body,marker,reason){
-    let record=[...this.owner.data.annotationDeletionHistory].reverse().find(item=>item.status!=='restored'&&item.reason===reason&&
-      (reason!=='comment-only'||item.status==='prepared')&&item.link.note===link.note&&item.link.pdf===link.pdf&&item.link.version===link.version&&
-      (link.nm?item.link.nm===link.nm:item.link.id===link.id));
+    let record=reason.startsWith('missing-')&&[...this.owner.data.annotationDeletionHistory].reverse().find(item=>item.status===reason&&item.reason===reason&&
+      item.link.note===link.note&&item.link.pdf===link.pdf&&item.link.version===link.version&&
+      (link.nm?item.link.nm===link.nm:!item.link.nm&&item.link.id===link.id));
     if(!record){
       record={key:crypto.randomUUID(),at:new Date().toISOString(),link:{...link},status:'prepared',reason};this.owner.data.annotationDeletionHistory.push(record);
     }
@@ -638,11 +662,14 @@ module.exports=class DeletionSync {
       checkPending();
       delete this.pending[link.note];this.links[link.note]={...link,id:marker.id,nm:marker.nm,status:'active'};
       this.owner.data.annotationNoteBodies[link.note]=await this.app.vault.read(note);
-      const previousStatus=record.status;
+      const priorReturns=this.owner.data.annotationDeletionHistory
+        .filter(item=>item.link.note===link.note).map(item=>[item,item.status,item.restoredAt]);
       this.markReturned(link);
       record.status='restored';record.restoredAt=new Date().toISOString();
       try{await this.save();}catch(error){
-        record.status=previousStatus;delete record.restoredAt;
+        for(const [item,status,at] of priorReturns){
+          item.status=status;if(at===undefined)delete item.restoredAt;else item.restoredAt=at;
+        }
         // A restored note must never re-arm a deletion after an interrupted save.
         throw error;
       }
@@ -663,7 +690,9 @@ module.exports=class DeletionSync {
       link.note=move(link.note);link.pdf=move(link.pdf);
       if(key!==link.note){delete this.pending[key];this.pending[link.note]=link;}
     }
-    if(!bulk)for(const record of this.owner.data.annotationDeletionHistory){record.link.note=move(record.link.note);record.link.pdf=move(record.link.pdf);}
+    if(!bulk)for(const record of this.owner.data.annotationDeletionHistory){const {note,pdf}=record.link;
+      record.link.note=move(note);record.link.pdf=move(pdf);
+      if(record.link.note!==note||record.link.pdf!==pdf)record.pathRevision=(record.pathRevision||0)+1;}
     const folders=this.owner.data.annotationPaperFolders || {};
     for(const [path,entry] of Object.entries({...folders})){
       const next=move(path),pdf=move(entry.pdf);if(entry.pdf!==pdf){entry.pdf=pdf;const index=this.app.vault.getAbstractFileByPath(next+'/_Comments.md');if(!bulk&&index&&lib.annotationPath(index.path)&&lib.annotationPDF(pdf))await this.plugin.update(index,{source_pdf:pdf});}

@@ -9,7 +9,8 @@ const privateItem=Scope.isPrivate;
 // Match these spelling variants only inside recognizable notation. A free τ,
 // a different group index or a prime power must not become the same feature.
 function words(line){
- const key=canonical(line)
+ // The group patterns below use ASCII ring names, including in Z/pZ.
+ const key=canonical(line).replace(/[ℤℚℝℂℕ𝔽]/gu,c=>c.normalize('NFKC').toLowerCase())
   .replace(/\bproperty(?:\((t|tau|τ)\)|\s+(t|tau|τ)(?![\p{L}\p{N}]))/gu,
    (_,a,b)=>(a||b)==='t'?' property(t) ':' property(τ) ')
   .replace(/\b(psl|pgl|sl|gl|sp|so)\((\d+|[ndm]),\s*([a-z0-9]+|z\s*\/\s*p\s*z)\)/g,'$1$2($3)')

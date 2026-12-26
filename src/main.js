@@ -1,6 +1,5 @@
 const libraryWrites=require('./library-writes');
 const discover=require('./library-discovery');
-const {dedicated:Scope}=require('./library-scope');
 const PageLayout=require('./page-layout');
 const Folders=require('./library-folders');
 const Home=require('./home');
@@ -65,7 +64,7 @@ module.exports=class ResearchLibrary extends Plugin {
   storage(){
     const ProtectedData=require('./protected-data');
     if(typeof this.app.vault.adapter.getBasePath!=='function')throw Error('Research Library needs a local desktop vault for protected saves.');
-    return this.protectedData??=new ProtectedData(require('path').join(this.app.vault.adapter.getBasePath(),this.manifest.dir),msg=>new Notice(msg,8000));
+    return this.protectedData??=new ProtectedData(require('path').join(this.app.vault.adapter.getBasePath(),require('./desktop').pluginDir(this)),msg=>new Notice(msg,8000));
   }
   async loadData(){
     try{return await this.storage().load(data=>{
@@ -87,7 +86,6 @@ module.exports=class ResearchLibrary extends Plugin {
     try{PageLayout.install(this);}catch(error){new Notice('Compact view unavailable. Existing sections remain visible.');}
     this.reading=new ReadingProgress(this);
     if(!discover(this).scope.root)this.keepReadingSession();
-    require('./compiler-setup').install(this);
     this.pdfAnnotations=new PdfAnnotations(this);
     await this.pdfAnnotations.onload();
     this.projects=new Projects(this);
@@ -434,7 +432,7 @@ module.exports=class ResearchLibrary extends Plugin {
   }
   readingStatusAction(file){
     const metadata={...this.fields(file)};
-    if(Scope.isPrivate({file,m:metadata}))return [];
+    if(discover(this).scope.isPrivate({file,m:metadata}))return [];
     const read=metadata.reading_status==='read',resume=read&&!!this.reading.get(metadata);
     return [{
       title:read?(resume?'Mark as in progress':'Mark as unread'):'Mark as read',
@@ -442,7 +440,7 @@ module.exports=class ResearchLibrary extends Plugin {
       action:async()=>{
         await libraryWrites(this).processFrontMatter(file,m=>{
           if(m.source_pdf!==metadata.source_pdf||m.source_sha256!==metadata.source_sha256||
-             m.reading_status!==metadata.reading_status||Scope.isPrivate({file,m}))
+             m.reading_status!==metadata.reading_status||discover(this).scope.isPrivate({file,m}))
             throw Error('The paper or reading status changed. Reopen the menu and try again.');
           m.reading_status=resume?'reading':read?'unread':'read';
         });
@@ -493,7 +491,7 @@ module.exports=class ResearchLibrary extends Plugin {
     el.empty();
     const query=options.query??this.librarySearch??'',kind=options.kind??this.libraryKind??'*',folder=options.folder??this.libraryFolder??'*';
     const visible=refs.filter(file=>{
-      const metadata=this.fields(file),draft=Scope.isPrivate({file,m:metadata});
+      const metadata=this.fields(file),draft=discover(this).scope.isPrivate({file,m:metadata});
       if(kind==='draft'&&!draft||kind==='reading'&&draft)return false;
       if(['progress','read','unread'].includes(kind)&&ReadingProgress.helpers.state(metadata,this.reading.get(metadata))!==kind)return false;
       if(folder!=='*'&&this.projects.folderForPaper(file)!==folder)return false;
@@ -507,7 +505,7 @@ module.exports=class ResearchLibrary extends Plugin {
     const append=files=>{
      const notesFor=this.annotationWorkflow.paperNoteLookup();
      for(const f of files){
-      const m=this.fields(f),draft=Scope.isPrivate({file:f,m}),paper=this.paperInfo(f),card=el.createDiv({cls:'research-card research-source-row'});card.dataset.researchPath=f.path;
+      const m=this.fields(f),draft=discover(this).scope.isPrivate({file:f,m}),paper=this.paperInfo(f),card=el.createDiv({cls:'research-card research-source-row'});card.dataset.researchPath=f.path;
       if(!home)card.createEl('p',{text:[draft?'Your draft':'Reading source',m.year,m.collection].filter(Boolean).join(' · '),cls:'research-meta'});
       const heading=card.createEl('h3');
       const entry=options.preview&&this.searchReview.entry(f.path);
@@ -587,7 +585,7 @@ module.exports=class ResearchLibrary extends Plugin {
     refreshPapers();
   }
   renderProjectOverview(el,project){
-    el.addClass('research-dashboard');const refs=this.references().filter(f=>this.projects.contains(f,project)),drafts=refs.filter(f=>Scope.isPrivate({file:f,m:this.fields(f)})).length;
+    el.addClass('research-dashboard');const refs=this.references().filter(f=>this.projects.contains(f,project)),drafts=refs.filter(f=>discover(this).scope.isPrivate({file:f,m:this.fields(f)})).length;
     const count=this.resultsLibrary.saved(project).length;
     const context=[(refs.length-drafts)+' papers',drafts+' drafts',count+' mathematical results'].join(' · ');
     this.pageToolbar(el,{context,
@@ -643,14 +641,14 @@ module.exports=class ResearchLibrary extends Plugin {
     if(['home','home-overview','home-papers'].includes(mode)){
       if(mode==='home-papers'){actions.remove();return;}
       const project=this.projects.active();
-      const menu=[{title:'New project',icon:'folder-plus',action:()=>this.projects.newModal()},{title:'Review new PDFs',icon:'inbox',action:()=>this.paperImport.openInbox()},{title:'Import PDF annotations',icon:'highlighter',action:()=>new PdfModal(this).open()},{title:'Export citations',icon:'quote',action:()=>this.citations.open({project})},{title:'Export LaTeX',icon:'file-output',action:()=>TexExport(this)},{separator:true},{title:require('./desktop').windows?'PDF options':'PDF setup',icon:'printer',action:()=>this.openCompilerSetup()},{title:'AI transcription settings',icon:'scan-text',action:()=>this.transcription.settings()},{title:'Preview naming changes',icon:'text-cursor-input',action:()=>this.naming.preview()},{separator:true},{title:'Recover annotations',icon:'rotate-ccw',action:()=>this.pdfAnnotations.deletions.showRecovery()},{title:'Back up library',icon:'archive',action:()=>this.maintenance.backup()},{title:'Library Health',icon:'heart-pulse',action:()=>this.maintenance.showStatus()}];
+      const menu=[{title:'New project',icon:'folder-plus',action:()=>this.projects.newModal()},{title:'Review new PDFs',icon:'inbox',action:()=>this.paperImport.openInbox()},{title:'Import PDF annotations',icon:'highlighter',action:()=>new PdfModal(this).open()},{title:'Export citations',icon:'quote',action:()=>this.citations.open({project})},{title:'Export LaTeX',icon:'file-output',action:()=>TexExport(this)},{separator:true},{title:'AI transcription settings',icon:'scan-text',action:()=>this.transcription.settings()},{title:'Preview naming changes',icon:'text-cursor-input',action:()=>this.naming.preview()},{separator:true},{title:'Recover annotations',icon:'rotate-ccw',action:()=>this.pdfAnnotations.deletions.showRecovery()},{title:'Back up library',icon:'archive',action:()=>this.maintenance.backup()},{title:'Library Health',icon:'heart-pulse',action:()=>this.maintenance.showStatus()}];
       return Home.render(this,el,actions,refs,{Search:SearchReview,Reading:ReadingProgress,menu});
     }
     if(mode==='paper'){
       actions.remove();const paper=this.paperInfo(current);
       const authors=SearchReview.authorNames(meta.author);
       const byline=authors.length>2?authors[0]+' et al.':authors.join(', ');
-      const context=[byline,meta.year,meta.pdf_version||'Saved PDF',meta.metadata_status==='checked'?(meta.bibliography_coverage==='partial'?'Citation incomplete':''):'Metadata needs review',Scope.isPrivate({file:current,m:meta})?'Local only':''].filter(Boolean).join(' · ');
+      const context=[byline,meta.year,meta.pdf_version||'Saved PDF',meta.metadata_status==='checked'?(meta.bibliography_coverage==='partial'?'Citation incomplete':''):'Metadata needs review',discover(this).scope.isPrivate({file:current,m:meta})?'Local only':''].filter(Boolean).join(' · ');
       const menu=[this.related.action(current),this.organizePaperMenu(current),this.citationMenu(current),{title:'Review',icon:'list-checks',items:[...this.readingStatusAction(current),...this.reviewMenuItems(current)]}];
       this.pageToolbar(el,{context,pinned:meta.review_pinned,primary:paper.path?{title:this.reading.label(meta),action:()=>this.reading.read(current,paper.path)}:null,secondary:paper.file?[
         {title:'Comments and highlights',action:()=>this.annotationWorkflow.openPaperIndex(paper.file,meta.source_sha256)},
@@ -686,7 +684,7 @@ module.exports=class ResearchLibrary extends Plugin {
         ...this.resultCopyAction(current,meta,raw),this.citationMenu(current),
         {title:'Review',icon:'list-checks',items:this.reviewMenuItems(current)},
       ];
-      if(meta.source_annotation&&this.app.vault.getAbstractFileByPath(meta.source_annotation))
+      if(discover(this).annotationPath(meta.source_annotation)&&this.app.vault.getAbstractFileByPath(meta.source_annotation))
         menu.push({title:'Source annotation',icon:'message-square',action:()=>this.open(meta.source_annotation)});
       const decisions=[
         {icon:'undo-2',title:meta.selection==='accepted'?'Return to suggestions':'Accept for reference',action:()=>this.update(current,{selection:meta.selection==='accepted'?'suggested':'accepted'})},

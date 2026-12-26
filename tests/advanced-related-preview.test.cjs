@@ -41,7 +41,7 @@ test('snapshot load failure replaces only the image, keeping other content intac
  const Preview=require('../src/preview'),plugin={app:{vault:{getAbstractFileByPath:path=>({extension:'png',path}),adapter:{getResourcePath:p=>p}}}};
  const host={createEl(){return this.image={parentNode:this,remove(){this.parentNode=null;}}}};
  const p=new Preview(plugin);let count=0;
- p.snapshot(host,'image.png',()=>count++);
+ p.snapshot(host,'Assets/Excerpts/image.png',()=>count++);
  assert.equal(count,0);host.image.onerror();host.image.onerror();assert.equal(count,1);
  p.snapshot(host,'',()=>count++);assert.equal(count,2);
 });

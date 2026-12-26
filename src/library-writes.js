@@ -42,17 +42,20 @@ function writes(plugin){
   if(!scope.ownsNote(file.path,m)||!lib.validSources(m))stop('This note does not belong to the library.');
  }
  function metadata(raw){
-  return require('obsidian').parseYaml(raw.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/)?.[1]||'')||{};
+  return require('obsidian').parseYaml(raw.match(/^\uFEFF?---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/)?.[1]||'')||{};
  }
  function generatedText(name){return ['source','bib'].includes(scope.exportKind(name));}
- async function ensureFolder(folder){
+ async function ensureFolder(folder,createdFolders){
   const relative=scope.relative(folder);
   if(!relative)stop('Choose a folder inside the library.');
   let current=scope.root;
   for(const bit of relative.split('/')){
    current=current?current+'/'+bit:bit;
    const entry=vault.getAbstractFileByPath(current);
-   if(!entry)await create('createFolder',current);
+   if(!entry){
+    const folder=await create('createFolder',current);
+    createdFolders?.push(folder);
+   }
    else if(scope.root){
     if(!Array.isArray(entry.children))stop('A file occupies this folder.');
     physical(vault,current,false,true);
@@ -67,6 +70,7 @@ function writes(plugin){
   if(!folder||folder.path!==scope.root||vault.getAbstractFileByPath(scope.root)!==folder||folder.children?.length!==0)
    stop('The new folder changed during setup.');
   physical(vault,scope.root,false,true);
+  created.set(folder,{vault,name:scope.root,method:'createFolder'});
   return folder;
  }
  async function create(method,name,data,kind){
@@ -95,7 +99,7 @@ function writes(plugin){
  }
  function editorTarget(file,raw,name=file.path){
   live(file,name);
-  if(!name.endsWith('.md'))stop('Choose a Markdown note.');
+  if(!/[.]md$/i.test(name))stop('Choose a Markdown note.');
   if(scope.root)owned(file,metadata(raw));
  }
  function process(file,change){
@@ -150,7 +154,7 @@ function writes(plugin){
  async function renameFile(file,to){
   const name=file.path;live(file,name);
   if(scope.root){
-   if(!name.endsWith('.md'))stop('Only managed notes can move within a folder library.');
+   if(!/[.]md$/i.test(name))stop('Only managed notes can move within a folder library.');
    const m=metadata(await vault.read(file));
    live(file,name);owned(file,m);owned({path:to},m);
    check(to,true);
@@ -162,7 +166,7 @@ function writes(plugin){
  }
  async function trash(file,expected,link){
   const name=file.path;live(file,name);
-  if(!scope.under(name,'annotations')||!name.endsWith('.md'))stop('Only annotation notes can be trashed here.');
+  if(!scope.under(name,'annotations')||!/[.]md$/i.test(name))stop('Only annotation notes can be trashed here.');
   const raw=await vault.read(file);
   live(file,name);
   if(raw!==expected)stop('The annotation changed and was kept.');
@@ -184,6 +188,21 @@ function writes(plugin){
   }
   created.delete(file);
   return vault.delete(file);
+ }
+ async function removeCreatedFolders(folders){
+  for(const folder of [...folders].reverse()){
+   const receipt=created.get(folder);
+   if(!receipt||receipt.method!=='createFolder'||receipt.vault!==vault||discover(plugin)!==lib)continue;
+   const {name}=receipt;
+   if(!(scope.contains(name)||name===scope.root&&scope.active())||folder.path!==name||
+      vault.getAbstractFileByPath(name)!==folder||folder.children?.length!==0)continue;
+   try{
+    physical(vault,name,false,true);
+    // Non-recursive only. A sync client may have added an unindexed file.
+    await vault.adapter.rmdir(name,false);
+    created.delete(folder);
+   }catch{/* Keep any directory that cannot be proven empty. */}
+  }
  }
  async function removeStaging(folder){
   const receipt=created.get(folder);
@@ -219,6 +238,6 @@ function writes(plugin){
   });
  }
  return {paperRoute,movePaper,setupRoot,seed:(name,text)=>create('create',name,text,'setup'),checkFile:live,editorTarget,ensureFolder,moveIncoming,createPaper:(n,data)=>create('createBinary',n,data,'paper'),create:(n,data)=>create('create',n,data),createBinary:(n,data)=>create('createBinary',n,data),
-  createFolder:n=>create('createFolder',n),process,processFrontMatter,modifyBinary,replace,renameFile,trash,rollback,removeStaging};
+  createFolder:n=>create('createFolder',n),process,processFrontMatter,modifyBinary,replace,renameFile,trash,rollback,removeStaging,removeCreatedFolders};
 }
 module.exports=writes;

@@ -59,6 +59,6 @@ Try **Explore example** in the command palette for a fictional paper. Select a h
 >
 > [[Help/Library setup#Open a configured vault|Set up a computer]] · [[Help/Backups and synchronization|Backups and sync]] · [[Help/Troubleshooting#Find a missing annotation|Missing comment]] · [[Help/Search and review#Library housekeeping|Housekeeping]] · [[Help/AI connection and release checks|AI settings]]
 >
-> To enable PDF previews, open **Home → More → PDF setup** on each Mac. On Windows, choose **Save export** and compile the source in a LaTeX editor.
+> Save the export and open main.tex in your TeX editor. Check for private material before uploading files to Overleaf.
 
 [[Help/Design and navigation|Editing and appearance]] · [[Home|Return home]]

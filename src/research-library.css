@@ -721,8 +721,6 @@ body.research-library-ui .markdown-source-view.is-live-preview:has(.research-she
 .rl-folders .rl-export-row {display:flex;align-items:center;gap:4px;padding-right:12px}
 .rl-folders .rl-export-row .rl-folder-link {flex:1;min-width:0}
 .rl-folders .rl-folder-link small {display:block;margin-top:2px}
-.rl-tex .rl-tex-pages {height:62vh;overflow:auto;background:white;margin-bottom:12px}
-.rl-tex .rl-tex-pages canvas {display:block;width:100%;height:auto}
 .rl-tex .rl-math-actions {flex-wrap:wrap}
 
 .rl-related-meta,.rl-related-head {display:flex;align-items:baseline;justify-content:space-between;gap:12px}

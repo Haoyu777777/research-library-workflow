@@ -4,7 +4,35 @@ const digest=data=>createHash('sha256').update(data).digest('hex');
 const ignored=path=>path.split('/').some(s=>s.startsWith('.'))||/^(?:Help|Templates|Exports|Sources|_Naming staging)\//i.test(path);
 const basename=path=>path.split('/').pop();
 const excerpt=path=>/^Assets\/Excerpts\/.+\.(?:png|webp|jpe?g)$/i.test(path);
+function* linkTargets(text){
+ const pattern=/\[\[([^|\]#\n]+)|\]\(\s*/g;
+ for(const match of text.matchAll(pattern)){
+  let ref=match[1]?.replace(/\\$/,'');
+  if(!ref){
+   const start=match.index+match[0].length;
+   if(text[start]==='<'){
+    const end=text.indexOf('>',start+1);
+    if(end<0)continue;
+    ref=text.slice(start+1,end);
+   }else{
+    let depth=0,end=start;
+    for(;end<text.length;end++){
+     const c=text[end];
+     if(c==='\\'){end++;continue;}
+     if(c==='(')depth++;
+     else if(c===')'){if(!depth)break;depth--;}
+     else if(/\s/.test(c)&&!depth)break;
+    }
+    ref=text.slice(start,end).replace(/\\([()])/g,'$1');
+   }
+  }
+  ref=ref.split('#')[0].trim();
+  try{ref=decodeURIComponent(ref);}catch{}
+  if(ref)yield ref;
+ }
+}
 function references(text,images){
+ for(const ref of linkTargets(text))if(/\.(png|webp|jpe?g)$/i.test(ref))images.add(basename(ref).toLowerCase());
   for(const m of text.matchAll(/(?:^|[\s"'<>/\[\]()|\\])([^"'<>/\[\]()|\\\n]{1,255}\.(?:png|webp|jpe?g))\b/gi)){
     const name=m[1].trim().toLowerCase();
     images.add(name);
@@ -65,4 +93,4 @@ function inspect({files,notes,links,registered,protectedNames,protectedNotes,has
   }
   return {items,protectedCount,incomplete,notes:notes.size,pdfs:pdfs.length,images:images.length};
 }
-module.exports={digest,ignored,excerpt,references,inspect};
+module.exports={linkTargets,digest,ignored,excerpt,references,inspect};

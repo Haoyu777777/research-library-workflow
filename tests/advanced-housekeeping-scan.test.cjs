@@ -30,3 +30,8 @@ test('nested housekeeping uses library-relative rules and full paths for finding
  assert.deepEqual(out.items.map(r=>r.paths),S.inspect(t).items.map(r=>r.paths.map(prefix)));
  assert.equal(out.protectedCount,1);
 });
+test('housekeeping protects angle-bracket, encoded and nested parenthesized excerpts',()=>{
+ const raw='![plot](<Assets/Graph (1).png>) ![b](a(b(c)).png) ![c](test%20(2).png#page=3)';
+ const names=new Set();S.references(raw,names);
+ for(const name of ['graph (1).png','a(b(c)).png','test (2).png'])assert(names.has(name));
+});

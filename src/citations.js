@@ -1,6 +1,5 @@
 const libraryWrites=require('./library-writes');
 const discover=require('./library-discovery');
-const {dedicated:Scope}=require('./library-scope');
 const Desktop=require('./desktop');
 const {Modal,Setting,ButtonComponent,Notice,FileView,parseYaml}=require('obsidian');
 const {randomUUID,createHash}=require('crypto');
@@ -56,7 +55,7 @@ module.exports=class Citations {
  lastList(project){try{return localStorage.getItem('research-citations:'+this.storagePath()+':'+project);}catch{return null;}}
  async read(file){if(!discover(this.plugin).scope.under(file?.path,'citations'))throw Error('Choose a library citation list.');const raw=await this.app.vault.read(file);return {file,raw,m:header(raw)};}
  async lists(){const out=[];for(const f of discover(this.plugin).markdown('citations')){const r=await this.read(f);if(r.m.type==='research-citation-list')out.push(r);}return out.sort((a,b)=>String(a.m.title).localeCompare(String(b.m.title)));}
- paperId(m,file){return Scope.isPrivate({file,m})?null:m.id||m.citekey||null;}
+ paperId(m,file){return discover(this.plugin).scope.isPrivate({file,m})?null:m.id||m.citekey||null;}
  canAdd(file,reference){return !!this.paperId(this.plugin.fields(reference),reference)&&(file===reference||this.plugin.fields(file).selection!=='dismissed');}
  catalog(){const papers=[],results=[],byKey=new Map(),duplicates=new Set();const add=row=>{if(byKey.has(row.key))duplicates.add(row.key);else byKey.set(row.key,row);};
   for(const file of this.plugin.references()){const m=this.plugin.fields(file),id=this.paperId(m,file);if(!id)continue;const row={kind:'paper',key:'paper:'+id,id,file,title:m.title||file.basename,detail:[labelAuthors(m),m.issued?.['date-parts']?.[0]?.[0]||m.year||'Year unknown',m.pdf_version].filter(Boolean).join(' · ')};row.paper=row;papers.push(row);add(row);}

@@ -20,7 +20,7 @@ Use **Obsidian Desktop 1.12.7 or later** on macOS or Windows. Choose a new vault
    - **Dedicated vault** — Move any default `Welcome.md` outside the empty vault, select **Set up this empty vault**, then **Create my research library**.
 5. Open the library’s **Home → Papers → Add paper**.
 
-**Windows preview.** Automated Windows tests passed. Hands-on Obsidian testing is pending. Use **Save export → Edit LaTeX → Show in File Explorer** to compile externally. Integrated PDF compilation requires macOS. See the [Windows checklist](CONTRIBUTING.md#windows-smoke-test).
+**Windows preview.** Automated Windows tests passed. Hands-on Obsidian testing is pending. Use **Save export → Edit LaTeX → Show in File Explorer** to compile externally. See the [Windows checklist](CONTRIBUTING.md#windows-smoke-test).
 
 ### Getting started on the development branch
 
@@ -73,7 +73,7 @@ Open **Dependencies → Proof map**. The map below shows the lemma used directly
 | Prepare a manuscript | **Home → More → Export LaTeX** or export a selected set of citations |
 | Check missing files and recovery options | **Home → More → Library Health** |
 
-**Home → Help** has the full in-vault guide. The [setup and privacy guide](GUIDE.md) covers backups, sync, optional local transcription and PDF compilation.
+**Home → Help** has the full in-vault guide. The [setup and privacy guide](GUIDE.md) covers backups, sync, optional local transcription and LaTeX export.
 
 ## Privacy
 

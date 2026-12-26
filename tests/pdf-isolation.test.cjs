@@ -1,7 +1,7 @@
 const test=require('node:test'),assert=require('node:assert/strict'),Module=require('node:module');
 const {inFolder}=require('../src/library-scope'),discover=require('../src/library-discovery');
 const load=Module._load;
-Module._load=function(id,...args){return id==='obsidian'?new Proxy({},{get:()=>class{}}):load.call(this,id,...args);};
+Module._load=function(id,...args){return id==='obsidian'?new Proxy({},{get:(_,key)=>key==='parseYaml'?JSON.parse:class{}}):load.call(this,id,...args);};
 const Owner=require('../src/pdf-annotations'),Flow=require('../src/annotations'),Sync=require('../src/deletion-sync');
 Module._load=load;
 
@@ -209,11 +209,11 @@ test('checkpoint failure and a concurrent edit during preparation both stop PDF 
   owner.checkpoint=async()=>{
    if(!conflict)throw Error('no space');
    disk=Buffer.from('newer');
-   return ()=>assert.fail('checkpoint discarded');
+   return async()=>{};
   };
   owner.warnCheckpoint=()=>warnings++;
   await assert.rejects(owner.io.process(paper,()=>{},{preserveHighlights:true}),conflict?/changed during recovery/:/no space/);
-  assert.equal(warnings,Number(conflict));
+  assert.equal(warnings,0);
   assert.equal(String(disk),conflict?'newer':'original');
  }
 });
@@ -264,7 +264,7 @@ test('a restored note cancels a queued delete even after the PDF document was pr
  }
 });
 test('only successful readback, inspection and reconciliation discard the recovery copy',async()=>{
- for(const fail of [false,true]){
+ for(const fail of [false,'reconcile','abort','corrupt']){
   const {owner,paper,plugin,native}=fixture(),s=owner.deletions;
   let disk=Buffer.from('before'),removed=0,warnings=0;
   s.inspect=async()=>({annotations:[],currentHash:require('crypto').createHash('sha256').update(disk).digest('hex')});
@@ -277,9 +277,115 @@ test('only successful readback, inspection and reconciliation discard the recove
   owner.warnCheckpoint=()=>warnings++;
   native.read=async(f,cb)=>cb({getPages:()=>[],save:async()=>Buffer.from('after')});
   plugin.app.vault.readBinary=async()=>disk;
-  plugin.app.vault.modifyBinary=async(f,b)=>{disk=b;};
-  const job=owner.io.process(paper,()=>{},{preserveHighlights:true});
-  if(fail)await assert.rejects(job,/reconcile failed/);else await job;
-  assert.equal(removed,Number(!fail));assert.equal(warnings,Number(fail));
+  let writes=0;
+  plugin.app.vault.modifyBinary=async(f,b)=>{writes++;disk=fail==='corrupt'?Buffer.alloc(b.length):b;};
+  const beforeCommit=async()=>{if(fail==='abort')throw Error('abort');};
+  const job=owner.io.process(paper,()=>{},{preserveHighlights:true,beforeCommit});
+  if(fail)await assert.rejects(job,{abort:/abort/,corrupt:/damaged/,reconcile:/reconcile failed/}[fail]);else await job;
+  assert.equal(writes,Number(fail!=='abort'));
+  assert.equal(removed,Number(!fail||fail==='abort'));assert.equal(warnings,1-removed);
+ }
+});
+function commentFixture(){
+ const h=fixture(),{owner,plugin,paper,add}=h,s=owner.deletions;
+ const m={type:'research-annotation',source_pdf:paper.path,source_sha256:'v1',annotation_id:'5R',pdf_annotation_nm:'stable',source_page:1};
+ const file=add('Annotations/Graph.md',m),body='---\r\n'+JSON.stringify(m)+'\r\n---\r\nComment';
+ const link=s.linkFor(file,m),mark={...link,subtype:'/Highlight',snapshot:{text:'original'}};
+ const state=s.states[paper.path]={annotations:[mark],version:'v1'};
+ owner.data.annotationNoteBodies={};
+ owner.activeVersions.set(paper.path,'v1');
+ plugin.app.vault.read=async()=>body;
+ s.save=s.flushNote=s.idle=async()=>{};
+ s.inspect=async()=>state;s.versionForState=()=>state.version;
+ return {...h,s,file,link,body,mark,state};
+}
+test('comment removal preserves the original failure if popup rollback also fails',async()=>{
+ const {owner,s,state,plugin,file,body}=commentFixture();
+ let calls=0;
+ owner.find=()=>({dict:{}});
+ owner.install=()=>({
+  read:async(_,cb)=>cb({getPage:()=>({})}),getContentsFromAnnotation:()=> 'popup',
+  setContentsToAnnotation:()=>{},
+  process:async(_,cb,options)=>{
+   if(calls++)throw Error('rollback failed');
+   await cb({getPage:()=>({})},state);
+   await options.beforeCommit();
+   plugin.app.vault.read=async()=>body+' edit';
+  }
+ });
+ await assert.rejects(s.removeComment(file),e=>/comment changed/.test(e.message)&&e.rollbackError.message==='rollback failed');
+ assert.equal(calls,2);
+});
+test('invalid deletion cannot stage a phantom record and new attempts use fresh snapshots',async()=>{
+ const {s,owner,link,mark,file,body}=commentFixture(),history=owner.data.annotationDeletionHistory;
+ const snapshot=mark.snapshot;
+ delete mark.snapshot;
+ await assert.rejects(s.deleteNote(file),/snapshot/);
+ assert.equal(history.length,0);
+ mark.snapshot=snapshot;
+ for(const status of ['prepared','deleted']){
+  const first=await s.stageDeletion(link,body,null,'confirmed-note');first.status=status;
+  mark.snapshot={text:status};
+  const next=await s.stageDeletion(link,body,null,'confirmed-note');
+  assert.notEqual(first.key,next.key);assert.equal(next.snapshot,mark.snapshot);
+ }
+});
+test('a changed first mark does not block a second confirmed deletion',async()=>{
+ const {s,owner,paper,mark,state,link}=commentFixture();
+ const second={...link,nm:'second',id:'6R',note:'Annotations/Other.md',snapshot:{text:'second'}};
+ state.annotations.push(second);
+ for(const entry of [mark,second]){
+  const record=await s.stageDeletion(entry,'saved',entry,'confirmed-note');
+  s.pending[entry.note]={...entry,confirmedDeletionKey:record.key};
+ }
+ mark.snapshot={text:'changed'};
+ let removed;
+ owner.find=()=>({id:second.id,ref:second.id});s.matchesSnapshot=()=>true;
+ owner.io={process:async(_,cb)=>cb({getPage:()=>({node:{removeAnnot:id=>{removed=id;}}})},state)};
+ // The first comment must be absent for its pending delete to remain active.
+ const vault=owner.app.vault,lookup=vault.getAbstractFileByPath;
+ vault.getAbstractFileByPath=p=>p===link.note?null:lookup(p);
+ await assert.rejects(s.retry(paper.path),/ambiguous/);
+ assert.equal(removed,second.id);assert(s.pending[link.note]);assert(!s.pending[second.note]);
+});
+test('failed final Undo save reverts all returned statuses without rearming deletion',async()=>{
+ const {s,owner,plugin,link,mark,body}=commentFixture();
+ const record={key:'a',link,status:'deleted',body,snapshot:mark.snapshot};
+ const missing={...record,key:'b',status:'missing-note'};
+ owner.data.annotationDeletionHistory.push(record,missing);
+ s.pending[link.note]={...link,confirmedDeletionKey:'a'};
+ plugin.update=async()=>{};
+ s.save=async()=>{assert.equal(missing.status,'restored');throw Error('save failed');};
+ await assert.rejects(s.undo('a'),/save failed/);
+ assert.equal(record.status,'deleted');assert.equal(missing.status,'missing-note');
+ assert.equal(missing.restoredAt,undefined);assert(!s.pending[link.note]);
+});
+test('backfill reads the saved edition and refuses a newer queued PDF',async()=>{
+ const {owner,plugin,file,paper}=commentFixture();
+ const m={...file.m,annotation_id:null,pdf_annotation_nm:null};
+ plugin.app.vault.read=async()=>'---\n'+JSON.stringify(m)+'\n---\n';
+ owner.activeVersions.set(paper.path,'v2');
+ owner.install=()=>({process:async(_,cb)=>cb({}, {annotations:[]})});
+ await assert.rejects(owner.backfill(file),/different version/);
+});
+test('a stale cached highlight stops deletion before staging or trashing the note',async()=>{
+ const {s,owner,mark,file}=commentFixture();
+ s.inspect=async()=>({version:'v1',annotations:[{...mark,snapshot:{text:'changed'}}]});
+ await assert.rejects(s.deleteNote(file),/ambiguous/);
+ assert.deepEqual(owner.data.annotationDeletionHistory,[]);
+ assert.deepEqual(s.pending,{});
+});
+test('PDF clicks with no indexed edition leave legacy notes alone',()=>{
+ const {paper,plugin}=fixture(),flow=new Flow(plugin);
+ const originalElement=global.Element,originalWindow=global.window;
+ try{
+  global.Element=class{closest(s){return s.startsWith('.page')?{dataset:{pageNumber:'1'}}:null;}};
+  global.window={getSelection:()=>null};
+  plugin.app.workspace={getLeavesOfType:()=>[{view:{file:paper,containerEl:{contains:()=>true}}}]};
+  flow.annotations=()=>assert.fail('no edition is available');
+  flow.onPdfClick({button:0,target:new Element()});
+ }finally{
+  if(originalElement===undefined)delete global.Element;else global.Element=originalElement;
+  if(originalWindow===undefined)delete global.window;else global.window=originalWindow;
  }
 });

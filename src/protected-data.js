@@ -4,7 +4,11 @@ const pack=promisify(zlib.gzip),unpack=promisify(zlib.gunzip);
 const hash=b=>crypto.createHash('sha256').update(b).digest('hex');
 const changed='Research Library data changed outside this session. Wait for sync and reopen before saving.';
 async function read(file){
-  try{return await fs.readFile(file);}catch(e){if(e.code==='ENOENT')return null;throw e;}
+  try{
+    const stat=await fs.lstat(file);
+    if(!stat.isFile()||stat.nlink!==1)throw Error('Linked settings files are protected.');
+    return await fs.readFile(file);
+  }catch(e){if(e.code==='ENOENT')return null;throw e;}
 }
 function parse(bytes){
   const value=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));
@@ -20,6 +24,10 @@ async function replace(file,bytes,prior){
     const now=await read(file);
     if(prior===null?now!==null:!now?.equals(prior))throw Error(changed);
     await fs.rename(tmp,file);
+    if(process.platform!=='win32'){
+      const dir=await fs.open(path.dirname(file),'r');
+      try{await dir.sync();}finally{await dir.close();}
+    }
     if(!(await fs.readFile(file)).equals(bytes))throw Error(changed);
   }finally{await fs.unlink(tmp).catch(()=>{});}
 }
@@ -87,4 +95,23 @@ module.exports=class ProtectedData{
     }
     await this.mirror(bytes);
   }
+};
+
+// Keep journals on the same filesystem as their destination. Test adapters
+// without a filesystem use their own write/readback implementation.
+module.exports.writeJournal=async function(adapter,name,text,expected){
+ const base=adapter.getBasePath?.();
+ if(base&&typeof adapter.rename==='function'){
+  const parts=name.split('/');
+  if(parts.some(n=>!n||n==='.'||n==='..'||/[\\:]/.test(n)))throw Error('Invalid journal path.');
+  let dir=base;
+  for(const part of parts.slice(0,-1)){
+   dir=path.join(dir,part);
+   if(!(await fs.lstat(dir)).isDirectory())throw Error('Linked journal folder.');
+  }
+  const file=path.join(base,...parts),prior=await read(file);
+  if(expected!==undefined&&(prior?.toString()??null)!==expected)throw Error(changed);
+  await replace(file,Buffer.from(text),prior);
+ }else await adapter.write(name,text);
+ if(await adapter.read(name)!==text)throw Error('Could not verify the journal. Check sync.');
 };

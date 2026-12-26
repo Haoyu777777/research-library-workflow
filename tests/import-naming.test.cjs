@@ -235,15 +235,18 @@ test('broken reference does not poison the healthy import index',async()=>{
 });
 test('download rechecks redirect destinations, rejects private DNS and limits response bytes offline',async()=>{
  const m={exports:{}},events=require('node:events');
- let mode='ok',count=0;
+ let mode='ok',count=0,answer;
  const fake={
   dns:{lookup:(name,opts,cb)=>cb(null,mode==='local'?'127.0.0.1':'8.8.8.8')},
   https:{get:(target,opts,resolve)=>{
    count++;
    const req=new events.EventEmitter();
-   queueMicrotask(()=>opts.lookup(target.hostname,{},err=>{
+   assert.equal(opts.headers['Accept-Encoding'],'identity');
+   queueMicrotask(()=>opts.lookup(target.hostname,{all:mode==='all'},(err,ip,family)=>{
     if(err)return req.emit('error',err);
-    resolve({statusCode:mode==='redirect'?302:200,headers:{location:'https://127.0.0.1/'},destroy(){},
+    answer=JSON.parse(JSON.stringify({ip,family}));
+    resolve({statusCode:['redirect','malformed'].includes(mode)?302:200,
+     headers:{location:mode==='malformed'?'https://[':'https://127.0.0.1/','content-encoding':mode==='compressed'?'gzip':'identity'},destroy(){},
      async *[Symbol.asyncIterator](){yield mode==='large'?{length:32*1024*1024}:Buffer.from('{"test":true}');}});
    }));
    return req;
@@ -255,7 +258,64 @@ test('download rechecks redirect destinations, rejects private DNS and limits re
  });
  const get=()=>m.exports.prototype.get('https://example.org/reading');
  assert.equal((await get()).json.test,true);
+ assert.deepEqual(answer,{ip:'8.8.8.8',family:4});
  mode='redirect';await assert.rejects(get(),/public HTTPS/);assert.equal(count,2);
+ mode='all';await get();assert.deepEqual(answer,{ip:[{address:'8.8.8.8',family:4}]});
+ mode='malformed';await assert.rejects(get(),/Invalid download redirect/);
+ mode='compressed';await assert.rejects(get(),/compressed data/);
  mode='local';await assert.rejects(get(),/public IPv4/);
  mode='large';await assert.rejects(get(),/30 MB/);
+});
+
+test('organizational authors stay balanced and display math keeps subscripts',()=>{
+ const meta={title:'$$x_1$$ A^B~C',author:[{literal:'Lab } & Co'}]};
+ const out=PaperImport.bibtex(meta,'Example');
+ assert.ok(out.includes('$$x_1$$ A\\textasciicircum{}B\\textasciitilde{}C'));
+ assert.ok(out.includes('{Lab \\} \\& Co}'));
+ for(const note of ['{one}{two}','"one" extra','{one}\n{two}'])
+  assert.throws(()=>PaperImport.bibtex({...meta,bibtexExtras:{note}},'Example'));
+});
+test('BibTeX protects terminal backslashes and unmatched math without altering paired formulas',()=>{
+ const out=PaperImport.bibtex({title:'$x_1$ $$y_2$$ and $5_a',author:[{literal:'Orbits & Co\\'}]},'orbits');
+ assert(out.includes('author = {{Orbits \\& Co\\textbackslash{}}}'));
+ assert(out.includes('$x_1$ $$y_2$$ and \\$5\\_a'));
+});
+test('BibTeX extras accept a single value and reject directives, quotes and injected fields',()=>{
+ const extra=note=>PaperImport.bibtex({bibtexExtras:{note}},'tree');
+ for(const v of ['123\nauthor = {Other}','"ok\\" = 123"','bare=injected','"a" "b"','{one}\n','{'+String.fromCharCode(96).repeat(3)+'}'])
+  assert.throws(()=>extra(v),/BibTeX/);
+ for(const v of ['123','"An {\\"o} example"','{First, {second}}'])assert(extra(v).includes('note = '+v));
+ for(const bibtexType of ['comment','STRING','Preamble'])assert.throws(()=>PaperImport.bibtex({bibtexType},'tree'),/type/);
+});
+test('historical title pages preserve Unicode authors and suggest the printed date separately',()=>{
+ const {titlePage}=require('../src/pdf-metadata');
+ const line=(str,y,height)=>({str,height,transform:[1,0,0,height,20,y]});
+ for(const year of ['1832','2111']){
+  const page=titlePage([line('A fictional ledger of orbits',600,20),line('Łukasz ż',550,11),line('January 1, '+year,530,10)]);
+  assert.equal(page.year,year);assert.deepEqual(page.author,[{literal:'Łukasz ż'}]);
+ }
+});
+test('portable names fit their byte limit even when truncation creates reserved device names',()=>{
+ for(const [input,limit] of [['CONcept',3],['NUL.ext',3],['𝔊',2],['A\x7f\u200b\u202eB',2],['COM1abc',4]]){
+  const output=rules.safe(input,limit);
+  assert(output&&Buffer.byteLength(output)<=limit);
+  assert.equal(require('../src/desktop').portable(output),output);
+ }
+ assert.equal(rules.safe('A\x7f\u200b\u202eB'),'AB');
+});
+test('a pending lookup or download cannot populate a reclassified draft',async()=>{
+ const box={};
+ vm.runInNewContext(fs.readFileSync(importerPath,'utf8')+'\nmodule.exports=ImportModal;',{
+  module:box,Buffer,crypto,require:name=>name==='obsidian'?{Modal:class{}}:localRequire(name)
+ });
+ for(const method of ['lookup','download']){
+  let finish,loaded=false;
+  const pending=new Promise(resolve=>{finish=resolve;});
+  const modal=Object.assign(Object.create(box.exports.prototype),{generation:0,recordKind:'reading',
+   identifier:'10.0000/orbits',pdfUrl:'https://example.invalid/example.pdf',
+   status:{setText(){}},draw(){},loadBytes(){loaded=true;},service:{get:()=>pending,lookup:()=>pending}});
+  const done=modal[method]();
+  modal.recordKind='draft';finish({title:'Orbit example',arrayBuffer:new ArrayBuffer(3)});await done;
+  assert.equal(modal.registry,undefined);assert(!loaded);assert.equal(modal.busy,false);
+ }
 });

@@ -30,7 +30,7 @@ test('quick jumps and paused sessions cannot replace progress',()=>{
 });
 const fs=require('node:fs');
 const source=fs.readFileSync(require.resolve('../src/main'),'utf8');
-const statusAction=Function('libraryWrites','Scope','return ({'+source.slice(source.indexOf('  readingStatusAction(file){'),source.indexOf('  resultCopyAction('))+'}).readingStatusAction')(require('../src/library-writes'),require('../src/library-scope').dedicated);
+const statusAction=Function('libraryWrites','discover','return ({'+source.slice(source.indexOf('  readingStatusAction(file){'),source.indexOf('  resultCopyAction('))+'}).readingStatusAction')(require('../src/library-writes'),require('../src/library-discovery'));
 function devices(saved){
  const ref={path:'References/Example.md'},live={source_pdf:'book.pdf',source_sha256:'one',reading_status:'read'};
  if(saved)live.reading_place={...saved};
@@ -80,4 +80,9 @@ test('The PDF toolbar uses its own page even with the same paper open twice',asy
  assert.equal(reader.current().page,15);
  await reader.share(leaf(8));assert.equal(live.reading_place.page,8);
  await assert.rejects(reader.share(leaf(0)),/page to load/);assert.equal(live.reading_place.page,8);
+});
+test('a shared reading menu excludes references to PDFs outside its own folder',()=>{
+ const libraryScope=require('../src/library-scope').inFolder('Study');
+ const plugin={libraryScope,app:{vault:{}},fields:()=>({source_pdf:'Papers/Other.pdf'})};
+ assert.deepEqual(statusAction.call(plugin,{path:'Study/References/Tree.md'}),[]);
 });

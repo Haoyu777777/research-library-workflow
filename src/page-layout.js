@@ -21,7 +21,7 @@ function blankRanges(path,raw){
  const annotation=path.startsWith('Annotations/'),paper=Scope.isReference(path);
  if(!annotation&&!paper)return [];
  const {lines,heads}=sections(raw),ranges=[];
- if(!raw.includes('```research-library\n'+(annotation?'annotation':'paper')+'\n```'))return [];
+ if(!raw.replace(/\r\n/g,'\n').includes('```research-library\n'+(annotation?'annotation':'paper')+'\n```'))return [];
  for(const {line,title,end,level} of heads){
   if(level!==2)continue;
   const content=lines.slice(line+1,end).join('\n').trim();
@@ -72,15 +72,16 @@ function annotationBody(title,asset,comment){
  return '# '+title+'\n\n```research-library\nannotation\n```\n\n## Source passage\n\n![['+asset+']]\n\n'+original+'## My thoughts\n\n';
 }
 function proofPosition(text){
+ const eol=text.includes('\r\n')?'\r\n':'\n';
  const {lines,heads,unclosed}=sections(text);
  const existing=heads.find(h=>h.level===2&&h.title===proofTitle);
  if(existing){
   const line=existing.line+1;
   if(line<existing.end)return {line,ch:0};
-  return {line,ch:0,insertAt:{line:existing.line,ch:lines[existing.line].length},add:'\n\n'};
+  return {line,ch:0,insertAt:{line:existing.line,ch:lines[existing.line].length},add:eol+eol};
  }
  if(unclosed)throw Error('Close the unfinished code or math block before adding a proof idea.');
- const add=(text.endsWith('\n\n')?'':text.endsWith('\n')?'\n':'\n\n')+'## '+proofTitle+'\n\n';
+ const add=(text.endsWith(eol+eol)?'':text.endsWith(eol)?eol:eol+eol)+'## '+proofTitle+eol+eol;
  return {line:(text+add).split('\n').length-1,ch:0,insertAt:{line:lines.length-1,ch:lines.at(-1).length},add};
 }
 module.exports={install,blankRanges,annotationBody,proofPosition};

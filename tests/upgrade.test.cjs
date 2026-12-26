@@ -174,3 +174,13 @@ test('unconfigured vault previews leave unrelated Home and plugin storage alone'
  plugin.libraryScope=require('../src/library-scope').inFolder('Work/New');
  await assert.rejects(plugin.initializeCollection(),/Preview folder/);
 });
+test('dedicated upgrade verifies the prior settings revision when manifest.dir is unavailable',
+ {skip:!['darwin','win32'].includes(process.platform)},async t=>{
+ const {plugin,service}=fixture(t,'.custom-settings');
+ plugin.manifest.id=id;
+ delete plugin.manifest.dir;
+ const status=await plugin.setupStatus();
+ const result=await service.createBackup(true,target);
+ assert.equal(result.revision,status.revision);
+ assert(fs.existsSync(result.zip));
+});

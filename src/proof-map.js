@@ -1,8 +1,13 @@
 const G=require('./proof-graph');
 
 // Keep a separate row for each use. Different proofs may rely on different assumptions.
-function build(owner,graph,links=G.edges(owner.m)){
+function build(owner,graph,links){
  const root={entry:owner,depth:0,children:[],number:1},seen=new Map(),path=new Set(),rows=[root];
+ if(!links){
+  const parsed=G.inspect(owner.m);
+  links=parsed.links;
+  if(parsed.problem){root.state='Check source links';root.issue=true;root.problem=parsed.problem;}
+ }
  const stack=[{node:root,id:G.key(owner.m),links}];
  while(stack.length){
   const frame=stack.pop(),{node,id}=frame;
@@ -24,10 +29,12 @@ function build(owner,graph,links=G.edges(owner.m)){
    if(!graph.eligible(e))child.state=graph.groups.get(d.target)?.length>1?'Ambiguous source':e?'No longer classified':'Missing source';
    else if(path.has(d.target))child.state='Circular link';
    else {
-    try{
-     nested=G.edges(e.m);
-     child.state=d.status==='check'?'Check assumptions':d.stamp!==G.stamp(e)?'Source changed':d.status==='adapt'?'Needs adaptation':'Use directly';
-    }catch{child.state='Check source links';}
+    const parsed=G.inspect(e.m);
+    nested=parsed.links;
+    if(parsed.problem){child.state='Check source links';child.problem=parsed.problem;}
+    else if(d.status==='check')child.state='Check assumptions';
+    else if(d.stamp!==G.stamp(e))child.state=d.status==='adapt'?'Source changed · Needs adaptation':'Source changed';
+    else child.state=d.status==='adapt'?'Needs adaptation':'Use directly';
    }
    child.show=child.issue=child.state!=='Use directly';
    node.children.push(child);

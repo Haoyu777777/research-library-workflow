@@ -100,3 +100,13 @@ test('Search respects explicit sort order with keywords and still ranks by defau
  assert.equal(pages(undefined)[0],5);
  assert.deepEqual(pages('relevance',''),[1,3,5]);
 });
+test('multiline questions keep both legacy Windows and LF resolutions until wording changes',()=>{
+ const lines=['Is the bound sharp?','Does it depend on $n$?'];
+ for(const saved of ['\r\n','\n'])for(const eol of ['\r\n','\n']){
+  const m={type:'research-annotation',question_status:'resolved',resolved_question_hash:createHash('sha256').update(lines.join(saved)).digest('hex')};
+  const text=['## Questions to check','',...lines].join(eol);
+  const review=body=>enrich(entry('Annotations/Orbits.md',m,body),null,[]);
+  assert(review(text).resolved);
+  assert(!review(text+' Edited').resolved);
+ }
+});

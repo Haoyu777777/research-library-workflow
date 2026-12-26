@@ -40,7 +40,7 @@ function fixture(scope=nested){
   delete:f=>{touch(f.path);files.delete(f.path);}
  };
  const plugin={app:{vault,workspace:{getLeavesOfType:()=>[]}},libraryScope:scope,
-  fields:f=>parseYaml(f.data.match(/^---\n([\s\S]*?)\n---/)?.[1]||''),
+  fields:f=>parseYaml(f.data.match(/^\uFEFF?---\r?\n([\s\S]*?)\r?\n---/)?.[1]||''),
   references:()=>vault.getMarkdownFiles().filter(f=>scope.isReference(f.path)),
   button:(_,label,click)=>buttons[label]={click},pdfAnnotations:{data:{}}};
  if(scope.root){
@@ -360,4 +360,118 @@ test('on-disk shared swap preserves PDF bytes and unrelated files',async t=>{
  assert.equal(String(vault.readBinary(second)),'second paper');
  assert(vault.read(ref).includes(pdf.path));
  assert.equal(fs.readFileSync(disk('Papers/Tree.pdf'),'utf8'),'untouched');
+});
+
+test('truncated rename journal pauses moves without overwriting recovery evidence',async()=>{
+ const {naming,plan,log,pdf,source}=await exchange('Bird');
+ log.set(naming.journalPath(),'{');
+ const state=await naming.interrupted();
+ assert.equal(state.data.damaged,true);
+ await assert.rejects(naming.verifyOriginals(state));
+ await assert.rejects(naming.apply(plan),/Library Health/);
+ assert.equal(log.get(naming.journalPath()),'{');
+ assert.equal(pdf.path,source);
+});
+test('swaps preserve literal links in long code spans and fences',async()=>{
+ const {naming,plan,book,ref}=await exchange('Bird',true);
+ const old='[['+ref.path+']]',literal='\n\x60\x60'+old+'\x60\x60\n~~~~\n'+old+'\n~~~~';
+ book.data+=literal+'\n'+old;
+ plan.records=await naming.records();
+ await naming.apply(plan);
+ assert.ok(book.data.endsWith(literal+'\n[['+ref.path+']]'));
+});
+test('failed first journal readback leaves every file in place and permits retry',async()=>{
+ const {naming,ref,dest,vault,log,pdf,source}=movingFixture(),plan=await naming.planPaperMove(ref,dest);
+ const read=vault.adapter.read;
+ let once=true;
+ vault.adapter.read=name=>{if(once){once=false;throw Error('readback');}return read(name);};
+ await assert.rejects(naming.apply(plan),/readback/);
+ assert.equal(pdf.path,source);
+ assert.equal(JSON.parse(log.get(naming.journalPath())).phase,'rolled back');
+ await naming.apply(plan);
+ assert.equal(pdf.path,dest+'/Tree.pdf');
+});
+test('uppercase Markdown and Unicode aliases verify without accepting an extra copy',async()=>{
+ const {naming,book,vault,files,log}=movingFixture();
+ const name=root+'/Notes/Café.MD',to=name.normalize('NFD');
+ vault.rename(book,to);
+ const data={phase:'moving',root,moves:[{from:name,to}],originals:[[name,require('crypto').createHash('sha256').update(book.data).digest('hex')]]};
+ log.set(naming.journalPath(),JSON.stringify(data));
+ const saved=await naming.interrupted();
+ files.set(name,{...book,path:name});
+ await assert.rejects(naming.verifyOriginals(saved),/remaining copy/);
+ files.delete(name);
+ await naming.verifyOriginals(saved);
+ assert.equal(await naming.interrupted(),null);
+});
+test('escaped short links, CRLF, code examples and merge receipts survive a shared move',async()=>{
+ const {plugin,naming,ref,dest,pdf,source}=movingFixture();
+ const resolve=plugin.app.metadataCache.getFirstLinkpathDest;
+ plugin.app.metadataCache.getFirstLinkpathDest=(n,p)=>n==='Tree.pdf'?pdf:resolve(n,p);
+ plugin.app.metadataCache.resolvedLinks={[ref.path]:{[source]:1}};
+ const literal=String.fromCharCode(96).repeat(2)+'[[Tree.pdf]]'+String.fromCharCode(96).repeat(2);
+ ref.data=ref.data.replace(/\n/g,'\r\n')+'\r\n| [[Tree.pdf\\|source]] |\r\n'+literal;
+ const receipt={mapping:{input:source},records:[{target:source}]};
+ plugin.pdfAnnotations.data.libraryMergeReceipts={one:receipt};
+ await naming.apply(await naming.planPaperMove(ref,dest));
+ assert(ref.data.includes('[['+pdf.path+'\\|source]]'));
+ assert(!/(?<!\r)\n/.test(ref.data));
+ assert(ref.data.endsWith(literal));
+ assert.equal(receipt.mapping.input,pdf.path);assert.equal(receipt.records[0].target,pdf.path);
+});
+test('updated source_pdf alone cannot hide an unresolved incoming link',async()=>{
+ const {plugin,naming,ref,dest,source,pdf}=movingFixture();
+ plugin.app.metadataCache.resolvedLinks={[ref.path]:{[source]:1}};
+ ref.data+='\n[reference][paper]\n[paper]: Tree.pdf';
+ await assert.rejects(naming.apply(await naming.planPaperMove(ref,dest)),/cannot be moved/);
+ assert.equal(pdf.path,source);
+});
+test('rollback cleans new empty folders, restores receipts and refreshes the old index',async()=>{
+ const {plugin,naming,ref,dest,vault,files,note,source}=movingFixture();
+ const indexed=new Map(),removed=[];
+ vault.adapter.rmdir=(dir,recursive)=>{
+  assert.equal(recursive,false);
+  assert(![...files.keys()].some(p=>p.startsWith(dir+'/')));
+  removed.push(dir);files.delete(dir);
+ };
+ plugin.pdfAnnotations.data.libraryMergeReceipts={a:{mapping:{key:source}}};
+ let fail=true;
+ plugin.searchReview={forget:path=>indexed.delete(path),indexFile:f=>indexed.set(f.path,f.data),emit(){if(fail){fail=false;throw Error('index failure');}}};
+ await assert.rejects(naming.apply(await naming.planPaperMove(ref,dest)),/Original paths restored/);
+ assert.equal(indexed.get(note),ref.data);assert(!indexed.has(root+'/References/Research/Trees/Tree.md'));
+ assert.equal(plugin.pdfAnnotations.data.libraryMergeReceipts.a.mapping.key,source);
+ assert(removed.includes(root+'/References/Research/Trees'));assert(files.has(dest));
+});
+test('foreign paths cannot authorize lookups, citations or annotation metadata reads',async()=>{
+ const {plugin,service}=fixture(),m={recordKind:'reading',source_pdf:'Papers/Tree.pdf',id:'outside'};
+ let requests=0;
+ service.get=async()=>{requests++;throw Error('unexpected request');};
+ await assert.rejects(service.sourcePage('https://example.invalid',m),/classification/);
+ assert.equal(requests,0);
+ assert.equal(new Citations(plugin).paperId(m,{path:'References/Tree.md'}),null);
+ plugin.fields=()=>assert.fail('foreign metadata');
+ assert.throws(()=>new Annotations(plugin).attachReference({},'References/Tree.md'),/library/);
+});
+test('dedicated rollback preserves literal dollar headings and CRLF, removes staging and reindexes',async()=>{
+ const {plugin,vault,add,files}=fixture(dedicated),naming=new (require('../src/naming'))(plugin);
+ const before='Price $& and $$',after='Revised',path='Annotations/Old.MD',to='Annotations/New.md';
+ const original='---\r\ntype: research-annotation\r\nannotation_title: '+before+'\r\n---\r\n# '+before+'\r\n';
+ const file=add(path,original),log=new Map(),indexed=new Map();
+ add('Annotations');
+ plugin.manifest={dir:'.obsidian/plugins/custom'};
+ plugin.app.metadataCache={getFirstLinkpathDest:()=>null};
+ plugin.app.fileManager={renameFile:vault.rename,processFrontMatter:(f,fn)=>{
+  const m=parseYaml(f.data.split('---')[1].trim());fn(m);
+  f.data='---\r\n'+Object.entries(m).map(([k,v])=>k+': '+v).join('\r\n')+'\r\n---'+f.data.split('---')[2];
+ }};
+ Object.assign(vault.adapter,{exists:n=>files.has(n)||log.has(n),write:(n,t)=>log.set(n,t),read:n=>log.get(n),rmdir:p=>files.delete(p)});
+ vault.getFiles=()=>[...files.values()].filter(f=>!f.children);
+ plugin.pdfAnnotations.deletions={idle(){},save(){}};
+ let fail=true;
+ plugin.searchReview={forget:p=>indexed.delete(p),indexFile:f=>indexed.set(f.path,f.data),emit(){if(fail){fail=false;throw Error('index');}}};
+ const plan={id:require('crypto').randomUUID(),moves:[{from:path,to}],titles:[{path,before,after}],groups:[],links:{},records:[{file,path,raw:original,m:parseYaml(original.split('---')[1].trim())}]};
+ await assert.rejects(naming.apply(plan),/original paths were restored/);
+ assert.equal(file.data,original);assert.equal(indexed.get(path),original);assert(!indexed.has(to));
+ assert(![...files.keys()].some(p=>p.startsWith('_Naming staging')));
+ assert.equal(JSON.parse(log.get(naming.journalPath())).phase,'rolled back');
 });

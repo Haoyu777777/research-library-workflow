@@ -23,8 +23,7 @@ class ProofMap extends Modal{
   this.modalEl.addClass('rl-map');
   this.titleEl.setText('Proof map');
   const p=this.service.p,t=this.tracker,view=t||snapshot(p,this.file);
-  const links=t?.list.map(d=>t.changed.has(d)&&d.status==='check'?{...d,status:'direct',stamp:null}:d);
-  const {rows,root,issues}=buildMap(view.owner,view.graph,links);
+  const {rows,root,issues}=buildMap(view.owner,view.graph,t?.list);
   const dirty=t&&!t.saveButton.disabled;
   const el=this.contentEl,bar=el.createDiv({cls:'rl-map-tools'});
   const count=rows.length-1;
@@ -32,7 +31,8 @@ class ProofMap extends Modal{
   const edit=p.button(bar,count?'Edit links':'Add dependency',()=>{
    this.close();if(t)t.input.focus();else return this.service.open(this.file);
   });
-  if(!count)el.createEl('p',{text:'No dependencies recorded. Add a result this proof relies on to start a branch.'});
+  edit.disabled=!!root.problem;
+  if(!count&&!root.problem)el.createEl('p',{text:'No dependencies recorded. Add a result this proof relies on to start a branch.'});
   if(dirty)el.createEl('small',{text:'Return to the editor to save or cancel changes before opening notes.'});
   const tree=el.createDiv({cls:'rl-map-tree'});
   let filterButton;
@@ -57,6 +57,7 @@ class ProofMap extends Modal{
    }else line.createEl('strong',{text:title});
    if(r.state)line.createSpan({text:r.state,cls:r.issue?'rl-map-alert':'rl-map-ok'});
    if(r.entry&&context(r.entry))card.createEl('small',{text:context(r.entry)});
+   if(r.problem)card.createEl('small',{text:r.problem});
    if(r.memo)typeset(card.createDiv({cls:'rl-map-memo'}),r.memo);
    if(r.shared)p.button(card,(r.state==='Circular link'?'Back to ':'Shared · See ')+r.shared.number,()=>jump(r.shared));
    if(r.children.length){
@@ -83,7 +84,7 @@ class ProofMap extends Modal{
    tree.createEl('h4',{text:'Used by'});
    for(const e of incoming)p.button(tree,e.title,()=>visit(e)).disabled=!!dirty;
   }
-  if(!count)edit.focus();
+  if(!count&&!root.problem)edit.focus();
  }
 }
 
@@ -119,10 +120,10 @@ class ProofModal extends Modal{
       if(!this.graph.eligible(e)||e===this.owner||this.list.some(x=>x.target===id))continue;
       const text=norm([e.title,e.kind,e.authors,e.m.math_topics,e.m.tags,context(e),e.passage,e.statement].join(' '));
       if(!terms.every(t=>text.includes(t)))continue;
-      const cycle=this.graph.walk(id).has(this.id);
+      const branch=this.graph.trace(id),cycle=branch.seen.has(this.id);
       const b=this.results.createEl('button',{text:e.title});
-      b.createEl('small',{text:cycle?'Would create a circular dependency':context(e)});
-      b.disabled=cycle;
+      b.createEl('small',{text:cycle?'Would create a circular dependency':branch.problem||context(e)});
+      b.disabled=cycle||!!branch.problem;
       b.onclick=()=>{
         this.list.push({target:id,status:'check',assumptions:'',label:e.title});
         this.input.value='';this.search();this.draw();this.panel.scrollTop=0;
@@ -133,7 +134,7 @@ class ProofModal extends Modal{
   }
   update(){
     this.saveButton.disabled=this.initial===JSON.stringify(this.list);
-    const open=this.list.filter(d=>d.status!=='direct'||!this.graph.eligible(this.graph.get(d.target))).length;
+    const open=this.list.filter(d=>this.changed.has(d)||d.status!=='direct'||!this.graph.eligible(this.graph.get(d.target))).length;
     this.info.setText(this.list.length?this.list.length+' direct · '+open+' to check or adapt':'Add a dependency to record how you use it.');
   }
   draw(){
@@ -148,18 +149,30 @@ class ProofModal extends Modal{
       remove.title='Remove this connection only';
       if(!available){box.createEl('small',{text:'Missing, ambiguous or no longer classified. The link is preserved.'});this.editMemo(box,d,'',false);continue;}
       box.createEl('small',{text:context(e)});
-      if(d.status!=='check'&&d.stamp!==G.stamp(e)){
-        this.changed.add(d);d.status='check';delete d.stamp;
-        box.createEl('small',{text:'Source changed. Recheck the assumptions.'});
-      }
-      const reachable=g.walk(d.target);
+      const branch=g.trace(d.target),reachable=branch.seen;
+      const stale=d.status!=='check'&&d.stamp!==G.stamp(e);
+      if(stale||branch.problem)this.changed.add(d);
+      else this.changed.delete(d);
+      const warning=branch.problem||stale?box.createEl('small',{text:branch.problem||'Source changed. Recheck the assumptions.'}):null;
       for(const target of reachable)indirect.add(target);
       if(reachable.has(this.id))box.createEl('small',{text:'Circular dependency detected.'});
       const select=box.createEl('select',{cls:'dropdown',attr:{'aria-label':'How to use '+e.title}});
       for(const [value,text]of Object.entries(statuses))select.createEl('option',{value,text});
-      select.value=d.status;
-      select.onchange=()=>{this.changed.delete(d);d.status=select.value;d.stamp=G.stamp(e);this.update();};
-      this.editMemo(box,d,e.title);
+      let prior;
+      if(stale){
+        prior=select.createEl('option',{value:'',text:'Previously: '+statuses[d.status]});
+        prior.disabled=true;
+      }
+      select.disabled=!!branch.problem;
+      select.value=stale?'':d.status;
+      select.onchange=()=>{
+        d.status=select.value;
+        if(d.status==='check')delete d.stamp;
+        else d.stamp=G.stamp(e);
+        this.changed.delete(d);prior?.remove();warning?.remove();
+        this.update();
+      };
+      this.editMemo(box,d,e.title,!branch.problem);
       const go=this.p.button(box,'Open note',()=>this.visit(e));go.addClass('research-title-link');
     }
     for(const [name,entries] of [['Indirect dependencies',[...indirect].filter(x=>!direct.has(x)&&x!==this.id).map(g.get)],['Used by',g.incoming(this.id)]]){
@@ -254,17 +267,24 @@ module.exports=class ProofTracker{
     await this.p.pdfAnnotations.deletions.flushNote(file);
     await this.p.searchReview.indexFile(file);
     const initial=snapshot(this.p,file);
-    for(const d of G.edges(initial.owner.m)){
+    const parsed=G.inspect(initial.owner.m);
+    if(parsed.problem)return this.map(file);
+    for(const d of parsed.links){
       const target=initial.graph.get(d.target);
       if(target)await this.p.searchReview.indexFile(target.file);
     }
     const view=snapshot(this.p,file);
+    if(G.inspect(view.owner.m).problem)return this.map(file);
     if(this.modal?.modalEl.isConnected){this.modal.close();if(this.modal.modalEl.isConnected)return;}
     this.modal=new ProofModal(this,file,view);this.modal.browser=browser;this.modal.open();
   }
   validateLinks(file,ids){
     const {graph,id}=snapshot(this.p,file);
-    for(const other of ids)if(graph.walk('r:'+other).has(id))throw Error('Circular proof dependency.');
+    for(const other of ids){
+      const branch=graph.trace('r:'+other.trim());
+      if(branch.seen.has(id))throw Error('Circular proof dependency.');
+      if(branch.problem)throw Error(branch.problem);
+    }
   }
   save(file,baseline,list,old){
     const p=this.p,s=p.searchReview,queue=p.resultConnections;

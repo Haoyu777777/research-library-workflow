@@ -46,3 +46,21 @@ test('abrupt exit after truncation leaves verified original outside the fictiona
  assert.deepEqual(await fs.readFile(path.join(dir,files[0])),bytes);
  assert.equal(await fs.readFile(pdf,'utf8'),'%PDF');
 });
+test('checkpoint names preserve astral characters and partial files remain discoverable',async t=>{
+ const dir=await fixture(t),{hasCopies}=require('../src/pdf-checkpoint');
+ await stage(dir,'Papers/'+ 'a'.repeat(33)+'𝔊.PDF',bytes);
+ await stage(dir,'Papers/Graph.PDF',bytes);
+ const files=await fs.readdir(dir);
+ assert(files.some(f=>f.startsWith('Graph - ')));
+ assert(files.some(f=>f.startsWith('a'.repeat(33)+' - ')));
+ assert(hasCopies(['unfinished.partial']));
+ assert(!hasCopies(['unrelated.txt']));
+});
+test('directory sync failure after rename cleans up only the new checkpoint',{skip:process.platform==='win32'},async t=>{
+ const dir=await fixture(t),open=fs.open;
+ await stage(dir,'Old.pdf',bytes);
+ const prior=await fs.readdir(dir);
+ t.mock.method(fs,'open',async(file,...args)=>file===dir?{sync:async()=>{throw Error('sync failed');},close:async()=>{}}:open(file,...args));
+ await assert.rejects(stage(dir,'Graph.pdf',bytes),/sync failed/);
+ assert.deepEqual(await fs.readdir(dir),prior);
+});

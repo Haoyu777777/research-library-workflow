@@ -9,32 +9,6 @@ function load(name,mocks,globals={}){
  return module.exports;
 }
 
-test('Only the fixed sample can acquire packages, exports always use offline isolation',async t=>{
- const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'typeset-'));
- t.after(()=>fs.rmSync(tmp,{recursive:true,force:true}));
- const bin=path.join(tmp,'.local','bin');fs.mkdirSync(bin,{recursive:true});
- const fake=path.join(bin,'tectonic');fs.writeFileSync(fake,'fixture',{mode:0o700});
- const calls=[];
- const c=load('tex-compile',{os:{homedir:()=>tmp,tmpdir:()=>tmp},child_process:{execFile(exe,args,opts,cb){
-  const text=fs.readFileSync(path.join(opts.cwd,'main.tex'),'utf8');
-  calls.push({exe,args,text});
-  fs.writeFileSync(path.join(opts.cwd,'main.pdf'),'%PDF-1.7\n%%EOF');
-  cb(null,'','');
- }}});
- await c.prepare();
- await c.compile({text:'Private example',images:[],setup:true},undefined,true);
- assert.equal(calls.length,3);
- // Windows can expose a short alias for the same temporary directory.
- assert.equal(calls[0].exe,await fs.promises.realpath(fake));
- assert.equal(calls[0].text,calls[1].text);
- assert(!calls[0].text.includes('Private example'));
- assert.equal(calls[2].text,'Private example');
- for(const {exe,args} of calls.slice(1)){
-  assert.equal(exe,'/usr/bin/sandbox-exec');
-  assert(args.includes('--only-cached')&&args.includes('--untrusted'));
- }
- assert.deepEqual(fs.readdirSync(tmp),['.local']);
-});
 test('Local OCR is opt-in and never requests inference for a remote or non-vision model',async()=>{
  const model='sample:1',calls=[];let chosen,info;
  const v=new Vision({loadLocalStorage:()=>chosen,saveLocalStorage:(_,m)=>{chosen=m}},async(k,b)=>{
@@ -65,12 +39,6 @@ test('Unverified references and private drafts cannot send passages to the model
   await assert.rejects(tx.generate({reference:'p',readingSource:true}),/manual transcription/);
  }
  assert.equal(contacted,0);
-});
-test('Missing compiler and empty TeX cache have actionable, different messages',()=>{
- const c=require('../src/tex-compile');
- assert.notEqual(c.unavailable,c.missing);
- assert.equal(c.problem('failed to create directory TectonicProject.Tectonic/bundles/hashes',true),c.missing);
- assert.equal(c.problem('! Font missing: Metric (TFM) file or installed font not found.',true),c.missing);
 });
 test('Opting out also blocks direct and scheduled backup creation',async()=>{
  const Maintenance=load('library-maintenance',{obsidian:{}});
@@ -126,4 +94,10 @@ test('Desktop creates a verified, restorable ZIP and publishes no partial files'
   require('node:child_process').execFileSync(require('../src/desktop').archiveTool(process.env.SystemRoot),['-xf',zip],{cwd:restore});
  }else require('node:child_process').execFileSync('/usr/bin/ditto',['-x','-k',zip,restore]);
  assert.equal(fs.readFileSync(path.join(restore,'Library','Notes δ.md'),'utf8'),'Example text');
+});
+test('a linked directory stops a dedicated backup before archiving',async t=>{
+ const {root,output,service}=backupFixture(t);
+ fs.symlinkSync(path.join(root,'.obsidian'),path.join(root,'alias'),process.platform==='win32'?'junction':'dir');
+ await assert.rejects(service.createBackup(true),/symbolic link/);
+ assert.deepEqual(fs.readdirSync(output),[]);
 });

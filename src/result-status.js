@@ -16,5 +16,5 @@ const banners=[
 ];
 const escaped=banners.map(s=>s.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')).join('|');
 // Remove only known generated banners directly between the title and result widget.
-function cleanTemplateBanner(raw){const first=raw.search(/^## /m),prefix=first<0?raw:raw.slice(0,first),tail=first<0?'':raw.slice(first);if(!prefix.includes('```research-library\nresult\n```'))return raw;return prefix.replace(new RegExp('^> (?:'+escaped+')(?:\r?\n){1,2}','gm'),'')+tail;}
+function cleanTemplateBanner(raw){const first=raw.search(/^## /m),prefix=first<0?raw:raw.slice(0,first),tail=first<0?'':raw.slice(first);if(!prefix.replace(/\r\n/g,'\n').includes('```research-library\nresult\n```'))return raw;return prefix.replace(new RegExp('^> (?:'+escaped+')(?:\r?\n){1,2}','gm'),'')+tail;}
 module.exports={summary,render,cleanTemplateBanner,statementHash,transcriptionState,checkUpdates};

@@ -156,7 +156,7 @@ test('stale folder consent and corrupt recovery history stop before publishing',
 test('folder upgrade produces an isolated rollback vault for the previous version',
  {skip:!['darwin','win32'].includes(process.platform)},async t=>{
  const {service,status,home,data,plugin,saved}=upgradeFixture(t);
- plugin.app.vault.configDir='.custom-config';
+ plugin.app.vault.configDir='.custom-config';plugin.manifest.dir='.custom-config/plugins/alternate';
  const before=JSON.stringify(data);
  const {zip,revision}=await service.folderUpgrade(status);
  assert.equal(revision,status.revision);
@@ -169,7 +169,7 @@ test('folder upgrade produces an isolated rollback vault for the previous versio
  else execFileSync('/usr/bin/ditto',['-x','-k',zip,dest]);
  const root=path.join(dest,fs.readdirSync(dest)[0]);
  const restored=p=>fs.readFileSync(path.join(root,p),'utf8');
- const dir='.custom-config/plugins/research-library-workflow/';
+ const dir=plugin.manifest.dir+'/';
  const info=JSON.parse(fs.readFileSync(zip+'.manifest.json'));
  assert.equal(info.format,'folder-upgrade-v1');
  for(const file of Object.keys(info.files)){
@@ -182,4 +182,84 @@ test('folder upgrade produces an isolated rollback vault for the previous versio
  const history=Object.keys(info.files).find(n=>n.startsWith(dir+namespace(scope)+'/'));
  assert.deepEqual(JSON.parse(restored(history)).records.map(r=>r.key),['one']);
  assert(!fs.existsSync(path.join(root,'Home.md')));
+});
+
+test('strict recovery is transactional and startup can isolate damaged batches',async t=>{
+ const {plugin,data,put}=fixture(t),journal=new Journal(plugin);
+ await journal.persist(data);
+ const bad=journal.dir+'/'+'f'.repeat(64)+'.json';
+ put(bad,'{');
+ const reader=new Journal(plugin),state={annotationDeletionHistory:[]};
+ await assert.rejects(reader.read(state));
+ assert.equal(reader.version(pdf,contentHash),null);
+ assert.deepEqual(state.annotationDeletionHistory,[]);
+ assert.deepEqual(await reader.read(state,{skipDamaged:true}),[bad]);
+ assert.ok(reader.version(pdf,contentHash));
+});
+test('renamed recovery links survive either journal ordering',()=>{
+ const {merge}=require('../src/recovery-journal');
+ const event={key:'a',status:'deleted',at:'2026',link:{note:'a.md',pdf:'a.pdf'},body:'first'};
+ const moved={...event,link:{note:'b.md',pdf:'b.pdf'},pathRevision:1,body:'second'};
+ for(const sequence of [[event,moved],[moved,event]]){
+  const history=[];merge(history,structuredClone(sequence));
+  assert.equal(history[0].link.pdf,'b.pdf');assert.equal(history[0].body,'second');
+ }
+});
+test('two editions of one page digest stay ambiguous after restart',async t=>{
+ const {plugin,data}=fixture(t),journal=new Journal(plugin);
+ plugin.app.vault.adapter.rename=()=>assert.fail('expected filesystem staging');
+ await journal.persist(data);
+ data.pdfStates[pdf].version='c'.repeat(64);
+ await journal.persist(data);
+ const reader=new Journal(plugin);
+ await reader.read({annotationDeletionHistory:[]});
+ assert.equal(reader.version(pdf,contentHash),null);
+ assert.equal(reader.editions.get(JSON.stringify([pdf,contentHash])).size,2);
+ assert(reader.hasPaper(pdf));assert(!reader.hasPaper('Other.pdf'));
+});
+test('a truncated batch at the intended hash cannot block saving local evidence',async t=>{
+ const {plugin,data,disk,put}=fixture(t),journal=new Journal(plugin);
+ await journal.persist(data);
+ const [file]=journal.seen;
+ put(file,'{');
+ const reader=new Journal(plugin);
+ await reader.read(data,{skipDamaged:true});
+ assert(reader.damaged.has(file));
+ await reader.persist(data);
+ assert.equal(fs.readFileSync(disk(file),'utf8'),'{');
+ const fresh={annotationDeletionHistory:[]};
+ await new Journal(plugin).read(fresh,{skipDamaged:true});
+ assert.equal(fresh.annotationDeletionHistory[0].body,'saved thoughts');
+});
+test('daily backup ignores invalid and future timestamps but honors the latest successful save',async t=>{
+ const {service,storage}=fixture(t),key=service.backupKey(false);
+ let count=0;
+ service.backup=async options=>{assert.equal(options.quiet,true);count++;};
+ for(const at of ['bad',Date.now()+86400000,null,Date.now()-86401000]){
+  storage.set(key,JSON.stringify({at}));await service.dailyBackup();
+ }
+ assert.equal(count,4);
+ storage.set(key,JSON.stringify({at:Date.now()}));await service.dailyBackup();
+ storage.set(key,'{"at":"bad"}');service.lastBackup={at:Date.now()};await service.dailyBackup();
+ assert.equal(count,4);
+});
+test('upgrade backup falls back to the installed ID and retains its passive journal',async t=>{
+ const {plugin,data,base,home,put}=fixture(t);
+ plugin.app.vault.configDir='.alternate';plugin.manifest={id:'example-plugin',version:'0.5.0'};
+ const folder=plugin.app.vault.configDir+'/plugins/'+plugin.manifest.id;
+ const previous='d'.repeat(64),batch=JSON.stringify({schema:1,libraryRoot:scope.root,records:[],editions:[[pdf,contentHash,previous]]});
+ put(folder+'/'+namespace(scope)+'/'+Folder.digest(batch)+'.json',batch);
+ const dest=path.join(home,'snapshot');
+ const files=await Folder.collect(plugin,scope,base,dest,true);
+ assert(files[folder+'/data.json']);
+ const journal=Object.keys(files).find(p=>p.startsWith(folder+'/'+namespace(scope)+'/'));
+ assert(JSON.parse(fs.readFileSync(path.join(dest,journal),'utf8')).editions.some(row=>row[2]===previous));
+ assert.equal(data.distributionSetup.backupsEnabled,true);
+});
+test('invalid plugin directory stops upgrade before reading any recovery batches',async t=>{
+ const {plugin,base}=fixture(t);
+ plugin.manifest.dir='.obsidian/plugins/../escape';
+ let reads=0;plugin.app.vault.adapter.exists=()=>{reads++;return false;};
+ await assert.rejects(Folder.collect(plugin,scope,base,null,true),/Invalid plugin folder/);
+ assert.equal(reads,0);
 });

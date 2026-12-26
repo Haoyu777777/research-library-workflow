@@ -1,6 +1,6 @@
 const discover=require('./library-discovery');
 const writes=require('./library-writes');
-const {Modal,Notice}=require('obsidian');
+const {Modal,Notice,parseYaml}=require('obsidian');
 const Scan=require('./housekeeping-scan');
 const labels={duplicates:'Identical copies',empty:'Empty notes',pdf:'Unregistered PDFs',excerpt:'Unlinked excerpts'};
 const binary=buf=>Scan.digest(new Uint8Array(buf));
@@ -24,13 +24,13 @@ async function scan(p,stale){
     const list=await a.list(dir);
     for(const path of list.files){
       if(stale())return;
-      if(journal?path.endsWith('.json'):path.endsWith('.md'))protect(await a.read(path));
+      if(journal?path.endsWith('.json'):/[.]md$/i.test(path))protect(await a.read(path));
     }
     for(const folder of list.folders)if(!stale())await visit(folder,journal);
   };
   try{
     if(!scope.root)await visit('.trash',false);
-    await visit(p.manifest.dir+'/'+require('./recovery-journal').namespace(scope),true);
+    await visit(require('./desktop').pluginDir(p)+'/'+require('./recovery-journal').namespace(scope),true);
   }catch{incomplete=true;}
   const opened=new Map();
   for(const leaf of p.app.workspace.getLeavesOfType('markdown')){
@@ -48,11 +48,10 @@ async function scan(p,stale){
         const raw=opened.get(path)??await v.read(f);
         notes.set(path,raw);hashes.set(path,Scan.digest(raw));
         if(scope.isReference(path)){
-          const paper=p.paperInfo(f);if(paper.file)registered.add(paper.file.path);
+          const fields=parseYaml(raw.match(/^\uFEFF?---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/)?.[1]||'');
+          if(scope.importablePDF(fields?.source_pdf))registered.add(fields.source_pdf);
         }
-        for(const m of raw.matchAll(/\[\[([^|\]#]+)|\]\(([^)#]+)/g)){
-          let ref=(m[1]||m[2]).trim();
-          try{ref=decodeURIComponent(ref);}catch{}
+        for(const ref of Scan.linkTargets(raw)){
           const dest=p.app.metadataCache.getFirstLinkpathDest(ref,path);if(scope.contains(dest?.path))links.add(dest.path);
         }
       }else hashes.set(path,binary(await v.readBinary(f)));
@@ -124,9 +123,9 @@ module.exports=class Housekeeping extends Modal{
         if(!f){card.createSpan({text:'File moved. Scan again.'});continue;}
         if(r.kind==='excerpt')card.createEl('img',{attr:{src:this.app.vault.getResourcePath(f),loading:'lazy',alt:'Saved excerpt'}});
         if(r.used){
-          const known=Object.entries(this.app.metadataCache.resolvedLinks).find(([name,targets])=>discover(this.p).scope.contains(name)&&r.used.some(key=>targets[key]));
-          const origin=known?.[0]||r.used[0];
-          const linked=this.app.vault.getAbstractFileByPath(origin);
+          const known=Object.entries(this.app.metadataCache.resolvedLinks||{}).find(([name,targets])=>discover(this.p).scope.contains(name)&&r.used.some(key=>targets[key]));
+          const origin=known?.[0];
+          const linked=origin&&this.app.vault.getAbstractFileByPath(origin);
           if(linked&&discover(this.p).scope.contains(origin)){
             const show=card.createEl('button',{cls:'rl-tidy-file',text:'In use · '+linked.basename});
             show.onclick=()=>this.p.run(async()=>{writes(this.p).checkFile(linked,origin);this.close();await this.app.workspace.getLeaf('tab').openFile(linked);});

@@ -12,7 +12,7 @@ module.exports=class PdfAnnotations {
   constructor(plugin){this.plugin=plugin;this.app=plugin.app;this.queues=new Map();this.timers=new Map();this.saving=Promise.resolve();this.activeVersions=new Map();}
   async onload(){
     let data=await this.plugin.loadData();
-    const adapter=this.app.vault.adapter,path=this.plugin.manifest.dir+'/data.json';
+    const adapter=this.app.vault.adapter,path=require('./desktop').pluginDir(this.plugin)+'/data.json';
     if(!data||!Object.keys(data).length){
       // A short read during Drive replacement must never become an empty save.
       if(await adapter.exists(path)){
@@ -131,7 +131,7 @@ module.exports=class PdfAnnotations {
         const confirmedMarker=nativeDeletion?.confirmed&&before.annotations.find(mark=>mark.page===nativeDeletion.page&&mark.id===nativeDeletion.id);
         if(confirmedMarker?.nm&&before.annotations.filter(a=>a.nm===confirmedMarker.nm).length!==1)
           throw Error('More than one highlight has this identity. Both were kept.');
-        let discard;
+        let discard,attempted=false;
         this.activeVersions.set(path,version);
         try{
           const {result,bytes}=await this.io.read(file,async doc=>{
@@ -153,7 +153,14 @@ module.exports=class PdfAnnotations {
               throw Error('The PDF changed during recovery preparation. The newer file was kept.');
             checkWriter();
           }
-          beforeCommit?.();
+          const pendingCheck=beforeCommit?.();
+          if(pendingCheck){
+            await pendingCheck;
+            if(await hash(await this.app.vault.readBinary(file))!==before.currentHash)
+              throw Error('The PDF changed before saving. The newer file was kept.');
+            checkWriter();
+          }
+          attempted=true;
           await this.writePDF(file,previous,bytes,writtenHash,checkWriter);
           checkWriter();
           const after=await this.deletions.inspect(file);
@@ -167,7 +174,8 @@ module.exports=class PdfAnnotations {
           if(discard)await discard().catch(()=>this.warnCheckpoint());
           return result;
         }catch(error){
-          if(discard)this.warnCheckpoint();
+          if(discard&&!attempted)await discard().catch(()=>this.warnCheckpoint());
+          else if(discard)this.warnCheckpoint();
           throw error;
         }finally{this.activeVersions.delete(path);}
       });
@@ -254,7 +262,7 @@ module.exports=class PdfAnnotations {
     discover(this.plugin).requirePDF(file);
     const currentHash=await hash(bytes || await this.app.vault.readBinary(file)),known=this.data.pdfRevisions[file.path];
     if(known?.currentHash===currentHash)return known.versionId;
-    if(this.deletions.states[file.path]||this.deletions.journal?.editions.size){const state=await this.deletions.inspect(file);return this.deletions.versionForState(file,state);}
+    if(this.deletions.states[file.path]||this.deletions.journal?.hasPaper(file.path)){const state=await this.deletions.inspect(file);return this.deletions.versionForState(file,state);}
     return currentHash;
   }
   async versionFor(file){await this.deletions.ready;await this.queues.get(file.path);return this.identify(file);}
@@ -263,7 +271,7 @@ module.exports=class PdfAnnotations {
     for(const ref of page.node.Annots()?.asArray() || []){
       const dict=context.lookup(ref);if(!dict?.get)continue;
       const objectId=`${ref.objectNumber}R${ref.generationNumber?ref.generationNumber:''}`;
-      if((nm&&dict.get(context.obj('NM'))?.decodeText?.()===nm)||(!nm&&objectId===id))return {dict,id:objectId,ref};
+      if((nm&&(dict.lookup?.(context.obj('NM'))??dict.get(context.obj('NM')))?.decodeText?.()===nm)||(!nm&&objectId===id))return {dict,id:objectId,ref};
     }
     return null;
   }
@@ -285,9 +293,10 @@ module.exports=class PdfAnnotations {
       const page=doc.getPage(source.page-1),existing=this.find(page,source.annotationId,source.annotationId?source.annotationNm:nm);
       if(existing){
         const dict=existing.dict,context=dict.context;
-        let name=dict.get(context.obj('NM'))?.decodeText?.()||null;
+        let name=(dict.lookup?.(context.obj('NM'))??dict.get(context.obj('NM')))?.decodeText?.()||null;
+        if(source.annotationId&&name&&!source.annotationNm)throw Error('This PDF mark now has a different identity.');
         if(!name&&source.annotationId&&source.revision){
-          const author=dict.get(context.obj('T'));
+          const author=(dict.lookup?.(context.obj('T'))??dict.get(context.obj('T')));
           this.setString(dict,'NM',nm);
           if(author)dict.set(context.obj('T'),author);
           else dict.delete(context.obj('T'));
@@ -353,22 +362,23 @@ module.exports=class PdfAnnotations {
     let failure;
     try{await writes.modifyBinary(file,bytes);}catch(e){failure=e;}
     check();
-    const actual=new Uint8Array(await vault.readBinary(file));
-    const equal=(a,b)=>a.length===b.length&&a.every((v,i)=>b[i]===v);
-    if(await hash(actual)===expected)return;
-    if(equal(actual,new Uint8Array(previous)))throw failure||Error('PDF save failed. The original is unchanged.');
+    const saved=await vault.readBinary(file);
+    if(await hash(saved)===expected)return;
+    const {Buffer}=require('buffer');
+    const actual=Buffer.from(saved);
+    if(actual.equals(new Uint8Array(previous)))throw failure||Error('PDF save failed. The original is unchanged.');
     // Only repair a short write of our own output, never a competing edit.
-    const intended=new Uint8Array(bytes);
-    if(actual.length<intended.length&&equal(actual,intended.subarray(0,actual.length))){
+    const intended=Buffer.from(bytes.buffer??bytes,bytes.byteOffset,bytes.byteLength);
+    if(actual.length<intended.length&&actual.equals(intended.subarray(0,actual.length))){
       check();
-      if(equal(actual,new Uint8Array(await vault.readBinary(file)))){
+      if(actual.equals(new Uint8Array(await vault.readBinary(file)))){
         check();
         await writes.modifyBinary(file,previous);
-        if(equal(new Uint8Array(await vault.readBinary(file)),new Uint8Array(previous)))
+        if(Buffer.from(await vault.readBinary(file)).equals(new Uint8Array(previous)))
           throw Error('Incomplete PDF save. The original was restored. Retry the edit.');
       }
     }
-    throw Error('The PDF changed during the save. Check the file and backup before retrying.');
+    throw Error('The PDF changed during the save and may be damaged. Compare it with the original in “Show PDF recovery copies” before retrying.');
   }
   contents(raw,m){
     raw='\n'+raw.replace(/\r\n?/g,'\n');
@@ -394,10 +404,10 @@ module.exports=class PdfAnnotations {
         const objectId=`${ref.objectNumber}R${ref.generationNumber||''}`;
         if(!name&&objectId!==id)continue;
         const dict=ctx.lookup(ref);if(!dict?.get)continue;
-        const rawName=dict.get(ctx.obj('NM')),nm=rawName?.decodeText?.();
+        const rawName=(dict.lookup?.(ctx.obj('NM'))??dict.get(ctx.obj('NM'))),nm=rawName?.decodeText?.();
         if(!name&&rawName&&nm==null)throw Error('The PDF annotation name is unreadable.');
         if(name&&nm!==name)continue;
-        matches.push({page,number:i+1,ref,dict,nm,subtype:String(dict.get(ctx.obj('Subtype')))});
+        matches.push({page,number:i+1,ref,dict,nm,subtype:String((dict.lookup?.(ctx.obj('Subtype'))??dict.get(ctx.obj('Subtype'))))});
       }
     }
     if(matches.length>1)throw Error('More than one PDF mark has this identity. Comment sync paused.');
@@ -440,7 +450,8 @@ module.exports=class PdfAnnotations {
     if(current.text===null)throw Error('The linked PDF comment is unavailable.');
     if(current.text===contents||(!contents&&m.type==='research-annotation'&&current.text===m.annotation_title))return;
     if(deferWhileEditing&&this.editingNote(file))return false;
-    await io.process(pdf,doc=>{
+    await io.process(pdf,(doc,before)=>{
+      if(before?.annotations&&m.pdf_annotation_nm)this.deletions.findRecoveryMark(before,m.pdf_annotation_nm,Number(m.source_page));
       if(this.activeVersions.get(pdf.path)!==m.source_sha256)throw new Error('PDF version changed: comment sync paused to protect the version you read.');
       if(!discover(this.plugin).current(file,path))throw Error('The note changed while waiting to sync.');
       const mark=this.commentTarget(doc,m,prior);
@@ -449,10 +460,16 @@ module.exports=class PdfAnnotations {
     },{preserveHighlights:true});
   }
   async backfill(file){
-    const m=this.plugin.fields(file);if(m.type!=='research-annotation'||m.annotation_id)return false;
+    await this.deletions.ready;
+    if(!discover(this.plugin).annotationPath(file?.path))return false;
+    await this.deletions.flushNote(file);
+    const raw=await this.app.vault.read(file);
+    const m=parseYaml(raw.match(/^\uFEFF?---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/)?.[1]||'')||{};
+    if(m.type!=='research-annotation'||m.annotation_id)return false;
+    if(!m.source_sha256)throw Error('Verify the source version before adding the highlight.');
     if(!discover(this.plugin).annotationPath(file.path)||!discover(this.plugin).validSources(m)||!discover(this.plugin).annotationPDF(m.source_pdf))throw Error('The source PDF is outside the library.');
     const pdf=this.app.vault.getAbstractFileByPath(m.source_pdf);if(!pdf)return false;
-    const marker=await this.ensure({file:pdf,page:m.source_page,rect:m.annotation_rect,rects:m.source_quad_rects,comment:this.contents(await this.app.vault.read(file),m)},m.capture_key,m.annotation_title);
+    const marker=await this.ensure({file:pdf,expectedVersion:m.source_sha256,page:m.source_page,rect:m.annotation_rect,rects:m.source_quad_rects,comment:this.contents(raw,m)},m.capture_key,m.annotation_title);
     await this.plugin.update(file,{annotation_id:marker.id,pdf_annotation_nm:marker.nm,capture_source_link:m.source_link,source_link:`${pdf.path}#page=${m.source_page}&annotation=${marker.id}`});await this.deletions.remember(file,{...m,annotation_id:marker.id,pdf_annotation_nm:marker.nm});return true;
   }
 };
