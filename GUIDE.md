@@ -4,7 +4,7 @@
 
 ## Create a folder in an existing vault
 
-Use a test copy on macOS or Windows. The [0.5.0 desktop ZIP](https://github.com/Haoyu777777/research-library-workflow/releases/download/0.5.0/research-library-workflow-0.5.0-desktop-alpha.zip) supports one library folder per vault.
+Use a test copy on macOS. Hands-on Windows validation is pending. The [0.5.1 macOS alpha ZIP](https://github.com/Haoyu777777/research-library-workflow/releases/download/0.5.1/research-library-workflow-0.5.1-desktop-alpha.zip) supports one library folder per vault.
 
 1. Enable PDF++. Extract the desktop ZIP and copy the included `research-library-workflow` folder into the vault’s `.obsidian/plugins/` directory. Restart Obsidian and enable Research Library Workflow. Open **Set up research library → Preview folder**.
 2. Enter a new folder name or a path such as `Work/Research Library` under an existing parent. Choose **Check folder** and review the proposed files. **Back** leaves everything unchanged.
@@ -20,7 +20,7 @@ Enable PDF++ and Research Library Workflow as above. Move any default Welcome no
 
 | Symptom | What to check |
 | --- | --- |
-| I cannot find the plugin in Browse. | Download the [0.5.0 desktop ZIP](https://github.com/Haoyu777777/research-library-workflow/releases/download/0.5.0/research-library-workflow-0.5.0-desktop-alpha.zip). The source ZIP is for developers. |
+| I cannot find the plugin in Browse. | Download the [0.5.1 macOS alpha ZIP](https://github.com/Haoyu777777/research-library-workflow/releases/download/0.5.1/research-library-workflow-0.5.1-desktop-alpha.zip). The source ZIP is for developers. |
 | The plugin does not appear after I copy it. | Check that `.obsidian/plugins/research-library-workflow/main.js` exists beside `manifest.json` and `styles.css`. Remove an extra level of nesting if needed. If you changed the vault configuration folder, use its `plugins` directory. Reload Obsidian. |
 | Setup does not offer a new library. | Enable PDF++ and choose **Check again**. In an existing vault, choose **Preview folder**. Keep unrelated notes in place. |
 | I cannot highlight selected text. | Check that PDF++ is enabled and allows native PDF editing. Open an editable local copy of the PDF. Right-click the selected passage and choose **Why can’t I mark this PDF?** for details. |

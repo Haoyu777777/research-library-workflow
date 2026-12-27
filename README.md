@@ -2,7 +2,7 @@
 
 Read a PDF in Obsidian, write mathematics beside a highlight, and trace a proof back to the exact passage you used.
 
-**[Download 0.5.0 for Windows and macOS](https://github.com/Haoyu777777/research-library-workflow/releases/download/0.5.0/research-library-workflow-0.5.0-desktop-alpha.zip)** · [Install](#install) · [15-second demo](https://raw.githubusercontent.com/Haoyu777777/research-library-workflow/main/media/walkthrough.gif) · [Troubleshooting](GUIDE.md#troubleshooting) · [Roadmap](#roadmap)
+**[Download 0.5.1 for macOS (alpha)](https://github.com/Haoyu777777/research-library-workflow/releases/download/0.5.1/research-library-workflow-0.5.1-desktop-alpha.zip)** · [Install](#install) · [15-second demo](https://raw.githubusercontent.com/Haoyu777777/research-library-workflow/main/media/walkthrough.gif) · [Troubleshooting](GUIDE.md#troubleshooting) · [Roadmap](#roadmap)
 
 ![A highlighted lemma about tree distances beside its linked Markdown note, a rendered parity formula and an open question](https://raw.githubusercontent.com/Haoyu777777/research-library-workflow/main/media/reading.png)
 
@@ -10,10 +10,10 @@ Read a PDF in Obsidian, write mathematics beside a highlight, and trace a proof 
 
 ## Install
 
-Use **Obsidian Desktop 1.12.7 or later** on macOS or Windows. Choose a new vault or a test copy of an existing vault. Work with copies while testing. Highlights and comments can modify the PDF. Already using a public version? Follow the [upgrade guide](GUIDE.md#upgrading-a-public-installation) instead.
+Use **Obsidian Desktop 1.12.7 or later** on macOS. Hands-on Windows validation is pending. Choose a new vault or a test copy of an existing vault. Work with copies while testing. Highlights and comments can modify the PDF. Already using a public version? Follow the [upgrade guide](GUIDE.md#upgrading-a-public-installation) instead.
 
 1. Open your test vault. In **Settings → Community plugins**, install and enable [PDF++](https://github.com/RyotaUshio/obsidian-pdf-plus). We tested version 0.40.31. For highlights and comments, enable native PDF editing in PDF++ and open an editable local copy.
-2. Extract the [desktop alpha ZIP](https://github.com/Haoyu777777/research-library-workflow/releases/download/0.5.0/research-library-workflow-0.5.0-desktop-alpha.zip). Copy the included `research-library-workflow` folder into `.obsidian/plugins/` inside the vault. In Finder, press **⌘⇧.** to see hidden folders. In File Explorer, enter the vault path followed by `\.obsidian\plugins`.
+2. Extract the [desktop alpha ZIP](https://github.com/Haoyu777777/research-library-workflow/releases/download/0.5.1/research-library-workflow-0.5.1-desktop-alpha.zip). Copy the included `research-library-workflow` folder into `.obsidian/plugins/` inside the vault. In Finder, press **⌘⇧.** to see hidden folders. In File Explorer, enter the vault path followed by `\.obsidian\plugins`.
 3. Restart Obsidian. Enable **Research Library Workflow** under Community plugins. To reopen setup, press **Ctrl+P** or **⌘P** and run **Set up research library**.
 4. Choose how to organize your library.
    - **Existing vault** — Choose [Preview folder](GUIDE.md#create-a-folder-in-an-existing-vault), check a new folder path and select **Create library**. Keep your existing notes, including `Welcome.md`.
@@ -83,7 +83,7 @@ Reading, writing, search and review work offline. No account or AI service is re
 
 | Stage | Focus |
 | --- | --- |
-| [0.5.1 macOS alpha](RELEASE_NOTES.md) | Standalone highlight Undo, PDF recovery, import fixes and search improvements. |
+| [0.5.1 macOS alpha](https://github.com/Haoyu777777/research-library-workflow/releases/tag/0.5.1) | Standalone highlight Undo, PDF recovery, import fixes and search improvements. |
 | [0.5.0 desktop alpha](https://github.com/Haoyu777777/research-library-workflow/releases/tag/0.5.0) | Shared vaults, folder organization, verified upgrades and isolated recovery. [See changes](CHANGELOG.md) |
 | Next validation | Hands-on testing in Windows Obsidian and on a second Mac, upgrade and rollback checks, local model testing |
 | Planned | Preparation for Obsidian Community Plugins review |
