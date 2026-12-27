@@ -9,7 +9,8 @@ const importerPath = require.resolve('../src/paper-import');
 const localRequire = createRequire(importerPath);
 const pluginModule = { exports: {} };
 vm.runInNewContext(fs.readFileSync(importerPath, 'utf8')+'\nObject.assign(module.exports,{ImportModal,pageIdentifier});', {
-  module: pluginModule, Buffer, crypto, URL, AbortController, setTimeout, clearTimeout,
+  // Node 20 Web Crypto requires ArrayBuffer to come from the same realm as crypto.
+  module: pluginModule, Buffer, ArrayBuffer, crypto, URL, AbortController, setTimeout, clearTimeout,
   require: name => name === 'obsidian' ? { Modal: class {}, parseYaml: JSON.parse } : localRequire(name),
 });
 const PaperImport = pluginModule.exports;
