@@ -49,3 +49,11 @@ test('private search and highlight captions do not affect matching or scores',()
  assert.deepEqual(find(rows,'private'),[]);
  assert.deepEqual(find(rows.slice(0,2),'orbit').map(h=>h.score),find(rows.slice(2),'orbit').map(h=>h.score));
 });
+
+test('math highlight search checks later editions of one path without repeating a version',()=>{
+ const {distinctEditions}=require('../src/math-search');
+ const ref=(source_pdf,source_sha256)=>({m:{source_pdf,source_sha256}});
+ const stale=ref('Papers/Orbit.pdf','old'),current=ref('Papers/Orbit.pdf','current');
+ const other=ref('Papers/Amber.pdf','current');
+ assert.deepEqual([...distinctEditions([stale,current,{...current},ref(null,'old'),other])],[stale,current,other]);
+});

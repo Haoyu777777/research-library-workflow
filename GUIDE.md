@@ -27,6 +27,7 @@ Enable PDF++ and Research Library Workflow as above. Move any default Welcome no
 | How do I write on an earlier highlight? | Open **Home → Comments**, choose the paper and select **Add comment**. In a comment, **More → Keep highlight only** removes the comment while retaining the mark. |
 | A highlight or link is missing. | Check that the same PDF version is available locally. Open **Home → More → Library Health → Check PDFs**. Compare any saved copies before restoring them. |
 | I removed an item from review. | Search for the original note on Home. Removing an item from the review sheet keeps the note. After a confirmed annotation deletion, try **Undo annotation deletion** in the command palette. |
+| I deleted a standalone PDF highlight. | Use **Undo** immediately. Only the latest deletion is available in this session, before changing or moving the PDF or reloading the plugin. Other unlinked PDF marks have no Undo. |
 | My references are incomplete. | Use **More → Organize → Edit paper details** on the paper. Verify the version before re-exporting your citation list. |
 | Can I use the library without a compiler or model? | Yes. Save LaTeX source and BibTeX without a compiler, and type your own statements without AI. |
 

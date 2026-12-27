@@ -44,7 +44,7 @@ function previewBlocks(e,{omitQuestion=false}={}){
 }
 async function firstPage(p,host,path){
  const file=discover(p).annotationPDF(path)&&p.app.vault.getAbstractFileByPath(path);
- if(file?.extension!=='pdf'||file.stat.size>64*1024*1024){host.setText('First page unavailable. Open the paper to read it.');return;}
+ if(file?.extension?.toLowerCase()!=='pdf'||file.stat.size>64*1024*1024){host.setText('First page unavailable. Open the paper to read it.');return;}
  host.setText('Loading first page…');
  let task;
  try{

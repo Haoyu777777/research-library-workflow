@@ -12,7 +12,7 @@ class DeleteConfirmation extends Modal {
   onOpen(){this.modalEl.addClass('research-dialog');
     this.titleEl.setText(this.action+'?');
     this.contentEl.createEl('p',{text:this.annotationTitle});
-    const description=this.pdfOnly?'This removes the mark from the PDF and moves any linked comment to recovery.':this.keepsHighlight?'The PDF highlight stays in place. You can restore the comment with Undo.':this.hasMark?'The comment and its linked PDF mark will be moved to recovery. You can restore them with Undo.':'The comment will be moved to recovery. You can restore it with Undo.';
+    const description=this.pdfOnly?'This removes the PDF mark and moves any linked comment to recovery. Only the latest standalone highlight deletion can be undone in this session, before the PDF changes or moves. Other unlinked marks have no Undo.':this.keepsHighlight?'The PDF highlight stays in place. You can restore the comment with Undo.':this.hasMark?'The comment and its linked PDF mark will be moved to recovery. You can restore them with Undo.':'The comment will be moved to recovery. You can restore it with Undo.';
     this.contentEl.createEl('p',{text:description});
     new Setting(this.contentEl).addButton(button=>{
       button.setButtonText('Cancel').onClick(()=>this.close());setTimeout(()=>button.buttonEl.focus(),0);
@@ -38,11 +38,19 @@ module.exports=class DeletionSync {
       event.preventDefault();event.stopPropagation();this.plugin.run(()=>this.undo(record.key));
     },true);
     this.plugin.registerEvent(this.app.metadataCache.on('changed',(file,_text,cache)=>{if(file.extension==='md'&&discover(this.plugin).scope.under(file.path,'annotations'))this.run(async()=>{await this.ready;await this.remember(file,cache?.frontmatter);});}));
-    this.plugin.registerEvent(this.app.vault.on('delete',file=>{if(!discover(this.plugin).scope.contains(file.path))return;if(file.extension==='md')this.run(()=>this.noteDeleted(file));else if(!file.extension)for(const path of Object.keys(this.links))if(path.startsWith(file.path+'/'))this.run(()=>this.noteDeleted({path}));}));
+    this.plugin.registerEvent(this.app.vault.on('delete',file=>{this.invalidateMovedMark(file,file.path);if(!discover(this.plugin).scope.contains(file.path))return;if(file.extension==='md')this.run(()=>this.noteDeleted(file));else if(!file.extension)for(const path of Object.keys(this.links))if(path.startsWith(file.path+'/'))this.run(()=>this.noteDeleted({path}));}));
     this.plugin.registerEvent(this.app.vault.on('modify',file=>{if(discover(this.plugin).pdf(file))this.schedule(file);}));
     this.plugin.registerEvent(this.app.vault.on('create',file=>{if(discover(this.plugin).pdf(file))this.schedule(file);}));
-    this.plugin.registerEvent(this.app.vault.on('rename',(file,oldPath)=>{const {scope}=discover(this.plugin);if(scope.contains(oldPath)&&scope.contains(file.path)){const bulk=this.plugin.naming?.applying;this.run(()=>this.renamed(file,oldPath,bulk));}}));
-    this.plugin.register(()=>{this.stopped=true;for(const timer of this.timers.values())clearTimeout(timer);});
+    this.plugin.registerEvent(this.app.vault.on('rename',(file,oldPath)=>{
+      const {scope}=discover(this.plugin);
+      if(!scope.contains(oldPath)||!scope.contains(file.path)){
+        this.invalidateMovedMark(file,oldPath);
+        return;
+      }
+      const bulk=this.plugin.naming?.applying;
+      this.run(()=>this.renamed(file,oldPath,bulk));
+    }));
+    this.plugin.register(()=>{this.stopped=true;this.standalone=null;for(const timer of this.timers.values())clearTimeout(timer);});
   }
   run(task){const job=Promise.resolve().then(()=>{if(!this.stopped)return task();});this.jobs.add(job);job.catch(e=>{console.error('Annotation deletion sync:',e);new Notice(e.message || String(e),7000);}).finally(()=>this.jobs.delete(job));return job;}
   async loadJournal(){
@@ -200,12 +208,15 @@ module.exports=class DeletionSync {
   async accept(file,state,version,confirmedPdfDelete){
     const lib=discover(this.plugin),pdfPath=file.path;lib.requirePDF(file);
     const previousState=this.states[file.path];
+    const removed=confirmedPdfDelete?.marker;
+    let linked=false;
     let linkStatusChanged=false;
     (this.owner.data.pdfContentVersions[file.path] ||= {})[state.contentHash]=version;
     this.states[file.path]={...state,version};this.owner.data.pdfRevisions[file.path]={versionId:version,currentHash:state.currentHash};
     for(const [path,link] of Object.entries({...this.links})){
       lib.requirePDF(file,pdfPath);
       if(link.note!==path||!lib.annotationPath(path)||link.pdf!==file.path||link.version!==version)continue;
+      if(removed&&this.locate(confirmedPdfDelete.before,link)===removed)linked=true;
       const marker=this.locate(state,link);
       if(marker){
         const note=this.app.vault.getAbstractFileByPath(path);
@@ -235,6 +246,16 @@ module.exports=class DeletionSync {
     }
     await this.save();
     if(linkStatusChanged)this.owner.emitSyncState?.();
+    // An unlinked mark has no note to archive. Keep one session-only snapshot
+    // tied to the exact committed bytes, never a synthetic comment or path.
+    if(this.standalone?.link.pdf===pdfPath&&(this.standalone.file!==file||this.standalone.hash!==state.currentHash))this.expireStandalone();
+    if(!linked&&removed?.subtype==='/Highlight'&&removed.snapshot&&state.currentHash&&
+      !this.locate(state,removed)&&!state.annotations.some(a=>removed.nm&&a.nm===removed.nm)){
+      this.standaloneExpired=false;
+      this.standalone={key:crypto.randomUUID(),status:'deleted',file,hash:state.currentHash,
+        link:{pdf:pdfPath,version},marker:removed};
+      this.announceUndo(this.standalone);
+    }
   }
   async reconcile(file){return this.owner.enqueue(file,async()=>{const state=await this.inspect(file),version=this.versionForState(file,state);await this.accept(file,state,version);return state;});}
   cleanDeletedPopups(doc,before){
@@ -293,7 +314,7 @@ module.exports=class DeletionSync {
   }
   async retry(path){
     if(!discover(this.plugin).annotationPDF(path))return;
-    const file=this.app.vault.getAbstractFileByPath(path);if(file?.extension!=='pdf')return;
+    const file=this.app.vault.getAbstractFileByPath(path);if(file?.extension?.toLowerCase()!=='pdf')return;
     let conflict;
     for(const [key,link] of Object.entries({...this.pending})){
       if(this.undoing||link.pdf!==path||key!==link.note||!discover(this.plugin).annotationPath(key))continue;
@@ -447,7 +468,7 @@ module.exports=class DeletionSync {
         this.pending[path]={...link,confirmedDeletionKey:record.key};
         await this.save();
         try{await this.retry(link.pdf);}catch(error){
-          record.status='deleted';await this.save();
+          await this.commitLinkedDeletion(record);
           throw Error('Comment removed. PDF deletion paused. Undo is available. '+error.message,{cause:error});
         }
         await this.finishDeletion(record);
@@ -455,7 +476,22 @@ module.exports=class DeletionSync {
       await this.idle();
     }finally{this.suppressed.delete(path);}
   }
-  latestDeletion(){return [...this.owner.data.annotationDeletionHistory].reverse().find(record=>discover(this.plugin).annotationLink(record.link)&&!record.keptDeletedAt&&['deleted','missing-note','missing-highlight','restoring'].includes(record.status)&&record.body&&record.snapshot);}
+  expireStandalone(){
+    this.standalone=null;
+    // A generic Undo must not silently switch to a different paper. Older
+    // linked records remain accessible by key through annotation recovery.
+    this.standaloneExpired=true;
+  }
+  invalidateMovedMark(file,oldPath){
+    const mark=this.standalone;
+    if(mark&&(file===mark.file||oldPath===mark.link.pdf||mark.link.pdf.startsWith(oldPath+'/')))this.expireStandalone();
+  }
+  latestDeletion(){
+    const mark=this.standalone;
+    if(mark&&mark.file.path===mark.link.pdf&&discover(this.plugin).manages(mark.file))return mark;
+    if(mark)this.expireStandalone();
+    if(this.standaloneExpired)return;
+    return [...this.owner.data.annotationDeletionHistory].reverse().find(record=>discover(this.plugin).annotationLink(record.link)&&!record.keptDeletedAt&&['deleted','missing-note','missing-highlight','restoring'].includes(record.status)&&record.body&&record.snapshot);}
   async keepDeleted(record){
     // A review decision only. Never invoke a PDF writer or enqueue a delete.
     await this.ready;
@@ -578,9 +614,19 @@ module.exports=class DeletionSync {
     record.snapshot=marker?.snapshot || record.snapshot || this.locate(this.states[link.pdf],link)?.snapshot;
     await this.save();return record;
   }
+  async commitLinkedDeletion(record){
+    this.standalone=null;
+    this.standaloneExpired=false;
+    record.status='deleted';
+    await this.save();
+  }
   async finishDeletion(record){
-    if(!record)return;record.status='deleted';await this.save();
+    if(!record)return;
+    await this.commitLinkedDeletion(record);
     if(this.announced?.has(record.key))return;(this.announced ||= new Set()).add(record.key);
+    this.announceUndo(record);
+  }
+  announceUndo(record){
     const content=document.createDocumentFragment();content.createSpan({text:record.reason==='comment-only'?'Comment removed. PDF highlight kept. ':'Annotation deleted. '});
     const button=content.createEl('button',{text:'Undo'}),notice=new Notice(content,12000);
     button.addEventListener('click',()=>{notice.hide();this.plugin.run(()=>this.undo(record.key));});
@@ -595,16 +641,31 @@ module.exports=class DeletionSync {
     if(marker&&marker.page!==page)throw new Error(`Undo paused: this highlight is now on PDF page ${marker.page}.`);
     return marker;
   }
+  async restoreStandalone(record){
+    const {file,link,marker,hash}=record;
+    discover(this.plugin).requirePDF(file,link.pdf);
+    await this.owner.io.process(file,(doc,before)=>{
+      if(this.standalone!==record||file.path!==link.pdf||before.currentHash!==hash||
+        this.owner.activeVersions.get(link.pdf)!==link.version||this.locate(before,marker))
+        throw Error('Undo paused: the PDF changed after the highlight was deleted.');
+      const page=doc.getPage(marker.page-1),context=page.node.context;
+      const dummy=context.obj({});this.owner.io.setContentsToAnnotation(dummy,'');
+      Snapshot.restore(page,marker.snapshot,dummy.get(context.obj('Contents')).constructor);
+    },{preserveHighlights:true});
+    if(this.standalone===record)this.standalone=null;
+    new Notice('PDF highlight restored.');
+  }
   async undo(key){
     if(this.undoing)throw new Error('An annotation is already being restored.');
     this.undoing=true;
     try{
       await this.ready;await this.idle();
+      if(this.standalone&&(!key||key===this.standalone.key))return await this.restoreStandalone(this.standalone);
       const record=key?this.owner.data.annotationDeletionHistory.find(item=>item.key===key):this.latestDeletion();
       if(!record||!discover(this.plugin).annotationLink(record.link)||record.status==='restored')throw new Error('There is no annotation deletion to undo.');
       if(!record.body||!record.snapshot)throw new Error('This older deletion has no complete Undo snapshot. Its note may still be in trash.');
       const link=record.link,pdf=this.app.vault.getAbstractFileByPath(link.pdf);
-      if(pdf?.extension!=='pdf')throw new Error('Restore the source PDF before undoing this annotation deletion.');
+      if(pdf?.extension?.toLowerCase()!=='pdf')throw new Error('Restore the source PDF before undoing this annotation deletion.');
       await this.owner.queues.get(pdf.path);
       const state=await this.inspect(pdf);
       if(this.versionForState(pdf,state)!==link.version)throw new Error('Undo paused: this is a different paper version. Restore the version you read first.');
@@ -694,6 +755,7 @@ module.exports=class DeletionSync {
     }finally{this.undoing=false;}
   }
   async renamed(file,oldPath,bulk=this.plugin.naming?.applying){
+    this.invalidateMovedMark(file,oldPath);
     // Keep path indexes current during staging. The naming transaction owns note and history edits.
     const lib=discover(this.plugin);
     const folder=!file.extension,move=path=>path===oldPath?file.path:folder&&path.startsWith(oldPath+'/')?file.path+path.slice(oldPath.length):path;

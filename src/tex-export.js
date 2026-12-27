@@ -54,7 +54,7 @@ async function prepare(p,selected,work){
    const statement=ResultLayout.published(body);
    if(statement){
     if(e.type==='result'){
-     const status=ResultStatus.summary(m,statement);
+     const status=ResultStatus.summary(m,statement,scope);
      parts.push('\\emph{'+Format.latex(status)+'}');
      if(ResultStatus.transcriptionState(m,statement)!=='checked')warnings.add('Review unchecked transcriptions.');
     }

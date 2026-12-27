@@ -134,11 +134,10 @@ class MathSearchModal extends Modal {
    }
   };
   input.oninput=()=>{clearTimeout(this.timer);this.timer=setTimeout(draw,110);};draw();
-  const seen=new Set(),notesFor=aw.paperNoteLookup();
-  for(const ref of refs){
+  const notesFor=aw.paperNoteLookup();
+  for(const ref of MathSearch.distinctEditions(refs)){
    if(this.closed)return;
    const {source_pdf:path,source_sha256:version}=ref.m;
-   if(!path||seen.has(path))continue;seen.add(path);
    try{
     const file=this.app.vault.getAbstractFileByPath(path);
     const marks=await aw.highlightRows(file,version,notesFor(path,version),true);
@@ -361,7 +360,7 @@ module.exports=class SearchReview {
   if(row.pinned)this.plugin.pinIndicator(title);
   if(row.parent&&row.parent.path!==row.path)labels.push(row.parent.title);if(row.m.source_page)labels.push('PDF p'+row.m.source_page);if(row.localOnly)labels.push('Local processing only');if(row.hasQuestions)labels.push(row.resolved?'Question resolved':'Open question');if(row.needsReview&&row.type!=='result')labels.push('Bibliographic metadata needs review');card.createEl('p',{text:labels.join(' · '),cls:'research-meta'});
   if(row.authors)card.createEl('p',{text:row.authors,cls:'research-authors'});if(['paper','draft'].includes(row.type))card.createEl('p',{text:row.m.pdf_version || 'Version not specified',cls:'research-meta'});
-  if(row.type==='result')card.createEl('p',{text:ResultStatus.summary(row.m,row.statement),cls:'research-meta research-result-status'});
+  if(row.type==='result')card.createEl('p',{text:ResultStatus.summary(row.m,row.statement,this.library.scope),cls:'research-meta research-result-status'});
   if(this.state.q&&row.matched.length)card.createEl('p',{text:'Matched in: '+row.matched.map(x=>({noteTitle:'note title',writing:'your writing',statement:'statement',comment:'original comment',passage:'captured passage',metadata:'paper metadata',title:'title',paperTitle:'paper title',author:'author',filename:'filename'})[x]).join(', '),cls:'research-meta'});
   const toggle=this.plugin.previews.bind(card,link,row,{close:()=>panel?.close(),expanded:this.state.view==='questions',extra:nav=>{
    const menu=this.plugin.reviewMenuItems(row.file,{search:false});

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Restore the latest standalone PDF highlight deletion with Undo during the same session, before the PDF changes or moves. Keep linked comment recovery available if PDF deletion pauses.
+- Handle uppercase PDF extensions in recovery and previews. Check each paper edition in mathematical search and use the active library scope for result labels.
+
 - Remove built-in macOS PDF compilation. You can still save and edit LaTeX exports and save BibTeX files. Use **Show in Finder** or **Show in File Explorer** to locate the source and compile it with an external tool.
 - Improve PDF author and date suggestions. Respect cleared citation identifiers during lookup and clear old filenames when a replacement PDF fails to load.
 - Correct privacy labels and export names in shared libraries. Clear Home when its note moves outside the library and offer a retry if indexing fails.

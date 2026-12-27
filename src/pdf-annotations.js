@@ -335,7 +335,7 @@ module.exports=class PdfAnnotations {
     const prefix=link&&`${link.pdf}#page=${link.page}&selection=`;
     if(m.type!=='research-annotation'||!link?.nm?.startsWith('research-')||
       typeof m.capture_source_link!=='string'||!m.capture_source_link.startsWith(prefix)||
-      pdf?.extension!=='pdf'||!Array.isArray(m.source_quad_rects)||!m.source_quad_rects.length){
+      pdf?.extension?.toLowerCase()!=='pdf'||!Array.isArray(m.source_quad_rects)||!m.source_quad_rects.length){
       throw Error('This comment has no saved text selection that can restore a PDF highlight.');
     }
     const rects=HighlightGeometry.union(m.source_quad_rects);

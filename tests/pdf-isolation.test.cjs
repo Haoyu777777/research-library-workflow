@@ -3,13 +3,13 @@ const {inFolder}=require('../src/library-scope'),discover=require('../src/librar
 const load=Module._load;
 Module._load=function(id,...args){return id==='obsidian'?new Proxy({},{get:(_,key)=>key==='parseYaml'?JSON.parse:key==='loadPdfJs'?async()=>{}:class{}}):load.call(this,id,...args);};
 const Owner=require('../src/pdf-annotations'),Flow=require('../src/annotations'),Sync=require('../src/deletion-sync');
-const Core=require('../src/main');
+const Core=require('../src/main'),Previews=require('../src/preview');
 Module._load=load;
 
-function fixture(nested=false){
+function fixture(nested=false,extension='pdf'){
  const root=nested?'Work/Library/':'',files=new Map(),calls=[],dispose=[];
  const add=(path,m)=>{const file={path,m,extension:path.split('.').pop()};files.set(path,file);return file;};
- const paper=add(root+'Papers/Orbits.pdf'),other=add('Teaching/Papers/Orbits.pdf');
+ const paper=add(root+'Papers/Orbits.'+extension),other=add('Teaching/Papers/Orbits.pdf');
  const reference=add(root+'References/Orbits.md',{record_kind:'reading',source_pdf:paper.path});
  const vault={
   getAbstractFileByPath:key=>files.get(key),
@@ -241,8 +241,8 @@ test('retry rechecks the snapshot in the PDF queue and never deletes a replaceme
  assert.equal(s.pending[note],link);
 });
 test('a restored note cancels a queued delete even after the PDF document was prepared',async()=>{
- for(const restore of [false,true]){
-  const {owner,paper,add}=fixture(),s=owner.deletions;
+ for(const extension of ['pdf','PDF'])for(const restore of [false,true]){
+  const {owner,paper,add}=fixture(false,extension),s=owner.deletions;
   const note='Annotations/Entry.md',link={note,pdf:paper.path,nm:'key',page:1,id:'2R',version:'edition',confirmedDeletionKey:'a'};
   const marker={...link,snapshot:{text:'unchanged'}};
   s.pending[note]=link;s.save=async()=>{};
@@ -287,8 +287,8 @@ test('only successful readback, inspection and reconciliation discard the recove
   assert.equal(removed,Number(!fail||fail==='abort'));assert.equal(warnings,1-removed);
  }
 });
-function commentFixture(){
- const h=fixture(),{owner,plugin,paper,add}=h,s=owner.deletions;
+function commentFixture(extension){
+ const h=fixture(false,extension),{owner,plugin,paper,add}=h,s=owner.deletions;
  const m={type:'research-annotation',source_pdf:paper.path,source_sha256:'v1',annotation_id:'5R',pdf_annotation_nm:'stable',source_page:1};
  const file=add('Annotations/Graph.md',m),body='---\r\n'+JSON.stringify(m)+'\r\n---\r\nComment';
  const link=s.linkFor(file,m),mark={...link,subtype:'/Highlight',snapshot:{text:'original'}};
@@ -431,4 +431,126 @@ test('import follows a stable name across renumbering and imports a recycled ID 
   state.currentHash='changed';
   await assert.rejects(run(),/PDF changed/);
  }finally{if(oldWindow===undefined)delete global.window;else global.window=oldWindow;}
+});
+
+function standaloneFixture(){
+ const {owner,paper,files}=fixture(true),sync=owner.deletions;
+ const marker={id:'7R',nm:'orbit',page:2,subtype:'/Highlight',snapshot:{root:{kind:'ref',id:'7'},objects:{7:{kind:'dict',entries:[]}}}};
+ const before={annotations:[marker],currentHash:'old',contentHash:'pages'};
+ const after={annotations:[],currentHash:'new',contentHash:'pages'};
+ const accept=(confirmed=true)=>sync.accept(paper,after,'edition',confirmed?{before,marker}:null);
+ const restored=[],notices=[];
+ sync.save=async()=>{};
+ sync.announceUndo=r=>notices.push(r);
+ owner.activeVersions.set(paper.path,'edition');
+ const ctx={obj:key=>typeof key==='string'?key:new Map(),nextRef:()=>({objectNumber:9}),
+  assign(ref,dict){this.dict=dict;},lookup(){return this.dict;}};
+ owner.io={setContentsToAnnotation:d=>d.set('Contents',''),process:async(file,write,opts)=>{
+  assert.equal(file,paper);assert.equal(opts.preserveHighlights,true);
+  await write({getPage:index=>{assert.equal(index,1);return {node:{context:ctx,addAnnot:r=>restored.push(r)}};}},after);
+ }};
+ return {sync,paper,files,marker,accept,after,restored,notices};
+}
+test('confirmed standalone highlight Undo restores once without creating a note',async()=>{
+ const {sync,accept,files,notices,restored}=standaloneFixture(),count=files.size;
+ await accept();
+ assert.equal(notices.length,1);
+ assert.equal(sync.latestDeletion(),notices[0]);
+ await sync.undo(notices[0].key);
+ assert.equal(restored.length,1);assert.equal(files.size,count);
+ assert.equal(sync.latestDeletion(),undefined);
+ await assert.rejects(sync.undo(notices[0].key),/no annotation deletion/);
+});
+test('standalone Undo refuses changed bytes or moved files and cannot overwrite a later deletion',async()=>{
+ const {sync,paper,after,accept,restored}=standaloneFixture();
+ await accept();const old=sync.latestDeletion().key;
+ await accept();await assert.rejects(sync.undo(old),/no annotation deletion/);
+ after.currentHash='other';await assert.rejects(sync.undo(),/PDF changed/);
+ paper.path='Teaching/Outside.pdf';await assert.rejects(sync.undo(),/outside/);
+ assert.equal(restored.length,0);
+});
+test('sync disappearance, surviving marks and non-highlights never offer standalone Undo',async()=>{
+ const {accept,after,marker,notices}=standaloneFixture();
+ await accept(false);after.annotations=[marker];await accept();
+ after.annotations=[];marker.subtype='/Text';await accept();
+ assert.deepEqual(notices,[]);
+});
+
+test('a paused linked deletion supersedes standalone Undo even on another paper',async t=>{
+ const {s,file,plugin,owner,files,paper}=commentFixture('PDF');
+ const other={path:'Papers/Amber.pdf',extension:'pdf'};
+ files.set(other.path,other);
+ const marker={page:1,id:'1R',nm:'amber',subtype:'/Highlight',snapshot:{}};
+ s.announceUndo=()=>{};
+ await s.accept(other,{annotations:[],contentHash:'pages',currentHash:'new'},'edition',
+  {before:{annotations:[marker]},marker});
+ const oldKey=s.latestDeletion().key;
+ plugin.app.vault.trash=async f=>files.delete(f.path);
+ const original=Module._load;
+ Module._load=function(id,...args){return id==='obsidian'?{parseYaml:JSON.parse}:original.call(this,id,...args);};
+ t.after(()=>{Module._load=original;});
+ s.retry=async path=>{assert.equal(path,paper.path);throw Error('paused write');};
+ await assert.rejects(s.deleteNote(file),/Undo is available.*paused write/);
+ const record=s.latestDeletion();
+ assert.equal(record.link.note,file.path);
+ assert.equal(record.status,'deleted');
+ await assert.rejects(s.undo(oldKey),/no annotation deletion/);
+ // Simulate a concurrent return of the exact trashed note.
+ files.set(file.path,file);
+ plugin.update=owner.syncNote=async()=>{};
+ await s.undo();
+ assert.equal(record.status,'restored');
+ assert.equal(s.pending[file.path],undefined);
+});
+test('standalone expiration cannot silently undo a different linked deletion',async()=>{
+ for(const cause of ['file','folder','bytes','replacement']){
+  const {sync,accept,after,files,paper}=standaloneFixture();
+  const old={key:'older',body:'saved',status:'deleted',snapshot:{},
+   link:{note:'Work/Library/Annotations/Old.md',pdf:paper.path}};
+  sync.owner.data.annotationDeletionHistory.push(old);
+  assert.equal(sync.latestDeletion(),old);
+  await accept();const key=sync.latestDeletion().key;
+  const path=paper.path;
+  if(cause==='bytes')await sync.accept(paper,{...after,currentHash:'changed'},'edition');
+  else if(cause==='replacement')files.set(path,{...paper});
+  else{
+   const folder=path.slice(0,path.lastIndexOf('/'));
+   files.delete(path);paper.path=folder+'/rings/Orbits.pdf';files.set(paper.path,paper);
+   files.get('Work/Library/References/Orbits.md').m.source_pdf=paper.path;
+   if(cause==='folder')await sync.renamed({path:folder+'/rings'},folder);
+   else await sync.renamed(paper,path);
+  }
+  assert.equal(sync.latestDeletion(),undefined);
+  assert.equal(sync.standalone,null);
+  await assert.rejects(sync.undo(key),/no annotation deletion/);
+  assert.equal(old.status,'deleted');
+  const next={...old,key:'next'};
+  sync.owner.data.annotationDeletionHistory.push(next);
+  await sync.finishDeletion(next);
+  assert.equal(sync.latestDeletion(),next);
+ }
+});
+test('mixed-case PDF extension allows restoring a saved selection',async()=>{
+ const {owner,plugin,file,paper,s,state,mark}=commentFixture('PdF');
+ const m={...file.m,pdf_annotation_nm:'research-orbit',source_quad_rects:[[10,10,50,20]],
+  capture_source_link:paper.path+'#page=1&selection=1,2,3,4'};
+ mark.nm=m.pdf_annotation_nm;
+ plugin.app.vault.read=async()=>'---\n'+JSON.stringify(m)+'\n---\nComment';
+ plugin.update=owner.emitSyncState=s.remember=async()=>{};
+ assert.equal(await owner.restoreLinkedHighlight(file),mark);
+});
+
+test('first-page preview reads an uppercase library PDF but skips an outside PDF',async()=>{
+ const {plugin,paper,other}=fixture(true,'PDF'),reads=[];
+ paper.stat=other.stat={size:128};
+ let task;
+ plugin.run=fn=>{task=fn();};
+ plugin.app.vault.readBinary=async file=>{reads.push(file);return new ArrayBuffer(0);};
+ const host={createDiv(){return this;},childElementCount:1,isConnected:false,setText(text){this.text=text;}};
+ for(const file of [paper,other]){
+  new Previews(plugin).render(host,{type:'paper',m:{source_pdf:file.path}});
+  await task;
+  assert.deepEqual(reads,[paper]);
+ }
+ assert.match(host.text,/unavailable/);
 });

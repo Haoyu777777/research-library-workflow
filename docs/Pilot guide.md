@@ -59,7 +59,9 @@ To remove an annotation and its linked highlight, use **More → Delete comment 
 
 To reverse a deletion, click **Undo** in the notice, use the command palette's **Undo annotation deletion**, or press **Ctrl+Z or ⌘Z** while the PDF pane is active. This restores the linked pair when its recovery snapshot and original source version are available. Ordinary text-edit Undo works inside the editor. Saved results and separate proof notes are retained.
 
-To recover a specific highlight or note, open the command palette and choose **Review annotation recovery**. The same list opens from **Home → More → Recover annotations**. Check the PDF and page before choosing **Restore** or **Restore comment**.
+For a **standalone highlight** (one without a linked comment), use Undo immediately. Only the latest deletion is available in this session. Changing or moving the PDF, reloading the plugin, or restarting Obsidian ends that opportunity. Undo restores the highlight without creating a note. Other unlinked PDF marks have no Undo.
+
+To recover a specific linked highlight or note, open the command palette and choose **Review annotation recovery**. The same list opens from **Home → More → Recover annotations**. Check the PDF and page before choosing **Restore** or **Restore comment**.
 
 Removing a review-sheet item or connection keeps the annotation and PDF mark. For a missing note or refused recovery, see [[Help/Troubleshooting|Troubleshooting]] and [[Help/Backups and synchronization|Backups]].
 

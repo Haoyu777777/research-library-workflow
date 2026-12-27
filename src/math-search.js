@@ -59,4 +59,15 @@ function find(rows,q){
   return terms.every(t=>found.has(t))?[{...row,score,preview}]:[];
  }).sort((a,b)=>b.score-a.score||a.title.localeCompare(b.title));
 }
-module.exports={canonical,index,record,find,caption,highlight};
+function* distinctEditions(refs){
+ const seen=new Set();
+ for(const ref of refs){
+  const {source_pdf:path,source_sha256:version}=ref.m;
+  if(!path)continue;
+  const key=JSON.stringify([path,version]);
+  if(seen.has(key))continue;
+  seen.add(key);
+  yield ref;
+ }
+}
+module.exports={distinctEditions,canonical,index,record,find,caption,highlight};
