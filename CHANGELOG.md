@@ -1,14 +1,23 @@
 # Changelog
 
-## Unreleased
+## 0.5.1 — PDF recovery and search · macOS alpha
 
-- Restore the latest standalone PDF highlight deletion with Undo during the same session, before the PDF changes or moves. Keep linked comment recovery available if PDF deletion pauses.
-- Handle uppercase PDF extensions in recovery and previews. Check each paper edition in mathematical search and use the active library scope for result labels.
+### PDF editing and recovery
 
-- Remove built-in macOS PDF compilation. You can still save and edit LaTeX exports and save BibTeX files. Use **Show in Finder** or **Show in File Explorer** to locate the source and compile it with an external tool.
-- Improve PDF author and date suggestions. Respect cleared citation identifiers during lookup and clear old filenames when a replacement PDF fails to load.
-- Correct privacy labels and export names in shared libraries. Clear Home when its note moves outside the library and offer a retry if indexing fails.
-- Limit search styles to the plugin and extend keyboard focus outlines to the notebook, new note, LaTeX and example dialogs.
+- Undo the latest standalone highlight deletion in the same session, before the PDF changes or moves. Restoring a standalone highlight creates no comment.
+- Keep linked comment recovery available when PDF deletion pauses. Prevent Undo from selecting an older record after a standalone mark expires.
+- Check the source PDF before writing, preserve annotation identities and keep recovery copies when a write cannot be verified. Recognize uppercase PDF extensions in recovery and previews.
+
+### Imports, shared libraries and search
+
+- Improve author and date suggestions, respect cleared citation identifiers during lookup and clear stale filenames when a replacement PDF fails to load.
+- Preserve links during shared-library renames, correct privacy labels and export names, and clear Home when its note moves outside the library.
+- Check each paper edition in mathematical search. Offer a retry after indexing failures and keep search styles inside the plugin.
+- Improve keyboard focus visibility in the notebook, new note, LaTeX export and example dialogs.
+
+### Export and packaging
+
+- Remove built-in PDF compilation on macOS. Save LaTeX and BibTeX as before, then use **Show in Finder** to open the source folder and compile with an external TeX tool.
 - Clean up temporary archive and checksum files if packaging fails.
 
 ## 0.5.0 — Shared vaults · desktop alpha

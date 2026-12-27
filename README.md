@@ -83,6 +83,7 @@ Reading, writing, search and review work offline. No account or AI service is re
 
 | Stage | Focus |
 | --- | --- |
+| [0.5.1 macOS alpha](RELEASE_NOTES.md) | Standalone highlight Undo, PDF recovery, import fixes and search improvements. |
 | [0.5.0 desktop alpha](https://github.com/Haoyu777777/research-library-workflow/releases/tag/0.5.0) | Shared vaults, folder organization, verified upgrades and isolated recovery. [See changes](CHANGELOG.md) |
 | Next validation | Hands-on testing in Windows Obsidian and on a second Mac, upgrade and rollback checks, local model testing |
 | Planned | Preparation for Obsidian Community Plugins review |

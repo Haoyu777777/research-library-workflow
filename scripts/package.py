@@ -27,6 +27,7 @@ SOURCES = (
     'GUIDE.md',
     'LICENSE',
     'README.md',
+    'RELEASE_NOTES.md',
     'THIRD_PARTY_NOTICES.md',
     'docs/AI connection and release checks.md',
     'docs/AI transcription.md',
