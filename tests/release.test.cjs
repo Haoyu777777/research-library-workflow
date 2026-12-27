@@ -118,3 +118,25 @@ test('property and title hiding stays scoped, with qualified paths for nested He
   assert.doesNotMatch(css,/font-size:\s*0\s*[;}]/);
   assert.match(css,/\.nav-folder-title.*:not\(:has\(input,\[contenteditable=true\]\)\).*\.rl-export-caption/);
 });
+
+test('built search rules are plugin-scoped and the base grid is defined once',()=>{
+  const css=build()['styles.css'].replace(/\/\*[\s\S]*?\*\//g,'');
+  // Keep comma-separated alternatives inside :is(...) in their parent selector.
+  const selectors=[...css.matchAll(/([^{}]+)\{/g)].flatMap(m=>m[1].split(/,(?![^()]*\))/).map(s=>s.trim()));
+  const search=selectors.filter(s=>/\.research-search-(?:controls|result)\b|\.rl-search-panel\b/.test(s));
+  assert(search.includes('.research-library-ui .research-search-result .research-statement'));
+  assert.equal(search.filter(s=>s==='.research-library-ui .research-search-controls').length,1);
+  assert.deepEqual(search.filter(s=>!s.startsWith('.research-library-ui ')),[]);
+  assert.equal(new Set(search).size,search.length);
+});
+
+test('built keyboard focus rules cover notebook, note creation, LaTeX and example dialogs',()=>{
+  const css=build()['styles.css'];
+  const rules=[...css.matchAll(/\.research-library-ui :is\(([^)]+)\)\s+:is\(([^)]+)\):focus-visible\s*\{([^}]+)\}/g)];
+  for(const dialog of ['.rl-book','.rl-book-create','.rl-tex','.rl-example']){
+    const rule=rules.find(m=>m[1].split(',').map(v=>v.trim()).includes(dialog));
+    assert(rule,dialog);
+    for(const control of ['button','input','textarea','select'])assert(rule[2].split(',').includes(control));
+    assert.match(rule[3],/outline:\s*2px solid/);
+  }
+});

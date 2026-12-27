@@ -104,3 +104,14 @@ test('export captions use a separate label, survive repaint and detach without e
  row.dataset.path=folder.path;paint();assert.ok(caption);
  dispose();assert.equal(caption,null);assert.equal(row.dataset.path,folder.path);
 });
+
+test('export labels are relative to the active library even in nested shared vaults',()=>{
+ const {exportLabel}=require('../src/library-folders');
+ const {inFolder,dedicated}=require('../src/library-scope');
+ for(const scope of [dedicated,inFolder('Work/Study')]){
+  const file=(name,extension='tex')=>({path:scope.paths.exports+'/'+name,extension,basename:'Orbit'});
+  assert.equal(exportLabel(scope,file('Orbit/main.tex')),'Orbit');
+  assert.equal(exportLabel(scope,file('Orbit/Appendix.tex')),'Orbit/Appendix.tex');
+  assert.equal(exportLabel(scope,file('Orbit.bib','bib')),'Orbit');
+ }
+});

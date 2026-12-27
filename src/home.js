@@ -30,7 +30,7 @@ function dropdown(parent,label,items,current){
  for(const [value,text] of items)el.createEl('option',{value,text});
  el.value=current||'*';if(el.selectedIndex<0)el.value='*';return el;
 }
-function render(p,el,bar,refs,{Search,Reading,menu}){
+function render(p,el,bar,refs,{Search,Reading,menu,isViewDisposed}){
  const project=p.projects.active(),projects=p.projects.all(),selected=projects.find(t=>t.id===project);
  const sources=refs.filter(f=>p.projects.contains(f,project)),s=p.searchReview,aw=p.annotationWorkflow;
  const state=p.homeState||={tab:'Papers',q:''};
@@ -60,8 +60,8 @@ function render(p,el,bar,refs,{Search,Reading,menu}){
  button(search,'Filters',()=>advanced({q:input.value}));
  const nav=el.createDiv({cls:'rl-h-tabs',attr:{role:'group','aria-label':'Library sections'}});
  const body=el.createDiv({cls:'rl-h-body'});
- let entries=[],index,highlights=[],busy=false,missing=0,pass=null,timer,ready=false;
- const active=()=>!p.disposed&&el.isConnected&&body.parentElement===el;
+ let entries=[],index,highlights=[],busy=false,missing=0,pass=null,timer,ready=false,failed=false;
+ const active=()=>!p.disposed&&!isViewDisposed?.()&&body.parentElement===el;
  const label=(host,text)=>host.createDiv({cls:'rl-home-label',text});
  const info=(host,text)=>host.createDiv({cls:'research-meta',text});
  function row(host,title,caption,action,badge='›',pinned=false){
@@ -227,11 +227,11 @@ function render(p,el,bar,refs,{Search,Reading,menu}){
   // Late PDF text should not replace a preview, focus, or expanded list.
   const extra=body.createDiv();
   showHighlights=()=>{
-   if(!extra.isConnected||q!==input.value.trim())return;
+   if(!active()||extra.parentElement!==body||q!==input.value.trim())return;
    const found=Search.math.find(highlights,q);
    const n=hits.length+found.length;
    const count=n===1?'1 match':n?n+' matches':busy?'Searching…':'No matches. Try fewer words or another project.';
-   status.setText([count,busy&&n?'Searching highlights…':'',missing?missing+' sources unavailable for highlight search':''].filter(Boolean).join(' · '));
+   status.setText([count,busy&&n?'Searching highlights…':'',missing?missing+(missing===1?' source':' sources')+' unavailable for highlight search':''].filter(Boolean).join(' · '));
    extra.empty();groupRows(extra,'Highlights',found);
   };
   showHighlights();
@@ -240,15 +240,32 @@ function render(p,el,bar,refs,{Search,Reading,menu}){
  function draw(restoreFocus){
   clearTimeout(timer);showHighlights=null;body.empty();
   for(const [i,b] of controls.entries())b.setAttribute('aria-pressed',String(!input.value.trim()&&tabs[i]===state.tab));
+  if(failed){
+   info(body,'Could not load the library index.').setAttribute('role','alert');
+   button(body,'Retry indexing',()=>load(true));
+   return;
+  }
   if(!ready){info(body,'Loading library…');return;}
-  if(s.failures.size)info(body,s.failures.size+' notes could not be indexed.');
+  if(s.failures.size)info(body,s.failures.size+(s.failures.size===1?' note':' notes')+' could not be indexed.');
   if(input.value.trim()){p.run(loadHighlights);matches(input.value.trim());return;}
   pass=null;highlights=[];missing=0;busy=false;
   ({Papers:paperPanel,Comments:comments,Results:results,Notebook:notebook,Review:review})[state.tab](restoreFocus);
  }
  input.oninput=()=>{state.q=input.value;clearTimeout(timer);timer=setTimeout(()=>{if(active())p.run(draw);},160);};
  input.onkeydown=e=>{if(e.key==='Escape'&&input.value){e.stopPropagation();e.preventDefault();state.q=input.value='';draw();}};
- draw();
- p.run(async()=>{await s.ready;if(!active())return;entries=scoped(s.search({q:'',project}),project);ready=true;draw();});
+ async function load(retry=false){
+  if(!active())return;
+  failed=false;draw();
+  try{await (retry?s.startIndex():s.ready);}
+  catch{
+   // SearchReview reports the error once, even when several panes are open.
+   if(active()){failed=true;draw();}
+   return;
+  }
+  // A retained background tab can be detached while its index is loading.
+  if(!active())return;
+  entries=scoped(s.search({q:'',project}),project);ready=true;draw();
+ }
+ p.run(()=>load());
 }
 module.exports={render,reviewItems,scoped,recent,unified,tabs};

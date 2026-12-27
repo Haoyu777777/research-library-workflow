@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- Remove built-in macOS PDF compilation. You can still save and edit LaTeX exports and save BibTeX files. Use **Show in Finder** or **Show in File Explorer** to locate the source and compile it with an external tool.
+- Improve PDF author and date suggestions. Respect cleared citation identifiers during lookup and clear old filenames when a replacement PDF fails to load.
+- Correct privacy labels and export names in shared libraries. Clear Home when its note moves outside the library and offer a retry if indexing fails.
+- Limit search styles to the plugin and extend keyboard focus outlines to the notebook, new note, LaTeX and example dialogs.
+- Clean up temporary archive and checksum files if packaging fails.
+
 ## 0.5.0 — Shared vaults · desktop alpha
 
 ### Shared vaults

@@ -139,6 +139,9 @@ module.exports=class ResearchLibrary extends Plugin {
         title.setAttribute('role','button');title.setAttribute('tabindex','0');child.registerDomEvent(title,'click',toggle,{capture:true});child.registerDomEvent(title,'keydown',event=>{if(event.key==='Enter'||event.key===' ')toggle(event);},{capture:true});child.register(()=>{this.referenceControls.delete(box);delete box.dataset.researchReference;});apply();
       }
     });
+    this.registerLibraryBlocks();
+  }
+  registerLibraryBlocks(){
     this.registerMarkdownCodeBlockProcessor('research-library',(source,el,ctx)=>{
       if(!discover(this).scope.contains(ctx.sourcePath))return;
       if(discover(this).scope.under(ctx.sourcePath,'templates')){el.createEl('pre',{text:source.trim()});return;}
@@ -147,16 +150,25 @@ module.exports=class ResearchLibrary extends Plugin {
       // The file object follows note/folder moves; ctx.sourcePath can stay stale.
       const sourceFile=this.app.vault.getAbstractFileByPath(ctx.sourcePath);
       let timer,waitingForBlur,disposed=false;
-      const stable=['notebook','paper','annotation','result','question-status','paper-annotations'].includes(source.trim())?new StableNoteView(el):null;
+      // A retained Markdown child follows the file even across library boundaries.
+      const inScope=()=>{
+        const {scope}=discover(this);
+        return sourceFile&&scope.contains(sourceFile.path)&&!scope.under(sourceFile.path,'templates');
+      };
+      let stable=['notebook','paper','annotation','result','question-status','paper-annotations'].includes(source.trim())?new StableNoteView(el):null;
       if(stable)child.register(()=>stable.dispose());
       const refresh=()=>{
         if(disposed||this.disposed)return;
-        if(!sourceFile||this.app.vault.getAbstractFileByPath(sourceFile.path)!==sourceFile){el.empty();return;}
-        return this.run(()=>stable?stable.render(target=>this.render(source.trim(),target,sourceFile.path,child),JSON.stringify([sourceFile.path,this.fields(sourceFile)])):this.render(source.trim(),el,sourceFile.path,child));
+        if(!inScope()||this.app.vault.getAbstractFileByPath(sourceFile.path)!==sourceFile){
+          if(stable){stable.dispose();stable=new StableNoteView(el);}
+          el.empty();return;
+        }
+        return this.run(()=>stable?stable.render(target=>this.render(source.trim(),target,sourceFile.path,child),JSON.stringify([sourceFile.path,this.fields(sourceFile)])):this.render(source.trim(),el,sourceFile.path,child,()=>disposed||!inScope()));
       };
       const schedule=()=>{
         if(disposed)return;
         clearTimeout(timer);
+        if(!inScope()){refresh();return;}
         const redraw=()=>{
           if(source.trim()==='home'&&el.contains(el.ownerDocument.activeElement)&&el.ownerDocument.activeElement.matches('input,select')){
             waitingForBlur?.removeEventListener('blur',schedule);
@@ -293,15 +305,29 @@ module.exports=class ResearchLibrary extends Plugin {
     const path=String(link).split('#')[0],file=this.app.vault.getAbstractFileByPath(path) || this.app.metadataCache.getFirstLinkpathDest(path,sourcePath || '');
     if(!discover(this).pdf(file))throw new Error('The linked PDF is not available locally.');
     const origin=discover(this).scope.contains(sourcePath)&&this.app.vault.getAbstractFileByPath(sourcePath);
+    // Obsidian mutates TFile.path on moves. Keep the resolved path and identity
+    // across version checks, queued writes and PDF viewer reloads.
+    const resolvedPath=file.path;
+    const checkSource=()=>{
+      const library=discover(this);
+      if(this.disposed||!library.current(file,resolvedPath)||!library.pdf(file)||
+         (origin&&!library.current(origin,sourcePath)))throw Error('The source changed or moved, or the library closed. Open the passage again.');
+    };
+    checkSource();
     if(origin?.extension==='md'){
       const read=async f=>parseYaml((await this.app.vault.read(f)).match(/^\uFEFF?---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/)?.[1]||'')||{},m=await read(origin);
+      checkSource();
       const linked=['research-result','research-annotation','imported-annotation'].includes(m.type);
       if(linked&&m.source_pdf&&m.source_pdf!==file.path)throw Error('This note points to a different source PDF. Check the saved source link.');
       if(linked&&m.type!=='research-result'&&m.source_sha256&&await this.pdfAnnotations.versionFor(file)!==m.source_sha256){
         throw Error('This annotation belongs to a different saved version of the PDF.');
       }
       if(m.type==='research-result'&&m.source_pdf===file.path&&m.source_sha256){
-        await this.pdfAnnotations.deletions.ready;await this.pdfAnnotations.queues.get(file.path);const live=await this.pdfAnnotations.deletions.inspect(file);
+        await this.pdfAnnotations.deletions.ready;
+        await this.pdfAnnotations.queues.get(resolvedPath);
+        checkSource();
+        const live=await this.pdfAnnotations.deletions.inspect(file);
+        checkSource();
         if(this.pdfAnnotations.deletions.versionForState(file,live)!==m.source_sha256)throw new Error('This result belongs to a different saved PDF version. Restore the version you read before opening its source.');
         if(m.source_annotation||m.excerpt_image){const records=[],direct=this.app.vault.getAbstractFileByPath(m.source_annotation||'');if(direct?.extension==='md'&&discover(this).scope.under(direct.path,'annotations')){try{records.push({path:direct.path,m:await read(direct)});}catch{}}
           if(!records.some(record=>SourceLinks.matches(m,record))){for(const candidate of discover(this).markdown('annotations').filter(f=>f!==direct)){const cached=this.fields(candidate);if(cached.type&&!SourceLinks.matches(m,{m:cached}))continue;try{const record={path:candidate.path,m:await read(candidate)};if(SourceLinks.matches(m,record))records.push(record);}catch{}}}
@@ -309,30 +335,41 @@ module.exports=class ResearchLibrary extends Plugin {
         }
       }
     }
+    checkSource();
     const fragment=new URLSearchParams(String(link).split('#')[1] || ''),annotation=fragment.get('annotation');
     if(!reading&&fragment.has('page'))this.reading.pause(file.path);
     fragment.delete('annotation');const pageLink=annotation?file.path+(fragment.size?'#'+fragment.toString():''):link;
     const w=this.app.workspace,reader=this.readingLeaf(file);
     const hash=pageLink.indexOf('#'),subpath=hash<0?'':pageLink.slice(hash);
     await reader.openFile(file,{active:true,eState:{subpath}});
-    await w.revealLeaf(reader);w.setActiveLeaf(reader,{focus:true});
+    checkSource();
+    await w.revealLeaf(reader);
+    checkSource();
+    w.setActiveLeaf(reader,{focus:true});
     if(!annotation)return reader;
     // An Undo save reloads the PDF asynchronously. Obsidian can report the page
     // rendered while its old annotation layer has already been destroyed.
     // Wait for the current file bytes and a live layer before focusing a mark.
-    await this.pdfAnnotations.queues.get(file.path);
+    await this.pdfAnnotations.queues.get(resolvedPath);
+    checkSource();
     const expected=await digest(await this.app.vault.readBinary(file)),pageNumber=Number(fragment.get('page') || 1),deadline=Date.now()+10000;
     this.pdfLoadedHashes ||= new WeakMap();
+    const checkReader=()=>{
+      checkSource();
+      if(reader.view.file?.path!==resolvedPath)throw Error('The reader changed. Open the passage again.');
+    };
     while(Date.now()<deadline){
+      checkReader();
       const leaf=reader;
-      if(leaf.view.file?.path!==file.path)throw Error('The reader changed. Open the passage again.');
       const child=leaf.view.viewer?.child,document=child?.pdfViewer?.pdfDocument;
       if(document){
         let loaded=this.pdfLoadedHashes.get(document);
         if(!loaded){loaded=document.getData().then(digest);this.pdfLoadedHashes.set(document,loaded);}
         let hash;try{hash=await loaded;}catch{this.pdfLoadedHashes.delete(document);}
+        checkReader();
+        if(leaf.view.viewer?.child!==child||child.pdfViewer?.pdfDocument!==document)continue;
         const page=child.pdfViewer.pdfViewer.getPageView(pageNumber-1),layer=page?.annotationLayer?.annotationLayer;
-        if(hash===expected&&child.pdfViewer.pdfDocument===document&&page?.div?.dataset.loaded&&layer?.getAnnotation){
+        if(hash===expected&&page?.div?.dataset.loaded&&layer?.getAnnotation){
           if(!layer.getAnnotation(annotation)){new Notice('This highlight is no longer in the PDF; opened its page.');return leaf;}
           // Reopening the same annotation URL can replace the layer we just
           // checked. Focus the live mark directly, without another file load.
@@ -651,12 +688,12 @@ module.exports=class ResearchLibrary extends Plugin {
     if(!saved.length)el.createEl('p',{text:'No saved results yet. See Home → Review → Suggestions.',cls:'research-meta'});
     for(const {entry:e} of selected){
       const card=el.createDiv({cls:'research-card research-result-row'});card.dataset.researchPath=e.path;
-      card.createEl('p',{text:(e.m.kind||'result')+' · '+ResultStatus.summary(e.m,e.statement),cls:'research-meta research-result-status'});
+      card.createEl('p',{text:(e.m.kind||'result')+' · '+ResultStatus.summary(e.m,e.statement,discover(this).scope),cls:'research-meta research-result-status'});
       const title=this.button(card.createEl('h3'),e.title,()=>toggle());title.addClass('research-title-link');
       const toggle=this.previews.bind(card,title,e);
     }
   }
-  async render(mode,el,sourcePath,component){
+  async render(mode,el,sourcePath,component,isViewDisposed){
     el.empty();el.addClass('research-shell');
     if(mode==='search-review'){await this.searchReview.render(el,component);return;}
     const actions=el.createDiv({cls:'research-actions'}),refs=this.references(),current=this.app.vault.getAbstractFileByPath(sourcePath),meta=this.fields(current);
@@ -669,7 +706,7 @@ module.exports=class ResearchLibrary extends Plugin {
       if(mode==='home-papers'){actions.remove();return;}
       const project=this.projects.active();
       const menu=[{title:'New project',icon:'folder-plus',action:()=>this.projects.newModal()},{title:'Review new PDFs',icon:'inbox',action:()=>this.paperImport.openInbox()},{title:'Import PDF annotations',icon:'highlighter',action:()=>new PdfModal(this).open()},{title:'Export citations',icon:'quote',action:()=>this.citations.open({project})},{title:'Export LaTeX',icon:'file-output',action:()=>TexExport(this)},{separator:true},{title:'AI transcription settings',icon:'scan-text',action:()=>this.transcription.settings()},{title:'Preview naming changes',icon:'text-cursor-input',action:()=>this.naming.preview()},{separator:true},{title:'Recover annotations',icon:'rotate-ccw',action:()=>this.pdfAnnotations.deletions.showRecovery()},{title:'Back up library',icon:'archive',action:()=>this.maintenance.backup()},{title:'Library Health',icon:'heart-pulse',action:()=>this.maintenance.showStatus()}];
-      return Home.render(this,el,actions,refs,{Search:SearchReview,Reading:ReadingProgress,menu});
+      return Home.render(this,el,actions,refs,{Search:SearchReview,Reading:ReadingProgress,menu,isViewDisposed});
     }
     if(mode==='paper'){
       actions.remove();const paper=this.paperInfo(current);
@@ -703,7 +740,7 @@ module.exports=class ResearchLibrary extends Plugin {
       actions.remove();await this.annotationWorkflow.ensureQuestionWidget(current);
       const raw=await this.app.vault.read(current),sourceStatement=ResultLayout.published(raw),transcriptionChecked=ResultStatus.transcriptionState(meta,sourceStatement)==='checked';
       const details=ResultStatus.render(el,meta,sourceStatement);
-      const status=ResultStatus.summary(meta,sourceStatement);
+      const status=ResultStatus.summary(meta,sourceStatement,discover(this).scope);
       const menu=[
         {title:meta.result_usage==='adaptation'?'Continue adaptation':'Adapt this result',icon:'file-plus',action:()=>this.resultWorkflow.adapt(current)},
         {title:'Add question',icon:'message-square',action:()=>this.annotationWorkflow.writeQuestion(current)},

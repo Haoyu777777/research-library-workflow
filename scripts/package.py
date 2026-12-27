@@ -161,6 +161,7 @@ SOURCES = (
     'tests/highlight-geometry.test.cjs',
     'tests/highlight-recovery.test.cjs',
     'tests/import-naming.test.cjs',
+    'tests/live-fixes.integration.test.cjs',
     'tests/library-health.test.cjs',
     'tests/onboarding.test.cjs',
     'tests/optional-tools.test.cjs',
@@ -219,6 +220,23 @@ def verify_archive(target, expected):
                 raise ValueError('Release differs from reviewed file ' + name)
 
 
+def write_output(target, data, expected=None):
+    """Stage beside the target so failed writes leave the previous file intact."""
+    staged = None
+    try:
+        with tempfile.NamedTemporaryFile(dir=target.parent, delete=False) as f:
+            staged = Path(f.name)
+            if f.write(data) != len(data):
+                raise OSError('Incomplete package write')
+        if expected is not None:
+            verify_archive(staged, expected)
+        staged.chmod(0o644)
+        staged.replace(target)
+    finally:
+        if staged is not None:
+            staged.unlink(missing_ok=True)
+
+
 def prepare():
     source = checked_files(ROOT, SOURCES)
     meta = json.loads(source['manifest.json'])
@@ -246,23 +264,13 @@ def prepare():
     checksums = []
     for suffix, files in [('desktop-alpha', assets), ('source', source)]:
         target = dest / f'{ID}-{version}-{suffix}.zip'
-        data = archive(files)
-        with tempfile.NamedTemporaryFile(dir=dest, delete=False) as f:
-            f.write(data)
-        staged = Path(f.name)
-        try:
-            verify_archive(staged, files)
-            staged.chmod(0o644)
-            staged.replace(target)
-        finally:
-            staged.unlink(missing_ok=True)
+        write_output(target, archive(files), files)
         checksum = hashlib.sha256(target.read_bytes()).hexdigest()
         checksums.append(checksum + '  ' + target.name)
         print(checksum, target.name)
-    with tempfile.NamedTemporaryFile(dir=dest, delete=False) as f:
-        f.write(('\n'.join(checksums) + '\n').encode('ascii'))
-    Path(f.name).chmod(0o644)
-    Path(f.name).replace(dest / f'{ID}-{version}-SHA256SUMS.txt')
+    data = ('\n'.join(checksums) + '\n').encode('ascii')
+    write_output(dest / f'{ID}-{version}-SHA256SUMS.txt', data)
+
 
 if __name__ == '__main__':
     prepare()

@@ -295,15 +295,6 @@ body.research-library-ui.theme-dark {
 .research-library-ui .research-connection-item p { margin: 3px 0 0; }
 .research-library-ui .research-connection-context { overflow-wrap: anywhere; max-height: 3.5em; overflow-y: auto; margin: 0 0 6px; }
 
-.research-search-controls { display:grid; grid-template-columns:repeat(auto-fit,minmax(120px,1fr)); gap:12px; margin:16px 0 24px; }
-.research-search-controls > div { min-width:0; }
-.research-search-controls > label { grid-column:1 / -1; }
-.research-search-controls > div:first-child { grid-column:1 / -1; }
-.research-search-controls label { display:block; font-size:.85em; margin-bottom:6px; color:var(--text-muted); }
-.research-search-controls input[type="search"], .research-search-controls select { width:100%; }
-.research-search-result details img { display:block; max-width:100%; margin-top:10px; background:white; border-radius:6px; }
-.research-search-result .research-statement { max-height:360px; }
-
 .research-library-ui .research-highlight-row { display: grid; grid-template-columns: minmax(0, 1fr) max-content; align-items: baseline; gap: 0 12px; }
 .research-library-ui .research-highlight-row .research-button { min-height: 0; margin: 0; padding: 4px 0; border: 0; background: transparent; box-shadow: none; }
 .research-library-ui .research-highlight-row .research-button:hover { color: var(--research-accent); text-decoration: underline; text-underline-offset: 3px; }
@@ -540,14 +531,6 @@ body.research-library-ui.theme-dark {
 .modal.rl-book .modal-content {display:flex;flex-direction:column;min-height:0}
 .modal.rl-book .rl-book-bar {flex:none}
 .modal.rl-book .rl-book-list {min-height:0}
-.modal.rl-search-panel {width:min(800px,94vw);height:min(780px,88vh)}
-.rl-search-panel .research-shell {margin:0}
-.rl-search-panel .research-search-controls {padding:4px 0 10px;margin-bottom:6px;gap:8px}
-.rl-search-panel .research-search-controls:not(.research-extra-controls) {grid-template-columns:repeat(3,minmax(0,1fr))}
-.rl-search-panel .research-page-primary {margin:0;gap:4px}
-.rl-search-panel .research-filter-details {padding:4px 0 8px}
-.rl-search-panel .research-search-result {padding:14px 0}
-.rl-search-panel .research-search-result h3 {font-size:16px}
 .rl-home .rl-h-search,.rl-home .rl-h-filters {display:flex;gap:8px;margin:12px 0}
 .rl-home .rl-h-search input,.rl-home .rl-h-filters select {flex:1;min-width:0;width:100%;height:34px;box-shadow:none;border:1px solid var(--research-line);border-radius:7px}
 .rl-home .rl-h-tabs {display:flex;flex-wrap:wrap;gap:0 clamp(10px,3cqw,24px);border-bottom:1px solid var(--research-line);margin:0 0 16px}
@@ -731,7 +714,8 @@ body.research-library-ui.theme-dark {
 .research-library-ui .rl-related-return .research-button:last-child {color:var(--text-muted)}
 
 /* Keep keyboard focus visible inside the plugin's controls, including scroll panels. */
-.research-library-ui :is(.research-dialog,.research-shell,.rl-related,.rl-compare,.rl-map,.rl-math-find,.rl-search-panel,.rl-folders)
+.research-library-ui :is(.research-dialog,.research-shell,.rl-related,.rl-compare,.rl-map,.rl-math-find,.rl-search-panel,.rl-folders,
+ .rl-book,.rl-book-create,.rl-tex,.rl-example)
  :is(input,textarea,select,summary,a[href],button,[role="switch"],[role="checkbox"],[role="button"],[role="tabpanel"]):focus-visible {
   outline: 2px solid var(--research-accent);
   outline-offset: 2px;

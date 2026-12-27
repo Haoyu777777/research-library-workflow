@@ -203,9 +203,13 @@ module.exports=class SearchReview {
    this.emit();
   })));
   this.plugin.register(()=>{this.closed=true;clearTimeout(this.refresh);for(const timer of this.timers.values())clearTimeout(timer);this.timers.clear();this.reads.clear();});
-  this.app.workspace.onLayoutReady(()=>{
-   if(this.closed)return;
-   this.ready=(async()=>{
+  this.app.workspace.onLayoutReady(()=>{this.startIndex();});
+ }
+ startIndex(){
+  // All Home panes share the same index. Retry only a failed initialization.
+  if(this.closed||(this.ready&&!this.indexFailed))return this.ready;
+  this.indexFailed=false;
+  this.ready=(async()=>{
     await this.plugin.projectReady;
     if(this.closed)return;
     await this.plugin.annotationWorkflow.organizationReady;
@@ -215,9 +219,12 @@ module.exports=class SearchReview {
      await this.indexFile(file);
     }
     if(!this.closed)this.emit();
-   })();
-   this.ready.catch(error=>{if(!this.closed)this.plugin.run(()=>{throw error;});});
+  })();
+  this.ready.catch(error=>{
+   this.indexFailed=true;
+   if(!this.closed)this.plugin.run(()=>{throw error;});
   });
+  return this.ready;
  }
  forget(path){
   for(const map of [this.records,this.failures,this.timers,this.reads]){

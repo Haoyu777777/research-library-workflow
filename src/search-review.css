@@ -1,8 +1,9 @@
-.research-search-controls { display:grid; grid-template-columns:repeat(auto-fit,minmax(120px,1fr)); gap:12px; margin:16px 0 24px; }
-.research-search-controls > div { min-width:0; }
-.research-search-controls > label { grid-column:1 / -1; }
-.research-search-controls > div:first-child { grid-column:1 / -1; }
-.research-search-controls label { display:block; font-size:.85em; margin-bottom:6px; color:var(--text-muted); }
-.research-search-controls input[type="search"], .research-search-controls select { width:100%; }
-.research-search-result details img { display:block; max-width:100%; margin-top:10px; background:white; border-radius:6px; }
-.research-search-result .research-statement { max-height:360px; }
+/* Search dialog overrides follow the shared search and review styles. */
+.research-library-ui .modal.rl-search-panel {width:min(800px,94vw);height:min(780px,88vh)}
+.research-library-ui .rl-search-panel .research-shell {margin:0}
+.research-library-ui .rl-search-panel .research-search-controls {padding:4px 0 10px;margin-bottom:6px;gap:8px}
+.research-library-ui .rl-search-panel .research-search-controls:not(.research-extra-controls) {grid-template-columns:repeat(3,minmax(0,1fr))}
+.research-library-ui .rl-search-panel .research-page-primary {margin:0;gap:4px}
+.research-library-ui .rl-search-panel .research-filter-details {padding:4px 0 8px}
+.research-library-ui .rl-search-panel .research-search-result {padding:14px 0}
+.research-library-ui .rl-search-panel .research-search-result h3 {font-size:16px}

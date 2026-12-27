@@ -129,6 +129,10 @@ function installFilter(p){
  p.registerEvent(cache.on('changed',file=>{if(discover(p).scope.under(file.path,'annotations')&&['_Comments.md','All paper comments.md'].includes(file.name))schedule();}));
  for(const event of ['rename','delete','create'])p.registerEvent(v.on(event,discover(p).watch(schedule)));
 }
+function exportLabel(scope,file){
+ if(file.extension==='bib')return file.basename;
+ return file.path.slice(scope.paths.exports.length+1).replace(/\/main\.tex$/,'');
+}
 function install(p,Search){
  installFilter(p);
  const {ItemView}=require('obsidian'),w=p.app.workspace;
@@ -214,7 +218,7 @@ function install(p,Search){
      }
      for(const f of exports){
       const bib=f.extension==='bib';
-      const name=bib?f.basename:f.path.slice(8).replace(/\/main\.tex$/,'');
+      const name=exportLabel(discover(p).scope,f);
       const b=button(group,name,()=>{
        if(p.app.vault.getAbstractFileByPath(f.path)!==f)throw Error('The export moved. Reopen Folders.');
        if(bib)return p.citations.openBib(f);
@@ -252,4 +256,4 @@ function install(p,Search){
  };
  p.addCommand({id:'open-library-folders',name:'Open library folders',callback:()=>p.run(p.openFolders)});
 }
-module.exports={groups,install,supportPaths};
+module.exports={groups,install,supportPaths,exportLabel};

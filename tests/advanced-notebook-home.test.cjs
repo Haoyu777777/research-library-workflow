@@ -64,3 +64,22 @@ test('Home paginates highlight-only papers and keeps the matching second edition
  assert.equal(captions.filter(text=>text.includes('Private · Local only')).length,1);
  assert.deepEqual(titles,refs.slice(0,41).map(f=>f.title));
 });
+
+test('Home finishes loading a temporarily detached tab but ignores replaced or disposed views',async()=>{
+ for(const mode of ['retained','replaced','disposed','closed']){
+  const jobs=[],buttons=[];
+  let body,finish,closed=false;
+  const node=parentElement=>({parentElement,isConnected:false,addClass(){},empty(){},setAttribute(){},
+   createDiv(opts){const child=node(this);if(opts?.cls==='rl-h-body')body=child;return child;},
+   createEl(){return node(this);}});
+  const p={projects:{active:()=>'*',all:()=>[]},homeState:{tab:'Notebook',q:''},notebook:{},
+   maintenance:{healthButton(){}},searchReview:{ready:new Promise(resolve=>finish=resolve),failures:new Set(),search:()=>[]},
+   actionMenu(){},button:(_,label)=>{buttons.push(label);return node();},run:fn=>jobs.push(fn())};
+  require('../src/home').render(p,node(),node(),[],{menu:[],isViewDisposed:()=>closed});
+  if(mode==='closed')closed=true;
+  if(mode==='replaced')body.parentElement=null;
+  if(mode==='disposed')p.disposed=true;
+  finish();await Promise.all(jobs);
+  assert.equal(buttons.includes('New note'),mode==='retained');
+ }
+});

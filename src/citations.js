@@ -78,8 +78,17 @@ module.exports=class Citations {
  constructor(plugin){this.plugin=plugin;this.app=plugin.app;this.saving=false;this.exporting=new Set();}
  onload(){this.plugin.registerView(VIEW,leaf=>new BibtexView(leaf,this));this.plugin.register(()=>this.app.workspace.detachLeavesOfType(VIEW));if(!discover(this.plugin).scope.root&&!this.app.viewRegistry.getTypeByExtension?.('bib'))this.plugin.registerExtensions(['bib'],VIEW);}
  projectName(project){return this.plugin.projects.all().find(p=>p.id===project)?.title||'Selected';}
- storagePath(){const {root}=discover(this.plugin).scope;return this.app.vault.adapter.basePath+(root?'/'+root:'');}
- lastList(project){try{return localStorage.getItem('research-citations:'+this.storagePath()+':'+project);}catch{return null;}}
+ storagePath(){
+  const {root}=discover(this.plugin).scope,adapter=this.app.vault.adapter;
+  const base=adapter?.basePath||adapter?.getBasePath?.();
+  return base?base+(root?'/'+root:''):null;
+ }
+ lastList(project){
+  try{
+   const path=this.storagePath();
+   return path?localStorage.getItem('research-citations:'+path+':'+project):null;
+  }catch{return null;}
+ }
  async read(file){if(!discover(this.plugin).scope.under(file?.path,'citations'))throw Error('Choose a library citation list.');const raw=await this.app.vault.read(file);return {file,raw,m:header(raw)};}
  async lists(){const out=[];for(const f of discover(this.plugin).markdown('citations')){const r=await this.read(f);if(r.m.type==='research-citation-list')out.push(r);}return out.sort((a,b)=>String(a.m.title).localeCompare(String(b.m.title)));}
  paperId(m,file){return discover(this.plugin).scope.isPrivate({file,m})?null:m.id||m.citekey||null;}
@@ -98,7 +107,7 @@ module.exports=class Citations {
   const folder=discover(this.plugin).scope.paths.citations;
   if(!this.app.vault.getAbstractFileByPath(folder))await libraryWrites(this.plugin).createFolder(folder);const fields={...(previous?.m||{}),type:'research-citation-list',id:previous?.m.id||randomUUID(),title:name,project:input.project==='*'?null:input.project,paper_ids:[...new Set(paperIDs)],result_ids:[...new Set(resultIDs)],include_legacy_keys:!!input.aliases};let file=input.file;
   if(file){await libraryWrites(this.plugin).process(file,raw=>{if(raw!==input.expectedRaw)throw Error('The citation list changed while saving. Reopen it.');return libraryWrites.rewriteHeader(raw,fm(fields),body=>body.replace(new RegExp('^# '+String(previous.m.title).replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'$','m'),()=>'# '+name));});}else{const target=folder+'/'+stem+'.md';if(this.app.vault.getAbstractFileByPath(target))throw Error('A file already uses this name. Choose another list name.');file=await libraryWrites(this.plugin).create(target,fm(fields)+'# '+name+'\n\n```research-library\ncitation-list\n```\n');}
-  try{localStorage.setItem('research-citations:'+this.storagePath()+':'+(input.project||'*'),fields.id);}catch{}return this.read(file);
+  try{const path=this.storagePath();if(path)localStorage.setItem('research-citations:'+path+':'+(input.project||'*'),fields.id);}catch{}return this.read(file);
  }finally{this.saving=false;}}
  planExport(list){const scope=discover(this.plugin).scope;if(list.m.export_path){if(scope.exportKind(list.m.export_path)!=='bib')throw Error('Choose a citation export inside this library.');return list.m.export_path;}const stem=safe(list.m.title)||'Selected citations';let n=1,target;do{target=scope.paths.exports+'/'+stem+(n===1?'':' ('+n+')')+'.bib';n++;}while(this.app.vault.getAbstractFileByPath(target));return target;}
  async exportList(file){if(this.exporting.has(file.path))throw Error('This citation list is already being exported.');this.exporting.add(file.path);try{return await this.performExport(file);}finally{this.exporting.delete(file.path);}}

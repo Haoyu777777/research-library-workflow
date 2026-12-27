@@ -31,3 +31,48 @@ with tempfile.TemporaryDirectory() as tmp:
     assert set(zipfile.ZipFile(BytesIO(archive(assets))).namelist())=={ID+'/'+name for name in ASSETS}
 `],{cwd:require('node:path').resolve(__dirname,'..')});
 });
+
+test('failed archive and checksum writes clean staging files and preserve previous outputs',()=>{
+  execFileSync(process.platform==='win32'?'python':'python3',['-B','-c',`
+from scripts import package as pkg
+from unittest.mock import patch
+from pathlib import Path
+import tempfile
+
+original = tempfile.NamedTemporaryFile
+def interrupted(*args, short=False, **kwargs):
+    handle = original(*args, **kwargs)
+    def fail(data):
+        written = handle.file.write(data[:1])
+        if short: return written
+        raise OSError('simulated full disk')
+    handle.write = fail
+    return handle
+
+with tempfile.TemporaryDirectory() as tmp:
+    root = Path(tmp)
+    files = {'main.js': b'fictional'}
+    for name, data, expected in [('orbit.zip', pkg.archive(files), files), ('checksums.txt', b'orbit', None)]:
+        target = root / name
+        target.write_bytes(b'previous')
+        before = set(root.iterdir())
+        for failure in [patch.object(tempfile, 'NamedTemporaryFile', interrupted),
+                        patch.object(tempfile, 'NamedTemporaryFile', lambda **kw: interrupted(short=True, **kw)),
+                        patch.object(Path, 'replace', side_effect=OSError('simulated rename failure'))]:
+            with failure:
+                try: pkg.write_output(target, data, expected)
+                except OSError: pass
+                else: raise AssertionError('write should fail')
+            assert target.read_bytes() == b'previous'
+            assert set(root.iterdir()) == before
+        if expected:
+            try: pkg.write_output(target, data, {'main.js': b'changed'})
+            except ValueError: pass
+            else: raise AssertionError('verification should fail')
+            assert target.read_bytes() == b'previous'
+            assert set(root.iterdir()) == before
+        pkg.write_output(target, data, expected)
+        assert target.read_bytes() == data
+        assert set(root.iterdir()) == before
+`],{cwd:require('node:path').resolve(__dirname,'..')});
+});

@@ -486,3 +486,110 @@ test('an identifier edited away and back still invalidates an in-flight response
  assert(!dialog.registry&&dialog.lookupStale&&!dialog.busy);
  assert.equal(dialog.metadata.doi,'10.1234/leaf');
 });
+
+test('local PDF inspection separates a printed byline date from affiliation and body text',async()=>{
+ const line=(str,y,height=13,x=20)=>({str,height,transform:[1,0,0,height,x,y]});
+ const title=line('Orbit bounds for paper moons',740,22);
+ const body=[line('Lemma 1. Every blue orbit has at most seven rings.',633,16),line('Proof. Count one ring for each fictional day.',578)];
+ const mod={exports:{}};
+ let items;
+ const doc={numPages:2,getMetadata:async()=>({info:{CreationDate:'D:20200101'}}),
+  getPage:async()=>({getTextContent:async()=>({items})}),destroy:async()=>{}};
+ vm.runInNewContext(fs.readFileSync(importerPath,'utf8'),{
+  module:mod,Buffer,crypto,URL,window:{pdfjsLib:{getDocument:()=>({promise:Promise.resolve(doc)})}},
+  require:name=>name==='obsidian'?{Modal:class {},loadPdfJs:async()=>{}}:localRequire(name)
+ });
+ const inspect=()=>mod.exports.prototype.inspect.call({plugin:{references:()=>[]}},Buffer.from('%PDF-test'),'Orbit-named.pdf');
+ for(const byline of [[line('Aster Vale and Nori Elm | 2025 | Fictional research',706)],
+  [line('Aster Vale and Nori Elm |',706),line('2025',706,13,210),line('| Fictional research',706,13,280)]]){
+  items=[title,...byline,...body];
+  const result=await inspect();
+  assert.equal(result.reviewFields.authors.value,'Aster Vale\nNori Elm');
+  assert.equal(result.reviewFields.year.value,'2025');
+  assert.equal(result.yearKind,'document-date');
+  assert.equal(result.reviewFields.year.confirmed,false);
+ }
+ items=[title,line('Aster Vale',706),...body,line('2024',100)];
+ const result=await inspect();
+ assert.equal(result.reviewFields.authors.value,'Aster Vale');
+ assert.equal(result.year,'');
+});
+test('changing document type replaces the inspection prompt and resets the source match',()=>{
+ const dialog=identifierFixture();
+ let status;
+ dialog.status.setText=t=>status=t;
+ dialog.changeRecordKind('unclassified');
+ assert.match(status,/Choose a document type/);
+ for(const kind of ['reading','draft']){
+  dialog.changeRecordKind(kind);
+  assert.match(status,/Review the summary/);
+  assert.equal(dialog.sourceMatched,false);
+ }
+});
+
+test('a prominent dated byline stays separate from a multiline title',()=>{
+ const {titlePage}=require('../src/pdf-metadata');
+ const line=(str,y,height)=>({str,height,transform:[1,0,0,height,20,y]});
+ const page=titlePage([line('Fictional bounds',740,20),line('for paper moons',714,19),
+  line('Aster Vale | 2025 | Lunar Institute',686,18)]);
+ assert.equal(page.title,'Fictional bounds for paper moons');
+ assert.deepEqual(page.author,[{literal:'Aster Vale'}]);
+ assert.equal(page.year,'2025');
+});
+test('a dated affiliation after the author is not a second author',()=>{
+ const {titlePage}=require('../src/pdf-metadata');
+ const line=(str,y,height)=>({str,height,transform:[1,0,0,height,20,y]});
+ const page=titlePage([line('Fictional bounds for paper moons',740,20),
+  line('Aster Vale',700,13),line('Lunar Institute | 2025',676,12)]);
+ assert.deepEqual(page.author,[{literal:'Aster Vale'}]);
+});
+
+test('only explicitly public reading imports can fetch missing bytes from a link',async()=>{
+ const service=new PaperImport({references:()=>[]});
+ let requests=0;
+ service.get=async()=>{requests++;throw Error('Unexpected request');};
+ const pdfUrl='https://example.invalid/orbit.pdf';
+ for(const meta of [{recordKind:'draft'},{recordKind:'unclassified'},{},{recordKind:'reading',local_processing_only:true}]){
+  await assert.rejects(service.save({meta:{...meta,pdfUrl}}),/local PDF/i);
+ }
+ assert.equal(requests,0);
+ await assert.rejects(service.save({meta:{recordKind:'reading',pdfUrl}}),/Unexpected request/);
+ assert.equal(requests,1);
+});
+
+test('dated columns handle year-first names, month dates, suffixes and institution lines',()=>{
+ const {titlePage}=require('../src/pdf-metadata');
+ const line=(str,y,height=13)=>({str,height,transform:[1,0,0,height,20,y]});
+ const title=line('Fictional bounds for paper moons',740,20);
+ for(const [byline,name] of [['2025 | Aster Vale | Lunar Institute','Aster Vale'],
+  ['Aster Vale | March 2025 | Fictional research','Aster Vale'],
+  ['Aster Vale Jr. | 2025 | Lunar Institute','Aster Vale Jr.']]){
+  const page=titlePage([title,line(byline,706)]);
+  assert.deepEqual(page.author,[{literal:name}]);
+  assert.equal(page.year,'2025');
+ }
+ for(const org of ['Fictional research','Orbital Observatory','Bell Labs']){
+  const page=titlePage([title,line('Aster Vale',706),line(org+' | 2025',680)]);
+  assert.deepEqual(page.author,[{literal:'Aster Vale'}]);
+  assert.equal(page.year,'2025');
+ }
+});
+
+test('a split Proof title is retained and an isolated footer number is not a date',()=>{
+ const {titlePage}=require('../src/pdf-metadata');
+ const line=(str,y,height)=>({str,height,transform:[1,0,0,height,20,y]});
+ const page=titlePage([line('Proof',740,20),line('complexity of paper moons',716,20),
+  line('Aster Vale',680,13),line('1234',35,10)]);
+ assert.equal(page.title,'Proof complexity of paper moons');
+ assert.equal(page.year,undefined);
+});
+
+test('split year runs need adjacent PDF coordinates, and conflicting column dates stay unresolved',()=>{
+ const {titlePage}=require('../src/pdf-metadata');
+ const line=(str,x,y=700,height=12,width=12)=>({str,height,width,transform:[1,0,0,height,x,y]});
+ const title=line('Fictional orbits of paper moons',20,740,20);
+ const page=x=>titlePage([title,line('Aster Vale |',20),line('18',110),line('32',x),line('| Lunar Institute',160)]);
+ assert.equal(page(122).year,'1832');
+ assert.equal(page(145).year,undefined);
+ assert.equal(titlePage([title,line('Aster Vale | 2024 | 2025',20)]).year,undefined);
+});
