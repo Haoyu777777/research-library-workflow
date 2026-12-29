@@ -103,6 +103,7 @@ test('Windows uses fixed .NET calls and literal paths for Unicode snapshots, fil
   const [create,verify]=calls.splice(0);
   assert.match(create[1].at(-1),/::CreateFromDirectory\(\$env:RLW_SNAPSHOT,\$env:RLW_ARCHIVE,/);
   assert.match(verify[1].at(-1),/::ExtractToDirectory\(\$env:RLW_ARCHIVE,\$env:RLW_DESTINATION\)/);
+  assert.doesNotMatch(verify[1].at(-1),/SetSwitch|CreateFromDirectory/);
   for(const [exe,args,opts] of [create,verify]){
    assert.equal(exe,'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe');
    assert.equal(opts.cwd,path.win32.dirname(exe));
@@ -115,6 +116,7 @@ test('Windows uses fixed .NET calls and literal paths for Unicode snapshots, fil
    assert(!Object.hasOwn(opts.env,'EXTRA'));
    assert.equal(opts.env.PSModulePath,path.win32.join(opts.cwd,'Modules'));
    assert.equal(opts.env.Path,'C:\\Windows\\System32;'+opts.cwd);
+   assert.equal(args.at(-1).match(/Add-Type/g).length,1);
    assert(!args.join(' ').includes(snapshot)&&!args.join(' ').includes(zip));
    assert.doesNotMatch(args.join(' '),/日月|Café|ExecutionPolicy|Expand-Archive/i);
   }

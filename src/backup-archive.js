@@ -31,14 +31,17 @@ async function windowsUnicode(snapshot,partial,system){
  };
  // Keep Windows' normal directory and cache locations without inheriting
  // arbitrary application variables, module paths or a user-controlled PATH.
- for(const key of ['USERPROFILE','APPDATA','LOCALAPPDATA','ProgramData','ProgramFiles','ProgramFiles(x86)','SystemDrive'])
+ for(const key of ['USERPROFILE','APPDATA','LOCALAPPDATA','ProgramData','ProgramFiles','ProgramFiles(x86)','SystemDrive',
+  'ALLUSERSPROFILE','PUBLIC','CommonProgramFiles','CommonProgramFiles(x86)','ProgramW6432','HOMEDRIVE','HOMEPATH',
+  'OS','PROCESSOR_ARCHITECTURE','NUMBER_OF_PROCESSORS','COMPUTERNAME','USERDOMAIN','USERNAME'])
   if(process.env[key])env[key]=process.env[key];
- const start="$ErrorActionPreference='Stop'; "+
-  "[AppContext]::SetSwitch('Switch.System.IO.Compression.ZipFile.UseBackslash',$false); "+
-  'Add-Type -AssemblyName System.IO.Compression; Add-Type -AssemblyName System.IO.Compression.FileSystem; ';
- const run=code=>command(exe,['-NoLogo','-NoProfile','-NonInteractive','-Command',start+code],home,env);
- await run('[IO.Compression.ZipFile]::CreateFromDirectory($env:RLW_SNAPSHOT,$env:RLW_ARCHIVE,[IO.Compression.CompressionLevel]::Fastest,$true,[Text.Encoding]::UTF8)');
- return ()=>run('[IO.Compression.ZipFile]::ExtractToDirectory($env:RLW_ARCHIVE,$env:RLW_DESTINATION)');
+ const run=code=>command(exe,['-NoLogo','-NoProfile','-NonInteractive','-Command',code],home,env);
+ const load='Add-Type -AssemblyName System.IO.Compression.FileSystem -ErrorAction Stop; ';
+ // The path separator setting is only needed when writing. Let PowerShell
+ // bind the compression level from the method's parameter type.
+ await run("$ErrorActionPreference='Stop'; [AppContext]::SetSwitch('Switch.System.IO.Compression.ZipFile.UseBackslash',$false); "+
+  load+"[IO.Compression.ZipFile]::CreateFromDirectory($env:RLW_SNAPSHOT,$env:RLW_ARCHIVE,'Fastest',$true,[Text.Encoding]::UTF8)");
+ return ()=>run(load+'[IO.Compression.ZipFile]::ExtractToDirectory($env:RLW_ARCHIVE,$env:RLW_DESTINATION)');
 }
 // Use the same partial ZIP for the restore check. A vault
 // name is always a literal argument, including names beginning with a dash.
