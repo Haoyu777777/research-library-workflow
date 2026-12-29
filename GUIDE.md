@@ -56,6 +56,8 @@ In **Settings → Research Library Workflow → Open setup**, enable **Local bac
 
 For a recovery check, keep the ZIP and its hash manifest. Extract a copy into a new empty location outside sync. Compare the paths and file hashes with the manifest before opening any files. A dedicated backup contains the vault, including its settings. Review the plugin settings and backup schedule before enabling plugins in the copy.
 
+**Windows in the unreleased build.** For backups with non-ASCII paths, the plugin uses Windows PowerShell and the built-in .NET ZIP library. This also applies to the backup before an upgrade. The commands are fixed, the paths are passed separately and your PowerShell profile is skipped. If the tool is unavailable or blocked, the backup stops. Keep your system restrictions in place.
+
 If Windows reports an unreadable filename or skips a file, leave the partial copy alone. Follow [If Windows skips a filename](docs/Backups%20and%20synchronization.md#if-windows-skips-a-filename) to extract a fresh copy and check it against the manifest.
 
 For a **folder backup**, keep the entire extracted directory together. The folder ZIP leaves out the rest of the vault and its plugin settings. Keep a separate protected copy of your vault configuration. Copying just the notes loses the connection to the recovery history.

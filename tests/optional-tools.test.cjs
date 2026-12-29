@@ -448,10 +448,32 @@ test('Desktop creates a verified, restorable ZIP and publishes no partial files'
  assert.equal(fs.readdirSync(output).length,2);
  const restore=path.join(path.dirname(root),'Recovered');
  if(process.platform==='win32'){
-  fs.mkdirSync(restore);
-  require('node:child_process').execFileSync(require('../src/desktop').archiveTool(process.env.SystemRoot),['-xf',zip],{cwd:restore});
+  // An independent reader checks the UTF-8 name even on affected tar builds.
+  require('node:child_process').execFileSync('python',['-B','-m','zipfile','-e',zip,restore]);
  }else require('node:child_process').execFileSync('/usr/bin/ditto',['-x','-k',zip,restore]);
  assert.equal(fs.readFileSync(path.join(restore,'Library','Notes δ.md'),'utf8'),'Example text');
+});
+test('mixed-language backups preserve the exact paths and bytes in a separate ZIP reader',
+ {skip:!['win32','darwin'].includes(process.platform)},async t=>{
+ const {root,output,service}=backupFixture(t);
+ const name='Café 日月.MD',body='Orbit\r\n日月\r\n';
+ fs.writeFileSync(path.join(root,name),body);
+ fs.writeFileSync(path.join(root,'.obsidian','app.json'),'{}\r\n');
+ const {zip,manifest}=await service.createBackup(true);
+ const record=JSON.parse(fs.readFileSync(manifest,'utf8'));
+ assert.deepEqual(Object.keys(record.files).sort(),['.obsidian/app.json',name]);
+ assert.equal(record.files[name],require('node:crypto').createHash('sha256').update(body).digest('hex'));
+ assert.equal(fs.readdirSync(output).length,2);
+ require('node:child_process').execFileSync(process.platform==='win32'?'python':'python3',['-B','-c',String.raw`
+import sys, zipfile
+with zipfile.ZipFile(sys.argv[1]) as archive:
+ paths = sorted(e.filename for e in archive.infolist() if not e.is_dir())
+ name = 'Library/Café 日月.MD'
+ assert paths == ['Library/.obsidian/app.json', name], paths
+ assert archive.getinfo(name).flag_bits & 0x800
+ assert archive.read(name) == 'Orbit\r\n日月\r\n'.encode()
+ assert archive.read('Library/.obsidian/app.json') == b'{}\r\n'
+`,zip]);
 });
 test('a linked directory stops a dedicated backup before archiving',async t=>{
  const {root,output,service}=backupFixture(t);

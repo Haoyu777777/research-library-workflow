@@ -1,16 +1,38 @@
 const {execFile}=require('child_process');
 const path=require('path');
 const {archiveTool}=require('./desktop');
-function command(file,args,cwd){
+function command(file,args,cwd,windowsZipEnv){
  return new Promise((resolve,reject)=>{
-  const env=process.platform==='darwin'?{...process.env,LC_ALL:'en_US.UTF-8'}:process.env;
+  const env=windowsZipEnv||(process.platform==='darwin'?{...process.env,LC_ALL:'en_US.UTF-8'}:process.env);
   execFile(file,args,{cwd,env,windowsHide:true,timeout:300000,maxBuffer:1024*1024},error=>{
    if(!error)return resolve();
+   if(windowsZipEnv&&!error.killed){
+    reject(Error('Could not finish the Unicode ZIP backup. Check Windows PowerShell and .NET availability, file access, free space and path lengths.',{cause:error}));
+    return;
+   }
    const reason=error.code==='ENOENT'?'The system archive tool is missing.':
     error.killed?'The backup took too long.':'Check available space, file access and the vault path length.';
    reject(Error('Could not finish the ZIP backup. '+reason,{cause:error}));
   });
  });
+}
+// Some Windows tar builds skip UTF-8 names. Use only the system .NET ZIP
+// methods on our temporary snapshot. Never put a filename in command text.
+async function windowsUnicode(snapshot,partial,system){
+ const home=path.join(system,'WindowsPowerShell','v1.0');
+ const exe=path.join(home,'powershell.exe');
+ const env={
+  SystemRoot:process.env.SystemRoot,windir:process.env.SystemRoot,
+  TEMP:process.env.TEMP,TMP:process.env.TMP,Path:system+';'+home,
+  PSModulePath:path.join(home,'Modules'),
+  RLW_SNAPSHOT:snapshot,RLW_ARCHIVE:partial,RLW_DESTINATION:path.dirname(snapshot)
+ };
+ const start="$ErrorActionPreference='Stop'; "+
+  "[AppContext]::SetSwitch('Switch.System.IO.Compression.ZipFile.UseBackslash',$false); "+
+  'Add-Type -AssemblyName System.IO.Compression; Add-Type -AssemblyName System.IO.Compression.FileSystem; ';
+ const run=code=>command(exe,['-NoLogo','-NoProfile','-NonInteractive','-Command',start+code],home,env);
+ await run('[IO.Compression.ZipFile]::CreateFromDirectory($env:RLW_SNAPSHOT,$env:RLW_ARCHIVE,[IO.Compression.CompressionLevel]::Fastest,$true,[Text.Encoding]::UTF8)');
+ return ()=>run('[IO.Compression.ZipFile]::ExtractToDirectory($env:RLW_ARCHIVE,$env:RLW_DESTINATION)');
 }
 // Use the same partial ZIP for the restore check. A vault
 // name is always a literal argument, including names beginning with a dash.
@@ -26,8 +48,14 @@ async function roundTrip(snapshot,partial,windowsTar){
  await command(windowsTar,['--format=zip','-c','-f',partial,'--',path.basename(snapshot)],temp);
  return async()=>command(windowsTar,['-x','-f',partial],temp);
 }
-function create(snapshot,partial){
- if(process.platform==='win32')return roundTrip(snapshot,partial,archiveTool(process.env.SystemRoot));
+function create(snapshot,partial,inventory={}){
+ if(process.platform==='win32'){
+  const tar=archiveTool(process.env.SystemRoot);
+  const unicode=name=>/[^\x00-\x7f]/.test(name);
+  if(unicode(snapshot)||unicode(partial)||Object.keys(inventory).some(unicode))
+   return windowsUnicode(snapshot,partial,path.dirname(tar));
+  return roundTrip(snapshot,partial,tar);
+ }
  if(process.platform==='darwin')return roundTrip(snapshot,partial,null);
  throw Error('Backups are available on Windows and macOS.');
 }

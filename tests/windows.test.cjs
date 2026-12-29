@@ -87,6 +87,34 @@ test('Use the system archive tool with literal arguments and stop on failure',as
  const missing=win('backup-archive',{child_process:{execFile:(_a,_b,_c,cb)=>cb({code:'ENOENT'})}});
  await assert.rejects(missing.create(snapshot,zip),/missing/);
 });
+test('Windows uses fixed .NET calls and literal paths for Unicode snapshots, files and destinations',async()=>{
+ const calls=[];
+ const archive=win('backup-archive',{path:path.win32,child_process:{execFile:(...a)=>{calls.push(a);a[3]();}}});
+ for(const [snapshot,zip,files] of [
+  ["D:\\Temp\\-A & B's [日月] $(test)",'D:\\Output\\vault.partial',{}],
+  ['D:\\Temp\\Orbit','D:\\备份\\vault.partial',{}],
+  ['D:\\Temp\\Orbit','D:\\Output\\vault.partial',{'Notes/Café 日月.MD':'hash'}]
+ ]){
+  const restore=await archive.create(snapshot,zip,files);
+  await restore();
+  const [create,verify]=calls.splice(0);
+  assert.match(create[1].at(-1),/::CreateFromDirectory\(\$env:RLW_SNAPSHOT,\$env:RLW_ARCHIVE,/);
+  assert.match(verify[1].at(-1),/::ExtractToDirectory\(\$env:RLW_ARCHIVE,\$env:RLW_DESTINATION\)/);
+  for(const [exe,args,opts] of [create,verify]){
+   assert.equal(exe,'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe');
+   assert.equal(opts.cwd,path.win32.dirname(exe));
+   assert.deepEqual([...args.slice(0,-1)],['-NoLogo','-NoProfile','-NonInteractive','-Command']);
+   assert(!opts.shell&&opts.windowsHide);
+   assert.equal(opts.env.RLW_SNAPSHOT,snapshot);
+   assert.equal(opts.env.RLW_ARCHIVE,zip);
+   assert.equal(opts.env.RLW_DESTINATION,path.win32.dirname(snapshot));
+   assert(!args.join(' ').includes(snapshot)&&!args.join(' ').includes(zip));
+   assert.doesNotMatch(args.join(' '),/日月|Café|ExecutionPolicy|Expand-Archive/i);
+  }
+ }
+ const blocked=win('backup-archive',{path:path.win32,child_process:{execFile:(_a,_b,_c,cb)=>cb({code:'EACCES'})}});
+ await assert.rejects(blocked.create('D:\\Temp\\日月','D:\\vault.partial'),/Windows PowerShell/);
+});
 test('ZIP restore preserves hidden settings and Unicode in an isolated workspace',{skip:!['win32','darwin'].includes(process.platform)},async t=>{
  const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'rl-archive-'));
  t.after(()=>fs.rmSync(tmp,{recursive:true,force:true}));
@@ -96,8 +124,9 @@ test('ZIP restore preserves hidden settings and Unicode in an isolated workspace
  fs.mkdirSync(path.dirname(input),{recursive:true});
  fs.writeFileSync(input,'∆\r\n');
  fs.writeFileSync(mixed,'Orbit\r\n日月\r\n');
- const tool=process.platform==='darwin'?'/usr/bin/tar':D.archiveTool(process.env.SystemRoot);
- const restore=await require('../src/backup-archive').roundTrip(folder,zip,tool);
+ const archive=require('../src/backup-archive');
+ const restore=process.platform==='darwin'?await archive.roundTrip(folder,zip,'/usr/bin/tar'):
+  await archive.create(folder,zip,{'.obsidian/notes δ.md':'hash','Café 日月.MD':'hash'});
  assert.equal(fs.readFileSync(zip).subarray(0,2).toString(),'PK');
  fs.rmSync(folder,{recursive:true});
  await restore();
@@ -152,9 +181,11 @@ with zipfile.ZipFile(sys.argv[1],'w') as archive:
 `,zip,name,control]);
  const restored=path.join(tmp,'Restored');
  const bytes=Buffer.from('Orbit\r\n日月\r\n');
- const command=String.raw`Expand-Archive -LiteralPath '.\Library.zip' -DestinationPath '.\Restored' -ErrorAction Stop`;
+ const command=String.raw`Add-Type -AssemblyName System.IO.Compression.FileSystem -ErrorAction Stop
+if (Test-Path -LiteralPath '.\Restored') { throw 'Use a new empty folder.' }
+[IO.Compression.ZipFile]::ExtractToDirectory((Join-Path $PWD 'Library.zip'), (Join-Path $PWD 'Restored'))`;
  const guide=fs.readFileSync(path.join(__dirname,'../docs/Backups and synchronization.md'),'utf8');
- assert(guide.split(/\r?\n/).includes(command));
+ assert(guide.replace(/\r\n/g,'\n').includes(command));
  if(process.platform==='darwin')execFileSync('/usr/bin/ditto',['-x','-k',zip,restored]);
  else{
   // Always verify the documented Windows reader independently of tar.exe.

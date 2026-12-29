@@ -183,7 +183,7 @@ module.exports=class LibraryMaintenance {
    if(!stable)throw new Error('The library changed during backup. Try again after your edits finish saving.');
    if(settingsPath&&!Object.hasOwn(inventory,settingsPath))throw Error('Backup is missing the plugin settings. Check the plugin folder.');
    await checkFolder();
-   const restore=await Archive.create(snapshot,partial);
+   const restore=await Archive.create(snapshot,partial,inventory);
    await checkFolder();
    archive=await backupFile(partial);
    const archiveSha256=await hashFile(partial);

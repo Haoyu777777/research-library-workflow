@@ -14,7 +14,7 @@ For a missing comment or highlight, run **Review annotation recovery** first. A 
 
 Local backups are off by default. To enable them, open Settings → Research Library Workflow → Open setup and turn on Local backups. Choose **Home → More → Back up library** or run **Create a local library backup** from the command palette. The plugin saves a ZIP and hash manifest outside the vault. Daily backups can also run while enabled. Keep these files private. Each backup is extracted and checked against the snapshot before the ZIP is published.
 
-- Windows uses the system tar.exe and saves to `%LOCALAPPDATA%\Research Library Workflow\Backups`. Paste the path into File Explorer. If tar.exe is missing, backup and upgrade will stop.
+- Windows saves to `%LOCALAPPDATA%\Research Library Workflow\Backups`. Paste the path into File Explorer. The plugin uses the system `tar.exe` for ASCII paths. For paths with characters such as é or 日, it runs built-in Windows PowerShell without a profile and uses the .NET ZIP library to create and verify the backup. If the required tool is blocked or verification fails, the backup or upgrade stops. Keep your system restrictions in place.
 - macOS creates ZIPs with the built-in `tar` and verifies them with `ditto`. It saves them to `~/Documents/Research Library Backups`. Backups preserve file contents and names. Keep separate copies if you need Finder tags or other macOS metadata.
 
 To restore a dedicated vault, close the vault, extract a backup into a separate folder, and open that folder as a vault. Check PDFs and notes before using it as your working copy. Plugin credentials are not included: cloud AI is not connected in this alpha.
@@ -25,13 +25,15 @@ Synchronization is supplied by your chosen external service. Research Library do
 
 Some versions of Windows `tar.exe` can skip a ZIP entry with an accented or Chinese filename. If you see an unreadable filename error or a file is missing, stop. Keep the original ZIP and matching manifest together. Leave any partial copy separate.
 
-For your own backup with individual files under 2 GB, copy the ZIP to a new empty folder outside sync. Name only that copy `Library.zip`. In File Explorer, open that folder, type `powershell` in the address bar and press Enter. Run this once in the new folder.
+Copy your own ZIP to a new empty folder outside sync. Name only that copy `Library.zip`. In File Explorer, open that folder, type `powershell` in the address bar and press Enter. Paste these lines together to use the Windows .NET ZIP reader.
 
 ```powershell
-Expand-Archive -LiteralPath '.\Library.zip' -DestinationPath '.\Restored' -ErrorAction Stop
+Add-Type -AssemblyName System.IO.Compression.FileSystem -ErrorAction Stop
+if (Test-Path -LiteralPath '.\Restored') { throw 'Use a new empty folder.' }
+[IO.Compression.ZipFile]::ExtractToDirectory((Join-Path $PWD 'Library.zip'), (Join-Path $PWD 'Restored'))
 ```
 
-Check the names and file hashes in `Restored` against the original manifest before using the copy. For a regular folder backup, use **Check backup** below. If any file is 2 GB or larger, or extraction fails, use a reader that supports UTF-8 filenames and large ZIP64 files in another empty folder. Never continue with a mismatched hash.
+Check the names and file hashes in `Restored` against the original manifest before using the copy. For a regular folder backup, use **Check backup** below. If extraction fails or PowerShell is restricted, use a reader that supports UTF-8 filenames and large ZIP64 files in another empty folder. Never continue with a mismatched hash.
 
 ## Restore a regular folder backup
 
