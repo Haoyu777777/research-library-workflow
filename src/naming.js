@@ -1,4 +1,5 @@
 const libraryWrites=require('./library-writes');
+const {readJournal,writeJournal}=require('./protected-data');
 const discover=require('./library-discovery');
 const Desktop=require('./desktop');
 const {Notice,Modal,Setting,parseYaml}=require('obsidian');
@@ -6,13 +7,13 @@ const Rules=require('./naming-rules');
 const {createHash,randomUUID}=require('crypto');
 const folderFs=require('fs').promises,nodePath=require('path');
 const fm=m=>'---\n'+Object.entries(m).map(([k,v])=>k+': '+JSON.stringify(v)).join('\n')+'\n---\n\n';
-const headerPattern=/^\uFEFF?---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/;
+const headerPattern=require('./front-matter');
 const wikiTarget=link=>link.split(/[|#]/)[0].replace(/\\$/,'');
 function frontmatter(m,raw){
  const eol=raw.match(/\r?\n/)?.[0]||'\n';
  return (raw.startsWith('\uFEFF')?'\uFEFF':'')+fm(m).slice(0,-1).replace(/\n/g,eol);
 }
-const metadata=raw=>parseYaml(raw.match(/^\uFEFF?---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/)?.[1] || '') || {};
+const metadata=raw=>parseYaml(raw.match(headerPattern)?.[1] || '') || {};
 const basename=path=>path.split('/').at(-1).replace(/\.[^.]+$/,'');
 const parent=path=>path.includes('/')?path.slice(0,path.lastIndexOf('/')):'';
 const fold=name=>name.normalize('NFC').toLowerCase();
@@ -41,7 +42,7 @@ module.exports=class Naming {
  async cleanupEmptyAnnotationFolders(completed){
   const removed=[],retained=[];
   if(discover(this.plugin).scope.root)return {removed,retained};
-  if(!completed){try{completed=JSON.parse(await this.app.vault.adapter.read(this.journalPath()));}catch{return {removed,retained};}}
+  if(!completed){try{completed=JSON.parse(await readJournal(this.app.vault.adapter,this.journalPath()));}catch{return {removed,retained};}}
   // A completed rename journal proves these were retired generated folders.
   // Never infer that an arbitrary empty research folder is disposable.
   if(completed.phase!=='complete'||!Array.isArray(completed.moves))return {removed,retained};
@@ -90,13 +91,14 @@ module.exports=class Naming {
  async interrupted(){
   const {scope,vault}=discover(this.plugin),path=this.journalPath();
   if(!scope.root||!await vault.adapter.exists(path))return null;
-  const raw=await vault.adapter.read(path);
+  const raw=await readJournal(vault.adapter,path);
   let data;
   try{data=JSON.parse(raw);}catch{data=null;}
   if(['complete','rolled back'].includes(data?.phase))return null;
   if(data?.root!==scope.root||!Array.isArray(data.originals)||!data.originals.length||!Array.isArray(data.moves)||
      data.originals.some(row=>!Array.isArray(row)||typeof row[0]!=='string'||typeof row[1]!=='string')||
-     data.moves.some(m=>typeof m?.from!=='string'||typeof m.to!=='string'))
+     data.moves.some(m=>typeof m?.from!=='string'||typeof m.to!=='string'||
+       [m.stage,m.current].some(path=>path!=null&&typeof path!=='string')))
    return {data:{damaged:true},raw};
   return {data,raw};
  }
@@ -104,13 +106,14 @@ module.exports=class Naming {
   const {scope,vault}=discover(this.plugin),guard=libraryWrites(this.plugin);
   const {data,raw}=saved,path=this.journalPath();
   if(!scope.root||scope.root!==data.root||!scope.active()||this.applying)throw Error('Check the active library first.');
-  const verified=new Set();
+  const verified=new Map(),locations=new Map();
   for(const [name,hash] of data.originals){
    if(!scope.contains(name))throw Error('Unexpected recovery source.');
    const file=Desktop.lookup(vault,name)||Desktop.lookup(vault,name.normalize('NFC'))||Desktop.lookup(vault,name.normalize('NFD'));
    if(!file||file.path.normalize()!==name.normalize()||verified.has(file))throw Error('Restore the original file at '+name);
    guard.checkFile(file,file.path);
-   verified.add(file);
+   verified.set(file,file.path);
+   locations.set(name,file.path);
    let content;
    if(scope.paperPDF(name))content=await vault.readBinary(file);
    else{
@@ -120,14 +123,19 @@ module.exports=class Naming {
    }
    if(digest(content)!==hash)throw Error('Original content does not match at '+name+'. Keep both copies and check your backup.');
   }
-  for(const {to,stage} of data.moves)for(const name of [to,stage]){
+  for(const {to,stage,current} of data.moves)for(const name of new Set([to,stage,current])){
    if(!name)continue;
    if(!scope.contains(name))throw Error('Unexpected recovery destination.');
    const file=Desktop.lookup(vault,name)||Desktop.lookup(vault,name.normalize('NFC'))||Desktop.lookup(vault,name.normalize('NFD'));
    if(file?!verified.has(file):await vault.adapter.exists(name))throw Error('Check the remaining copy at '+name);
   }
-  if(await vault.adapter.read(path)!==raw||!scope.active())throw Error('The move journal changed. Wait for sync and reopen.');
-  await require('./protected-data').writeJournal(vault.adapter,path,JSON.stringify({...data,phase:'rolled back'}),raw);
+  if(await readJournal(vault.adapter,path)!==raw||!scope.active())throw Error('The move journal changed. Wait for sync and reopen.');
+  for(const [file,original] of verified)guard.checkFile(file,original);
+  const moves=data.moves.map(move=>{
+   if(!locations.has(move.from))throw Error('The move journal is missing an original file.');
+   return {...move,current:locations.get(move.from)};
+  });
+  await writeJournal(vault.adapter,path,JSON.stringify({...data,moves,phase:'rolled back'}),raw);
  }
  reviewInterrupted(saved){
   const modal=new Modal(this.app);
@@ -144,6 +152,8 @@ module.exports=class Naming {
     list.createEl('p',{text:'Original · '+item.from});
     if(item.stage)list.createEl('div',{text:'Temporary · '+item.stage});
     list.createEl('div',{text:'Destination · '+item.to});
+    if(item.current&&![item.from,item.stage,item.to].includes(item.current))
+     list.createEl('div',{text:'Last known location · '+item.current});
    }
    const moved=new Set(saved.data.moves.map(m=>m.from));
    for(const [name] of saved.data.originals)if(!moved.has(name))list.createEl('p',{text:'Linked note · '+name});
@@ -186,6 +196,7 @@ module.exports=class Naming {
  async group(m){const lib=discover(this.plugin);if(lib.scope.root&&!lib.validSources(m))throw Error('Choose a source inside the library.');const pdf=this.app.vault.getAbstractFileByPath(m.source_pdf);if(!pdf)return 'Unlinked notes';if(m.source_sha256){const folder=await this.plugin.annotationWorkflow.paperFolder(pdf,m.source_sha256);return folder.split('/').at(-1);}return pdf.basename;}
  async createResult(m,body,{signal}={}){const cancelled=()=>{if(signal?.aborted)throw Error('Result save cancelled.');};const task=async()=>{cancelled();const records=await this.records(),identity=m.transcription_id || m.id;if(identity){const prior=records.find(r=>r.m.type==='research-result'&&(r.m.transcription_id || r.m.id)===identity);if(prior){if(prior.m.source_pdf!==m.source_pdf||prior.m.source_sha256!==m.source_sha256)throw Error('This result identity belongs to another source.');return prior.file;}}const folder=discover(this.plugin).scope.paths.results+'/'+await this.group(m);await this.ensure(folder);const base=Rules.result(m);let n=1,path;do{path=folder+'/'+Rules.withNumber(base,n++,Desktop.room(this.app.vault,folder,'.md'))+'.md';}while(Desktop.lookup(this.app.vault,path));cancelled();return libraryWrites(this.plugin).create(path,fm(m)+body);};const job=this.resultQueue.catch(()=>{}).then(task);this.resultQueue=job;return job;}
  async planPaperMove(reference,folder){
+  folder=folder.normalize('NFC');
   const vault=this.app.vault;
   await this.plugin.pdfAnnotations.deletions.idle();
   const records=await this.records(),source=records.find(record=>record.file===reference);
@@ -255,17 +266,17 @@ module.exports=class Naming {
   let lastJournal=null;
   const save=async phase=>{
    if(!scope.active()||discover(p)!==lib)throw Error('Library changed during the move.');
-   if((await vault.adapter.exists(journal)?await vault.adapter.read(journal):null)!==lastJournal)
+   if((await vault.adapter.exists(journal)?await readJournal(vault.adapter,journal):null)!==lastJournal)
     throw Error('The naming journal changed on another device. Stop and check synchronization.');
    const text=JSON.stringify({id:plan.id,phase,root:scope.root,
     moves:plan.moves.map(m=>({...m,stage:stages.get(m.from),current:files.get(m.from)?.path||m.from})),
     originals:[...proofs],titles:plan.titles});
-   const {writeJournal}=require('./protected-data');
+   // Publish only if the reviewed journal still owns this path.
    try{await writeJournal(vault.adapter,journal,text,lastJournal);}
    catch(error){
     if(!started&&phase==='moving'){
      try{
-      if(await vault.adapter.read(journal)===text)
+      if(await readJournal(vault.adapter,journal)===text)
        await writeJournal(vault.adapter,journal,JSON.stringify({...JSON.parse(text),phase:'rolled back'}),text);
      }catch{/* Keep the journal for manual review. */}
     }
@@ -277,7 +288,7 @@ module.exports=class Naming {
   this.applying=true;
   try{
    if(await vault.adapter.exists(journal)){
-    lastJournal=await vault.adapter.read(journal);
+    lastJournal=await readJournal(vault.adapter,journal);
     let previous;try{previous=JSON.parse(lastJournal);}catch{}
     if(!['complete','rolled back'].includes(previous?.phase))throw Error('Open Library Health to check the unfinished or damaged rename journal.');
    }
@@ -447,13 +458,18 @@ module.exports=class Naming {
     p.pdfAnnotations.data.libraryMergeReceipts=receipts;
     restoreRevisions(history,p.pdfAnnotations.data.annotationDeletionHistory);
     p.pdfAnnotations.data.annotationDeletionHistory=history;
-    for(const {r} of edits){
-     guard.checkFile(r.file,r.path);
-     if(await vault.read(r.file)!==r.raw)throw Error('A linked note changed during rollback.');
-    }
     await ds.save();await ds.idle();
     await guard.removeCreatedFolders(createdFolders);
     await this.refreshIndex(plan);
+    // A provider can change the path and then reject the rename. The list
+    // of completed steps alone cannot establish that rollback succeeded.
+    for(const [name,hash] of proofs){
+     const file=files.get(name)||records.get(name).file;
+     guard.checkFile(file,name);
+     const content=scope.paperPDF(name)?await vault.readBinary(file):await vault.read(file);
+     if(digest(content)!==hash)throw Error('Original contents changed during rollback.');
+    }
+    for(const name of proofs.keys())guard.checkFile(files.get(name)||records.get(name).file,name);
     await save('rolled back');
    }catch{
     await save('recovery needed').catch(()=>{});
@@ -462,11 +478,49 @@ module.exports=class Naming {
    throw Error('Original paths restored. '+error.message);
   }finally{this.applying=false;}
  }
- async apply(plan){if(discover(this.plugin).scope.root)return this.applyFolder(plan);if(this.applying)throw Error('A naming update is already running.');this.applying=true;const files=new Map(),originals=new Map(),registryBefore=JSON.parse(JSON.stringify(this.plugin.pdfAnnotations.data.annotationPaperFolders || {})),historyBefore=JSON.parse(JSON.stringify(this.plugin.pdfAnnotations.data.annotationDeletionHistory || [])),receiptsBefore=JSON.parse(JSON.stringify(this.plugin.pdfAnnotations.data.libraryMergeReceipts || {})),journalPath=this.journalPath(),map=new Map(plan.moves.map(m=>[m.from,m.to]));const createdFolders=[],touched=new Set();let phase='staging',changed=false;const write=()=>require('./protected-data').writeJournal(this.app.vault.adapter,journalPath,JSON.stringify({id:plan.id,phase,moves:plan.moves.map(m=>({...m,current:files.get(m.from)?.path || m.from})),titles:plan.titles},null,2));
+ async apply(plan){
+  // Obsidian registers new paths in NFC. Keep source identities and the
+  // caller's preview intact, and journal the spelling we actually request.
+  plan={...plan,moves:plan.moves.map(move=>({...move,to:move.to.normalize('NFC')}))};
+  if(discover(this.plugin).scope.root)return this.applyFolder(plan);
+  if(this.applying)throw Error('A naming update is already running.');
+  const {vault}=this.app,guard=libraryWrites(this.plugin),ds=this.plugin.pdfAnnotations.deletions;
+  const files=new Map(),originals=new Map(),positions=new Map(),pdfHashes=new Map(),stages=new Map();
+  const registryBefore=JSON.parse(JSON.stringify(this.plugin.pdfAnnotations.data.annotationPaperFolders||{}));
+  const historyBefore=JSON.parse(JSON.stringify(this.plugin.pdfAnnotations.data.annotationDeletionHistory||[]));
+  const receiptsBefore=JSON.parse(JSON.stringify(this.plugin.pdfAnnotations.data.libraryMergeReceipts||{}));
+  const journalPath=this.journalPath(),map=new Map(plan.moves.map(m=>[m.from,m.to]));
+  const createdFolders=[],touched=new Set();
+  const rename=async(file,from,to)=>{
+   guard.checkFile(file,from);
+   try{await guard.renameFile(file,to);}
+   finally{
+    // Keep the path actually registered by FileManager, even on a late
+    // provider error. Never silently follow a subsequent external move.
+    if(file.path===to||parent(file.path)===parent(to))positions.set(file,file.path);
+   }
+   await ds.idle();
+   guard.checkFile(file,to);
+  };
+  const checkPdfs=async()=>{
+   for(const [file,hash] of pdfHashes){
+    guard.checkFile(file,positions.get(file));
+    if(digest(await vault.readBinary(file))!==hash)throw Error('The PDF changed during the move. Keep both copies.');
+    guard.checkFile(file,positions.get(file));
+   }
+  };
+  this.applying=true;
+  let phase='staging',changed=false;
+  let lastJournal=null;
+  const write=async()=>{
+   const text=JSON.stringify({id:plan.id,phase,moves:plan.moves.map(m=>({...m,current:files.get(m.from)?.path||m.from})),titles:plan.titles},null,2);
+   await writeJournal(this.app.vault.adapter,journalPath,text,lastJournal);
+   lastJournal=text;
+  };
   try{
    if(await this.app.vault.adapter.exists(journalPath)){
     let journal;
-    try{journal=JSON.parse(await this.app.vault.adapter.read(journalPath));}
+    try{lastJournal=await readJournal(this.app.vault.adapter,journalPath);journal=JSON.parse(lastJournal);}
     catch{throw Error('The naming journal could not be read. Keep it and the _Naming staging folder for recovery before moving papers.');}
     if(!['complete','rolled back'].includes(journal?.phase)){
      throw Error('A previous naming update is unfinished. Keep the naming journal and _Naming staging folder for recovery before moving papers.');
@@ -484,10 +538,32 @@ module.exports=class Naming {
      throw Error('The linked PDF changed versions. Review the paper before moving it.');
     }
    }
-   for(const move of plan.moves){const file=this.app.vault.getAbstractFileByPath(move.from);if(!file||file.extension===undefined)throw Error('A file changed since the naming preview. Refresh the preview.');files.set(move.from,file);}for(const record of plan.records){const raw=await this.app.vault.read(record.file),current=metadata(raw);if(record.file.path!==record.path||this.app.vault.getAbstractFileByPath(record.path)!==record.file||raw!==record.raw||discover(this.plugin).scope.isReference(record.path)&&Rules.paper(current)!==Rules.paper(record.m)||['research-annotation','imported-annotation','research-result'].includes(record.m.type)&&['source_pdf','source_sha256','source_page','annotation_title','title','kind'].some(key=>JSON.stringify(current[key])!==JSON.stringify(record.m[key])))throw Error('Paper or note metadata changed since the preview. Refresh the preview.');originals.set(record.path,raw);}
-   const staging='_Naming staging/'+plan.id;await this.ensure(staging,createdFolders);await write();let i=0;for(const move of plan.moves){const file=files.get(move.from),extension=file.extension;changed=true;await libraryWrites(this.plugin).renameFile(file,staging+'/'+String(++i).padStart(4,'0')+'.'+extension);await write();await this.plugin.pdfAnnotations.deletions.idle();}
-   phase='moving';await write();for(const move of plan.moves){await this.ensure(parent(move.to),createdFolders);const target=this.app.vault.getAbstractFileByPath(move.to);if(target&&target!==files.get(move.from))throw Error('A destination appeared after the preview: '+move.to);await libraryWrites(this.plugin).renameFile(files.get(move.from),move.to);await write();await this.plugin.pdfAnnotations.deletions.idle();}
-   const transitions=new Map(map);plan.moves.forEach((move,index)=>transitions.set(staging+'/'+String(index+1).padStart(4,'0')+'.'+move.from.split('.').at(-1),move.to));
+   for(const {from} of plan.moves){
+    const file=vault.getAbstractFileByPath(from);
+    if(!file||file.extension===undefined)throw Error('A file changed since the naming preview. Refresh the preview.');
+    guard.checkFile(file,from);
+    files.set(from,file);positions.set(file,from);
+    if(file.extension.toLowerCase()==='pdf')pdfHashes.set(file,digest(await vault.readBinary(file)));
+   }
+   for(const record of plan.records){const raw=await this.app.vault.read(record.file),current=metadata(raw);if(record.file.path!==record.path||this.app.vault.getAbstractFileByPath(record.path)!==record.file||raw!==record.raw||discover(this.plugin).scope.isReference(record.path)&&Rules.paper(current)!==Rules.paper(record.m)||['research-annotation','imported-annotation','research-result'].includes(record.m.type)&&['source_pdf','source_sha256','source_page','annotation_title','title','kind'].some(key=>JSON.stringify(current[key])!==JSON.stringify(record.m[key])))throw Error('Paper or note metadata changed since the preview. Refresh the preview.');originals.set(record.path,raw);}
+   const staging='_Naming staging/'+plan.id;
+   await this.ensure(staging,createdFolders);await write();
+   for(const [from,file] of files){
+    const temp=staging+'/'+String(stages.size+1).padStart(4,'0')+'.'+file.extension;
+    stages.set(from,temp);changed=true;
+    await rename(file,from,temp);
+    await write();
+   }
+   phase='moving';await write();
+   for(const {from,to} of plan.moves){
+    await this.ensure(parent(to),createdFolders);
+    if(vault.getAbstractFileByPath(to))throw Error('A destination appeared after the preview: '+to);
+    await rename(files.get(from),stages.get(from),to);
+    await write();
+   }
+   await checkPdfs();
+   const transitions=new Map(map);
+   for(const [from,temp] of stages)transitions.set(temp,map.get(from));
    const convert=(value,source)=>{if(typeof value==='string'){if(transitions.has(value))return transitions.get(value);for(const [old,next] of transitions)if(value.startsWith(old+'#'))return next+value.slice(old.length);return value.replace(/\[\[([^\]]+)\]\]/g,(whole,link)=>{const target=wikiTarget(link);const resolved=this.app.metadataCache.getFirstLinkpathDest(target,source)?.path,next=transitions.get(target)||([...map.values()].includes(resolved)?resolved:null);return next?'[['+next+link.slice(target.length)+']]':whole;});}if(Array.isArray(value))return value.map(v=>convert(v,source));return value;};
    phase='updating links';await write();changed=true;for(const record of plan.records){const file=this.app.vault.getAbstractFileByPath(map.get(record.path) || record.path);if(!file||file!==record.file)throw Error('A paper note disappeared during naming.');touched.add(record);if(discover(this.plugin).scope.isReference(record.path)||['research-annotation','imported-annotation','research-result','paper-annotation-index'].includes(record.m.type))await libraryWrites(this.plugin).processFrontMatter(file,m=>{rewriteSourceFields(m,value=>convert(value,record.path));
     if(plan.paperMove?.source.path===record.path){
@@ -498,7 +574,10 @@ module.exports=class Naming {
     const title=plan.titles.find(t=>t.path===record.path);if(title){m.annotation_original_title ||= m.annotation_title;m.annotation_title=title.after;m.naming_review=title.after.startsWith('Highlight — ');}if(!plan.paperMove)m.naming_version=1;});
     await libraryWrites(this.plugin).process(file,raw=>{const clarification=plan.titles.find(t=>t.path===record.path);if(clarification)raw=raw.replace(/^# .+$/m,()=>'# '+clarification.after);return proseLinks(raw,part=>part.replace(/(!?\[\[)([^\]]+)(\]\])/g,(whole,open,link,close)=>{const target=wikiTarget(link),resolved=plan.links[record.path]?.[target],next=map.get(target) || map.get(resolved);return next?open+next+link.slice(target.length)+close:whole;}));});}
    await this.repairHistory(plan.moves);await this.repairMergeReceipts(plan.moves);const registry=this.plugin.pdfAnnotations.data.annotationPaperFolders ||= {};for(const group of plan.groups){const next='Annotations/'+group.name,old=group.oldFolder;if(old&&old!==next)delete registry[old];registry[next]={pdf:map.get(group.pdf) || group.pdf,version:group.version};}await this.plugin.pdfAnnotations.deletions.save();await this.plugin.pdfAnnotations.deletions.idle();
-   for(const record of plan.records){const file=this.app.vault.getAbstractFileByPath(map.get(record.path) || record.path);if(file)await this.plugin.searchReview.indexFile(file);}this.plugin.searchReview.emit();phase='complete';await write();
+   for(const record of plan.records){const file=this.app.vault.getAbstractFileByPath(map.get(record.path) || record.path);if(file)await this.plugin.searchReview.indexFile(file);}
+   this.plugin.searchReview.emit();
+   for(const [from,file] of files)guard.checkFile(file,map.get(from));
+   phase='complete';await write();
    await this.cleanupEmptyAnnotationFolders({phase,moves:plan.moves}).catch(error=>console.warn('Research Library folder cleanup:',error));
    // Remove only now-empty managed directories; never remove user files.
    for(const path of [staging,'_Naming staging']){
@@ -507,10 +586,52 @@ module.exports=class Naming {
    }
    return {moves:plan.moves.length,titleClarifications:plan.titles.length,journal:journalPath};
   }catch(error){
-   if(!changed){await libraryWrites(this.plugin).removeCreatedFolders(createdFolders);throw error;}let rollbackError;try{const recovery='_Naming staging/'+plan.id+'/rollback';await this.ensure(recovery,createdFolders);let n=0;for(const [old,file] of files)if(this.app.vault.getAbstractFileByPath(file.path)===file){await libraryWrites(this.plugin).renameFile(file,recovery+'/'+(++n)+'.'+file.extension);await this.plugin.pdfAnnotations.deletions.idle();}for(const [old,file] of files){await this.ensure(parent(old));const occupied=this.app.vault.getAbstractFileByPath(old);if(occupied&&occupied!==file)throw Error('The original name is occupied: '+old);await libraryWrites(this.plugin).renameFile(file,old);await this.plugin.pdfAnnotations.deletions.idle();}
+   if(!changed){await guard.removeCreatedFolders(createdFolders);throw error;}
+   let rollbackError;
+   try{
+    const recovery='_Naming staging/'+plan.id+'/rollback',returning=new Map();
+    await ds.idle();
+    await checkPdfs();
+    await this.ensure(recovery,createdFolders);
+    for(const [old,file] of files){
+     const current=positions.get(file);
+     guard.checkFile(file,current);
+     if(current===old)continue;
+     const temp=recovery+'/'+(returning.size+1)+'.'+file.extension;
+     await rename(file,current,temp);
+     returning.set(old,temp);
+    }
+    for(const [old,temp] of returning){
+     await this.ensure(parent(old));
+     if(vault.getAbstractFileByPath(old))throw Error('The original name is occupied: '+old);
+     await rename(files.get(old),temp,old);
+    }
     for(const record of touched){const file=this.app.vault.getAbstractFileByPath(record.path);if(file!==record.file)throw Error('The original note was replaced during rollback.');const original=metadata(originals.get(record.path) || record.raw),clarification=plan.titles.find(t=>t.path===record.path);if(discover(this.plugin).scope.isReference(record.path)||['research-annotation','imported-annotation','research-result','paper-annotation-index'].includes(original.type))await libraryWrites(this.plugin).processFrontMatter(file,m=>{for(const key of [...linkFields,'capture_key','collection','naming_version','annotation_original_title','naming_review']){if(original[key]!==undefined)m[key]=original[key];else delete m[key];}if(clarification&&m.annotation_title===clarification.after)m.annotation_title=clarification.before;});await libraryWrites(this.plugin).process(file,raw=>{if(clarification)raw=raw.replace(/^# [^\r\n]+/m,line=>line==='# '+clarification.after?'# '+clarification.before:line);return proseLinks(raw,part=>part.replace(/(!?\[\[)([^\]]+)(\]\])/g,(whole,open,link,close)=>{const target=wikiTarget(link),old=[...map].find(([,next])=>next===target)?.[0];return old?open+old+link.slice(target.length)+close:whole;}));});}
     this.plugin.pdfAnnotations.data.annotationPaperFolders=registryBefore;restoreRevisions(historyBefore,this.plugin.pdfAnnotations.data.annotationDeletionHistory);this.plugin.pdfAnnotations.data.annotationDeletionHistory=historyBefore;this.plugin.pdfAnnotations.data.libraryMergeReceipts=receiptsBefore;await this.plugin.pdfAnnotations.deletions.save();await this.plugin.pdfAnnotations.deletions.idle();await libraryWrites(this.plugin).removeCreatedFolders(createdFolders);
-    await this.refreshIndex(plan);phase='rolled back';await write();
+    // FileManager can shorten a link even when moving a PDF back. Reverse
+    // only an equivalent spelling, never a changed destination or prose.
+    for(const {path,file} of plan.records){
+     guard.checkFile(file,path);
+     const original=originals.get(path),raw=await vault.read(file);
+     if(raw===original)continue;
+     const canonical=text=>proseLinks(text,part=>part.replace(/(!?\[\[)([^\]]+)(\]\])/g,(whole,open,link,close)=>{
+      const name=wikiTarget(link),target=files.get(name)||this.app.metadataCache?.getFirstLinkpathDest?.(name,path);
+      if(!target||files.get(target.path)!==target||vault.getAbstractFileByPath(target.path)!==target)return whole;
+      return open+target.path+link.slice(name.length)+close;
+     }));
+     if(canonical(raw)!==canonical(original))throw Error('A note changed during rollback. The newer text was kept.');
+     guard.checkFile(file,path);
+     await guard.replace(file,raw,original);
+    }
+    await this.refreshIndex(plan);
+    await checkPdfs();
+    for(const {path,file} of plan.records){
+     guard.checkFile(file,path);
+     if(await vault.read(file)!==originals.get(path))throw Error('A note changed during rollback.');
+    }
+    for(const [name,file] of files)guard.checkFile(file,name);
+    for(const record of plan.records)guard.checkFile(record.file,record.path);
+    phase='rolled back';await write();
    }catch(failure){rollbackError=failure;phase='recovery needed';await write().catch(()=>{});}throw Error('Naming update failed: '+error.message+(rollbackError?' Recovery needs the naming journal and pre-change backup.':' The original paths were restored.'));
   }finally{this.applying=false;}
  }
@@ -524,7 +645,7 @@ function restoreRevisions(history,current){
 function proseLinks(text,rewrite){
  let fence='',inline=0;
  return text.split('\n').map(line=>{
-  const marker=line.match(/^ {0,3}(\x60{3,}|~{3,})(.*)$/);
+  const marker=line.match(/^ {0,3}(\x60{3,}|~{3,})(.*)\r?$/);
   if(fence){
    if(marker&&marker[1][0]===fence[0]&&marker[1].length>=fence.length&&!marker[2].trim())fence='';
    return line;

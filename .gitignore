@@ -13,4 +13,5 @@ backups/
 *.pem
 *.key
 packages/
+desktop-lab/
 __pycache__/

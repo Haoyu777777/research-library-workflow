@@ -1,3 +1,4 @@
+const yamlHeader=require('./front-matter');
 // Plain Markdown layout shared by existing paper notes and future imports.
 const cleanName=s=>String(s||'').trim().toLowerCase();
 function bibtexBlocks(text){
@@ -57,7 +58,7 @@ function sections(body){
 const managed='```research-library\npaper-annotations\n```';
 const reference=content=>'> [!info]- Citation\n'+String(content).trim().split('\n').map(line=>'> '+line).join('\n');
 function compact(raw){
- const match=raw.match(/^(---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$))/),front=match?.[1]||'',body=raw.slice(front.length).replace(/\r\n/g,'\n'),refs=referenceBlocks(body);
+ const match=raw.match(yamlHeader),front=match?.[0]||'',body=raw.slice(front.length).replace(/\r\n/g,'\n'),refs=referenceBlocks(body);
  if(refs.length>1)throw Error('Multiple reference sections need review before changing this note.');
  const blocks=bibtexBlocks(body);if(blocks.length!==1)throw Error('A reading-paper note must have exactly one BibTeX entry block before migration.');
  const chunks=sections(withoutReference(body)),prefix=chunks.shift().body,notes=[],extra=[],annotations=[],citations=refs.map(r=>r.content);

@@ -1,3 +1,4 @@
+const yamlHeader=require('./front-matter');
 // Local to the plugin. Never patch Obsidian's vault or another plugin's APIs.
 const fs=require('fs');
 const path=require('path');
@@ -42,7 +43,7 @@ function writes(plugin){
   if(!scope.ownsNote(file.path,m)||!lib.validSources(m))stop('This note does not belong to the library.');
  }
  function metadata(raw){
-  return require('obsidian').parseYaml(raw.match(/^\uFEFF?---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/)?.[1]||'')||{};
+  return require('obsidian').parseYaml(raw.match(yamlHeader)?.[1]||'')||{};
  }
  function generatedText(name){return ['source','bib'].includes(scope.exportKind(name));}
  async function ensureFolder(folder,createdFolders){
@@ -77,14 +78,15 @@ function writes(plugin){
   check(name,true);
   if(scope.root){
    const folder=method==='createFolder';
+   const restored=kind==='restore'&&method==='createBinary'&&require('./folder-backup').included(scope,name);
    const seed=kind==='setup'&&method==='create'&&
     (name===scope.paths.home||name===scope.paths.review||Object.hasOwn(require('./guide-assets'),scope.relative(name)));
-   const allowed=seed||Object.values(scope.paths).some(dir=>!dir.endsWith('.md')&&
+   const allowed=seed||restored||Object.values(scope.paths).some(dir=>!dir.endsWith('.md')&&
     (name.startsWith(dir+'/')||folder&&(name===dir||dir.startsWith(name+'/'))));
    if(!allowed)stop('Choose a managed library folder.');
    if(!folder){
     if(method==='createBinary'){
-     const allowedBinary=kind==='paper'&&scope.paperPDF(name)||
+     const allowedBinary=restored||kind==='paper'&&scope.paperPDF(name)||
       ['pdf','image'].includes(scope.exportKind(name))||
       /^Assets\/Excerpts\/(?:[a-f0-9]{20}|[a-f0-9]{32})\.png$/.test(scope.relative(name));
      if(!allowedBinary)stop('Unclassified binary writes require a dedicated vault.');
@@ -114,19 +116,45 @@ function writes(plugin){
  }
  function processFrontMatter(file,change){
   const name=file.path;live(file,name);
-  return manager.processFrontMatter(file,m=>{
+  const apply=m=>{
    live(file,name);
    if(scope.root)owned(file,m);
    const result=change(m);
    if(scope.root)owned(file,m);
    return result;
+  };
+  const native=()=>manager.processFrontMatter(file,apply);
+  if(!vault.cachedRead||!vault.process)return native();
+  return vault.cachedRead(file).then(cached=>{
+   live(file,name);
+   // Obsidian 1.12.7 drops the BOM from cachedRead but exposes the original
+   // in Vault.process. The native edit can add a second header or mix EOLs.
+   const opening=cached.match(/^---[ \t]*(\r?\n)/);
+   const special=cached.startsWith('\uFEFF')||opening&&
+    (opening[1]==='\r\n'||file.stat?.size!==Buffer.byteLength(cached));
+   if(!special)return native();
+   return vault.process(file,raw=>{
+    live(file,name);
+    const front=raw.match(yamlHeader);
+    if(!front)stop('Cannot safely replace the note properties.');
+    const {parseYaml,stringifyYaml}=require('obsidian');
+    const m=parseYaml(front[1]);
+    if(!m||typeof m!=='object'||Array.isArray(m))stop('Cannot safely edit these properties.');
+    apply(m);
+    const yaml=stringifyYaml(m);
+    return writes.rewriteHeader(raw,'---\n'+yaml.replace(/\r?\n$/,'')+'\n---');
+   });
   });
+ }
+ function checkMove(from,to){
+  check(to,true);
+  plugin.pdfAnnotations?.deletions?.checkRename?.(from,to,{preflight:true});
  }
  // A registered paper can move only within its privacy class. Keep an
  // object-bound receipt so rollback works while its reference is in transit.
  async function movePaper(file,to,restore=false){
   const name=file.path;
-  live(file,name);check(to,true);
+  live(file,name);checkMove(name,to);
   if(!scope.root||!scope.paperPDF(name)||!scope.paperPDF(to)||scope.isPrivatePath(name)!==scope.isPrivatePath(to))
    stop('Choose a folder in the same paper or draft area.');
   if(restore){
@@ -147,7 +175,7 @@ function writes(plugin){
   return async(from,to)=>{
    if(!route.some((name,i)=>i>0&&((name===from&&route[i-1]===to)||(name===to&&route[i-1]===from))))
     stop('Unexpected paper move.');
-   live(file,from);check(to,true);
+   live(file,from);checkMove(from,to);
    await vault.rename(file,to);
   };
  }
@@ -157,11 +185,11 @@ function writes(plugin){
    if(!/[.]md$/i.test(name))stop('Only managed notes can move within a folder library.');
    const m=metadata(await vault.read(file));
    live(file,name);owned(file,m);owned({path:to},m);
-   check(to,true);
+   checkMove(name,to);
    // FileManager can rewrite backlinks in unrelated notes.
    return vault.rename(file,to);
   }
-  check(to,true);
+  checkMove(name,to);
   return manager.renameFile(file,to);
  }
  async function trash(file,expected,link){
@@ -216,7 +244,7 @@ function writes(plugin){
  async function moveIncoming(file,to,restore=false){
   if(!scope.root)return renameFile(file,to);
   const name=file.path;
-  live(file,name);check(to,true);
+  live(file,name);checkMove(name,to);
   const receipt=moves.get(file);
   if(restore){
    if(receipt?.vault!==vault||receipt.from!==to||receipt.to!==name)stop('Cannot verify this import.');
@@ -238,15 +266,21 @@ function writes(plugin){
   });
  }
  return {paperRoute,movePaper,setupRoot,seed:(name,text)=>create('create',name,text,'setup'),checkFile:live,editorTarget,ensureFolder,moveIncoming,createPaper:(n,data)=>create('createBinary',n,data,'paper'),create:(n,data)=>create('create',n,data),createBinary:(n,data)=>create('createBinary',n,data),
+  restoreFile:(name,bytes,hash)=>{
+   const backup=require('./folder-backup');
+   if(!scope.root||!backup.included(scope,name)||backup.digest(Buffer.from(bytes))!==hash)stop('The backup file changed.');
+   return create('createBinary',name,bytes,'restore');
+  },
   createFolder:n=>create('createFolder',n),process,processFrontMatter,modifyBinary,replace,renameFile,trash,rollback,removeStaging,removeCreatedFolders};
 }
 module.exports=writes;
 
 // Existing notes own their BOM, newline style and spacing after the YAML.
 writes.rewriteHeader=function(raw,header,edit=body=>body){
- const front=raw.match(/^(\uFEFF?)---(\r?\n)[\s\S]*?\r?\n---(?:\r?\n|$)/);
+ const front=raw.match(yamlHeader);
  if(!front)throw Error('Cannot safely replace the note properties.');
- const [,bom,eol]=front;
+ const bom=raw.startsWith('\uFEFF')?'\uFEFF':'';
+ const eol=front[0].match(/\r?\n/)[0];
  const body=edit(raw.slice(front[0].length),eol);
  return bom+header.trimEnd().replace(/\r?\n/g,eol)+(body||front[0].endsWith('\n')?eol:'')+body;
 };

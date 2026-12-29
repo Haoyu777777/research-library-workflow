@@ -1,3 +1,4 @@
+const yamlHeader=require('./front-matter');
 const {nameToggle}=require('./accessibility');
 const discover=require('./library-discovery');
 const {dedicated:Scope}=require('./library-scope');
@@ -56,7 +57,7 @@ function makeEntry(file,raw,m,scope=Scope){
  const relative=scope.relative(file.path);
  if(!relative)return null;
  let type;if(['research-annotation','imported-annotation'].includes(m.type))type='annotation';else if(m.type==='research-result')type='result';else if(scope.isReference(file.path))type=scope.isPrivate({file,m})?'draft':'paper';else if(m.type==='research-project'||m.type==='research-note'||/^(Notes|Proofs)\//.test(relative))type='note';else return null;
- const body=raw.replace(/^\uFEFF?---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/,'').replace(/\r\n/g,'\n'),parts=sections(body);
+ const body=raw.replace(yamlHeader,'').replace(/\r\n/g,'\n'),parts=sections(body);
  const excluded=new Set(['source passage','your original comment','bibliography','reference details','your annotations','annotations','published statement','statement','source']);
  const ownText=Object.entries(parts).filter(([name])=>!excluded.has(name)).map(([,value])=>value).join('\n').trim();
  return {file,path:file.path,type,m,title:m.annotation_title || m.title || file.basename,parts,ownText,statement:type==='result'?ResultLayout.published(raw):parts['published statement'] || parts.statement || '',proposedStatement:m.result_usage==='adaptation'?ResultLayout.proposed(raw):'',originalComment:m.annotation_comment || '',passage:m.source_text || '',questionSection:questionSections(body),modified:file.stat?.mtime || 0};
@@ -101,37 +102,87 @@ function queryEntries(entries,state){
 }
 
 const MathSearch=require('./math-search');
+// Modal.open does not await onOpen. Handle a rejected index in the dialog and
+// share the same retry as Home, even if two dialogs are waiting for it.
+function afterIndex(dialog,ready){
+ const service=dialog.service,area=dialog.contentEl.createDiv();
+ const closed=()=>dialog.closed||service.closed;
+ const load=async retry=>{
+  if(closed())return;
+  if(retry){
+   dialog.titleEl.tabIndex=-1;
+   dialog.titleEl.focus({preventScroll:true});
+  }
+  area.empty();
+  area.createDiv({cls:'research-meta',text:'Preparing notes…',attr:{role:'status'}});
+  try{await (retry?service.startIndex():service.ready);}
+  catch{
+   if(closed())return;
+   area.empty();
+   area.createDiv({text:'Could not load the library index.',attr:{role:'alert'}});
+   service.plugin.button(area,'Retry indexing',()=>load(true));
+   return;
+  }
+  if(closed())return;
+  area.empty();area.hidden=true;
+  return ready(retry);
+ };
+ return load(false);
+}
 class MathSearchModal extends Modal {
  constructor(service,q='',parent=null){super(service.app);this.service=service;this.q=q;this.parentPanel=parent;}
  onClose(){this.closed=true;clearTimeout(this.timer);if(this.service.mathPanel===this)this.service.mathPanel=null;}
- async onOpen(){
-  const s=this.service,p=s.plugin,aw=p.annotationWorkflow,el=this.contentEl;
+ onOpen(){
+  const s=this.service,el=this.contentEl;
   s.mathPanel?.close();s.mathPanel=this;
   this.modalEl.addClass('rl-math-find');
   this.setTitle('Mathematical search');
   const input=el.createEl('input',{attr:{type:'search','aria-label':'Search mathematics',placeholder:'spectral gap, SLₙ(ℤ), or "product theorem"'}});
   input.value=this.q;input.focus();input.select();
-  const status=el.createDiv({cls:'research-meta',text:'Preparing notes…'}),list=el.createDiv({cls:'rl-matches'});
-  await s.ready;if(this.closed)return;
+  return afterIndex(this,retry=>{
+   if(retry)input.focus();
+   return this.showResults(input);
+  });
+ }
+ async showResults(input){
+  const s=this.service,p=s.plugin,aw=p.annotationWorkflow,el=this.contentEl;
+  const status=el.createDiv({cls:'research-meta',attr:{role:'status'}}),list=el.createDiv({cls:'rl-matches'});
   const refs=s.references(),rows=[...s.records.keys()].map(path=>s.entry(path,refs)).filter(Boolean).map(MathSearch.record).filter(Boolean);
-  let pending=true,missing=0;
+  const highlights=[];
+  let pending=true,missing=0,showHighlights;
+  const groupRows=(block,group,items)=>{
+   if(!items.length)return;
+   block.createEl('h3',{text:group+' · '+items.length});
+   let count=0;
+   const more=()=>{
+    for(const h of items.slice(count,count+5)){
+     const box=block.createDiv({cls:'rl-match'}),e=h.entry;
+     const title=p.button(box,h.title,()=>toggle());title.addClass('rl-hit');
+     if(h.source)box.createDiv({cls:'research-meta',text:h.source});
+     const toggle=p.previews.bind(box,title,e||{mark:h.mark},{close:()=>{this.close();this.parentPanel?.close();}});
+    }
+    count+=5;if(items.length>count){const btn=p.button(block,'Show more',()=>{btn.remove();more();});}
+   };more();
+  };
   const draw=()=>{
-   list.empty();const hits=MathSearch.find(rows,input.value);
-   status.setText([input.value.trim()?hits.length+' matches':'Search notes, saved passages and paper details',pending?'Reading highlights…':'',missing?missing+' PDFs unavailable for highlight search':'',s.failures.size?s.failures.size+' notes unavailable':''].filter(Boolean).join(' · '));
+   if(this.closed)return;
+   const q=input.value,hits=MathSearch.find(rows,q);
+   list.empty();
+   let extra;
    for(const group of ['Results','Definitions','Comments','Highlights','Notes','Papers']){
-    const items=hits.filter(h=>h.group===group);if(!items.length)continue;
-    const block=list.createEl('section');block.createEl('h3',{text:group+' · '+items.length});
-    let count=0;
-    const more=()=>{
-     for(const h of items.slice(count,count+5)){
-      const box=block.createDiv({cls:'rl-match'}),e=h.entry;
-      const title=p.button(box,h.title,()=>toggle());title.addClass('rl-hit');
-      if(h.source)box.createDiv({cls:'research-meta',text:h.source});
-      const toggle=p.previews.bind(box,title,e||{mark:h.mark},{close:()=>{this.close();this.parentPanel?.close();}});
-     }
-     count+=5;if(items.length>count){const btn=p.button(block,'Show more',()=>{btn.remove();more();});}
-    };more();
+    if(group==='Highlights'){extra=list.createEl('section');continue;}
+    const items=hits.filter(h=>h.group===group);
+    if(items.length)groupRows(list.createEl('section'),group,items);
    }
+   // A PDF can finish after the user has focused or expanded a note.
+   showHighlights=()=>{
+    if(this.closed||q!==input.value)return;
+    const found=MathSearch.find(highlights,q),n=hits.length+found.length;
+    status.setText([q.trim()?(n===1?'1 match':n+' matches'):'Search notes, saved passages and paper details',pending?'Reading highlights…':'',missing?missing+(missing===1?' PDF':' PDFs')+' unavailable for highlight search':'',s.failures.size?s.failures.size+(s.failures.size===1?' note':' notes')+' unavailable':''].filter(Boolean).join(' · '));
+    extra.empty();extra.hidden=!found.length;
+    groupRows(extra,'Highlights',found);
+   };
+   showHighlights();
   };
   input.oninput=()=>{clearTimeout(this.timer);this.timer=setTimeout(draw,110);};draw();
   const notesFor=aw.paperNoteLookup();
@@ -140,20 +191,29 @@ class MathSearchModal extends Modal {
    const {source_pdf:path,source_sha256:version}=ref.m;
    try{
     const file=this.app.vault.getAbstractFileByPath(path);
-    const marks=await aw.highlightRows(file,version,notesFor(path,version),true);
+    const marks=await aw.highlightRows(file,version,notesFor(path,version),true,()=>!this.closed);
+    if(this.closed)return;
     if(!marks){missing++;continue;}
-    for(const mark of marks)if(mark.text)rows.push(MathSearch.highlight(mark,ref.title,s.library.scope.isPrivate(ref)));
+    for(const mark of marks)if(mark.text)highlights.push(MathSearch.highlight(mark,ref.title,s.library.scope.isPrivate(ref)));
    }catch{missing++;}
   }
-  pending=false;if(!this.closed)draw();
+  pending=false;showHighlights();
  }
 }
 
 class ReviewModal extends Modal {
  constructor(service,file){super(service.app);this.service=service;this.file=file;}
- async onOpen(){this.modalEl.addClass('research-dialog','research-review-dialog');
-  await this.service.ready;await this.service.indexFile(this.file);const e=this.service.entry(this.file.path);if(!e){this.close();return;}
-  this.titleEl.setText('Review settings');this.contentEl.createEl('p',{text:e.title});let kind=e.kind || 'comment',pinned=e.pinned,status=e.resolved?'resolved':'open';
+ onOpen(){
+  this.modalEl.addClass('research-dialog','research-review-dialog');
+  this.titleEl.setText('Review settings');
+  return afterIndex(this,()=>this.showSettings());
+ }
+ onClose(){this.closed=true;}
+ async showSettings(){
+  await this.service.indexFile(this.file);
+  if(this.closed||this.service.closed)return;
+  const e=this.service.entry(this.file.path);if(!e){this.close();return;}
+  this.contentEl.createEl('p',{text:e.title});let kind=e.kind || 'comment',pinned=e.pinned,status=e.resolved?'resolved':'open';
   if(['annotation','result','note'].includes(e.type))new Setting(this.contentEl).setName('Mathematical type').addDropdown(c=>{c.selectEl.setAttribute('aria-label','Mathematical type');c.addOptions(kinds).setValue(kind).onChange(v=>kind=v);});
   if(e.type!=='result'||e.m.selection==='accepted')new Setting(this.contentEl).setName('Pin for review').setDesc('Keep this item in your Pinned view.').addToggle(c=>nameToggle(c,'Pin for review').setValue(pinned).onChange(v=>pinned=v));
   if(e.hasQuestions)new Setting(this.contentEl).setName('Question state').setDesc('Applies to a Question item or a nonempty Questions to check / Open questions section. New question text reopens a previously resolved question.').addDropdown(c=>{c.selectEl.setAttribute('aria-label','Question state');c.addOptions({open:'Open',resolved:'Resolved'}).setValue(status).onChange(v=>status=v);});
@@ -262,7 +322,7 @@ module.exports=class SearchReview {
   try{
    const raw=await vault.read(file);
    if(!current())return;
-   const m=parseYaml(raw.match(/^\uFEFF?---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/)?.[1] || '') || {},entry=this.library.validSources(m)?makeEntry(file,raw,m,this.library.scope):null;
+   const m=parseYaml(raw.match(yamlHeader)?.[1] || '') || {},entry=this.library.validSources(m)?makeEntry(file,raw,m,this.library.scope):null;
    if(entry){
     this.records.set(path,entry);
     if(mtime===file.stat?.mtime&&size===file.stat?.size)this.indexedSizes.set(entry,size);

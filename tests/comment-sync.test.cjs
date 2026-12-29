@@ -1,5 +1,5 @@
 const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
-const notices=[],mod={exports:{}};vm.runInNewContext(fs.readFileSync(require.resolve('../src/pdf-annotations'),'utf8'),{module:mod,require:id=>id==='./library-writes'?require('../src/library-writes'):id==='./library-discovery'?require('../src/library-discovery'):id==='obsidian'?{parseYaml:JSON.parse,Notice:class{constructor(text){notices.push(text);}}}:{},crypto,setTimeout,clearTimeout});
+const notices=[],mod={exports:{}};vm.runInNewContext(fs.readFileSync(require.resolve('../src/pdf-annotations'),'utf8'),{module:mod,require:id=>id==='./front-matter'?require('../src/front-matter'):id==='./setup-policy'?require('../src/setup-policy'):id==='./library-writes'?require('../src/library-writes'):id==='./library-discovery'?require('../src/library-discovery'):id==='obsidian'?{parseYaml:JSON.parse,Notice:class{constructor(text){notices.push(text);}}}:{},crypto,setTimeout,clearTimeout});
 function harness(){const file={path:'Annotations/n.md'},view={file,getMode:()=>view.mode,mode:'source'},app={workspace:{getLeavesOfType:()=>[{view}]},vault:{getAbstractFileByPath:p=>p===file.path?file:null}},o=new mod.exports({app}),calls=[];o.data={pendingCommentSync:{[file.path]:1}};o.deletions={ready:Promise.resolve(),save:async()=>calls.push('save'),flushNote:async()=>calls.push('flush')};o.syncNote=async()=>calls.push('write');return {o,file,view,calls};}
 test('Open editing session defers PDF writes, even when it is not the active pane',async()=>{const {o,calls,file}=harness();await o.syncPending();assert.deepEqual(calls,[]);assert.equal(o.data.pendingCommentSync[file.path],1);});
 test('Ending editing syncs once and clears durable pending state',async()=>{const {o,calls,view}=harness();view.mode='preview';await Promise.all([o.syncPending(),o.syncPending()]);assert.deepEqual(calls,['write','save']);assert.deepEqual(Object.keys(o.data.pendingCommentSync),[]);});
@@ -97,7 +97,9 @@ test('A reload or a rename during the final binary read cancels the write and cl
     const {o}=harness(),file={path:'Papers/paper.pdf'},bytes=new Uint8Array([1,2,3]);
     const currentHash=Buffer.from(await crypto.subtle.digest('SHA-256',bytes)).toString('hex');
     const io={process(){},read:async(_,callback)=>callback({save:async()=>bytes})};
-    const plus={settings:{warnEveryAnnotationDelete:true},lib:{highlight:{writeFile:{getPdfIo:()=>io}}}};
+    const noop=()=>{};
+    Object.assign(io,{deleteAnnotation:noop,findAnnotationRef:noop,addAnnotation:noop,getContentsFromAnnotation:noop,setContentsToAnnotation:noop,setAuthorToAnnotation:noop});
+    const plus={settings:{warnEveryAnnotationDelete:true},saveSettings:noop,lib:{isEditable:()=>true,highlight:{writeFile:{getPdfIo:()=>io},geometry:{rectsToQuadPoints:noop,mergeRectangles:noop}},copyLink:{getPageAndTextRangeFromSelection:noop}}};
     o.plugin.register=()=>{};
     o.app.plugins={plugins:{'pdf-plus':plus}};
     let writes=0;

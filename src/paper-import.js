@@ -1,3 +1,4 @@
+const yamlHeader=require('./front-matter');
 const {nameToggle}=require('./accessibility');
 const libraryWrites=require('./library-writes');
 const discover=require('./library-discovery');
@@ -5,6 +6,16 @@ const Desktop=require('./desktop');
 const {Modal,Setting,ButtonComponent,Notice,loadPdfJs,parseYaml}=require('obsidian');
 const NamingRules=require('./naming-rules');
 const {titlePage}=require('./pdf-metadata');
+// A PDF Author field may describe one organization. Only suggest separate
+// names when a second local source agrees with the proposed boundaries.
+function bylineSuggestion(value,visible,creators){
+ const parts=clean(value).split(/\s+(?:and|&)\s+/i);
+ if(parts.length<2||parts.some(name=>!/^\p{Lu}[\p{L}\p{M}.'’-]*(?: \p{Lu}[\p{L}\p{M}.'’-]*)+$/u.test(name)))return;
+ if(/\b(?:center|centre|college|company|consortium|department|development|foundation|group|institute|institut|lab|laboratory|office|press|project|research|society|team|university|association|committee|council|inc|ltd|llc)\b/i.test(value))return;
+ const agrees=list=>Array.isArray(list)&&list.length===parts.length&&parts.every((name,i)=>name.normalize()===clean(list[i]).normalize());
+ if(agrees(creators))return {names:parts,source:'XMP creator list'};
+ if(agrees(visible?.map(a=>a.literal)))return {names:parts,source:'PDF title page'};
+}
 const Review=require('./import-review');
 const Bibliography=require('./bibliography');
 const PaperLayout=require('./paper-layout');
@@ -17,10 +28,24 @@ function storageName(meta){return NamingRules.paper(meta);}
 function identifier(value){
  const text=clean(value).replace(/^arxiv:\s*/i,'');
  const arxiv=text.match(/^(?:https?:\/\/(?:export\.)?arxiv\.org\/(?:abs|pdf)\/)?((?:\d{4}\.\d{4,5}|[a-z-]+(?:\.[A-Z]{2})?\/\d{7})(?:v\d+)?)(?:\.pdf)?(?:[?#].*)?$/i);
- if(arxiv)return {type:'arxiv',id:arxiv[1]};
+ if(arxiv)return {type:'arxiv',id:arxiv[1].replace(/V(?=\d+$)/,'v')};
  const doi=text.replace(/^(?:https?:\/\/(?:dx\.)?doi\.org\/|doi:\s*)/i,'');
  if(/^10\.\d{4,9}\/\S+$/i.test(doi))return {type:'doi',id:doi};
  throw new Error('Enter an arXiv identifier/link or a DOI.');
+}
+// The feed, fallback page and PDF link must all describe the same paper.
+// A bare ID can gain a version, but an explicit version cannot change.
+function matchArxiv(requested,value){
+ let record;
+ try{record=identifier(value);}catch{/* Report a registry error below. */}
+ if(record?.type!=='arxiv')throw Error('Could not verify the arXiv identifier. Check the paper before importing.');
+ const base=id=>id.replace(/v\d+$/,'').toLowerCase();
+ const version=id=>id.match(/v(\d+)$/)?.[1];
+ const id=record.id,actual=version(id),expected=version(requested);
+ if(base(requested)!==base(id))throw Error('arXiv returned a different paper. Check the identifier before importing.');
+ if(actual&&(!/^[1-9]\d*$/.test(actual)||!Number.isSafeInteger(Number(actual))))throw Error('Invalid arXiv version.');
+ if(expected&&actual&&expected!==actual)throw Error('arXiv returned a different version. Check the identifier before importing.');
+ return actual?id:requested;
 }
 function authors(text){return String(text).split('\n').map(clean).filter(Boolean).map(name=>{if(name.includes(',')){const [family,...given]=name.split(',');return {family:clean(family),given:clean(given.join(','))};}return {literal:name};});}
 const authorText=Review.displayAuthors;
@@ -204,8 +229,9 @@ function arxivConflict(selected,found){
  return actual===expected||actual.replace(/v\d+$/,'')===expected?'':detected.id;
 }
 class ImportModal extends Modal {
- constructor(service,existingFile,reference,{project,folder}={}){
+ constructor(service,existingFile,reference,{project,folder,droppedFile}={}){
   super(service.app);
+  this.droppedFile=droppedFile;
   this.service=service;
   this.existingFile=existingFile;
   this.reference=reference;
@@ -256,12 +282,25 @@ class ImportModal extends Modal {
   this.previewEl=el.createDiv({cls:'research-import-preview'});this.previewEl.createEl('h3',{text:'Proposed filenames'});this.previewText=this.previewEl.createEl('p',{attr:{role:'status','aria-live':'polite'}});this.pathDetails=this.previewEl.createEl('details');this.pathDetails.createEl('summary',{text:'File paths'});this.pathText=this.pathDetails.createEl('p');
   this.saveFeedback=el.createEl('p',{cls:'research-meta',attr:{role:'status','aria-live':'polite'}});
   this.saveFeedback.hidden=true;
-  const footer=this.contentEl.createDiv({cls:'research-import-footer'});this.saveButton=new ButtonComponent(footer).setButtonText(this.reference?'Confirm update':'Confirm and save').setCta().onClick(()=>this.service.plugin.run(()=>this.save()));new ButtonComponent(footer).setButtonText('Cancel').onClick(()=>this.close());this.draw();
+  const footer=this.contentEl.createDiv({cls:'research-import-footer'});
+  this.saveButton=new ButtonComponent(footer).setButtonText(this.reference?'Confirm update':'Confirm and save').setCta().onClick(()=>this.service.plugin.run(()=>this.save()));
+  if(!this.reference)this.readButton=new ButtonComponent(footer).setButtonText('Save and read').onClick(()=>this.service.plugin.run(()=>this.save(true)));
+  new ButtonComponent(footer).setButtonText('Cancel').onClick(()=>this.close());
+  this.draw();
   if(this.reference){this.expectedRaw=await this.app.vault.read(this.reference);const source=this.service.plugin.fields(this.reference).bibliography_evidence?.source;if(/^https:\/\//.test(source||'')){this.sourcePage=source;this.sourcePageControl.setValue(source);}}if(this.existingFile){
    const f=this.existingFile;this.busy=true;this.drawButtons();
    try{const bytes=await this.app.vault.readBinary(f);if(!this.closed)await this.loadBytes(bytes,f.name,f);}
    catch(e){this.status.setText('Could not inspect PDF: '+e.message+'. No paper note was created.');}
    finally{this.busy=false;this.drawButtons();}
+  }else if(!this.reference&&this.droppedFile&&!this.closed){
+   // Use the same file input and privacy decision as a manually chosen PDF.
+   const file=this.droppedFile;
+   this.droppedFile=null;
+   try{
+    const transfer=new this.fileInput.ownerDocument.defaultView.DataTransfer();
+    transfer.items.add(file);this.fileInput.files=transfer.files;
+   }catch{this.fileInput.title=file.name;}
+   await this.loadFile(file);
   }
  }
  changeRecordKind(kind){
@@ -438,6 +477,7 @@ class ImportModal extends Modal {
   else if(year&&(!this.yearKind||this.yearKind==='unknown'))missing='Choose a year basis in Edit details and sources.';
   this.ready=!this.busy&&!missing&&!!this.plan;
   this.saveButton.setDisabled(!this.ready);
+  this.readButton?.setDisabled(!this.ready||!this.plan?.pdf);
   if(this.saveFeedback){
    this.saveFeedback.hidden=this.busy||!missing;
    this.saveFeedback.setText(this.busy?'':missing);
@@ -461,7 +501,7 @@ class ImportModal extends Modal {
   }
   this.drawButtons();
  }
- async save(){
+ async save(read=false){
   if(this.busy)return;
   this.drawButtons();
   if(!this.ready)throw Error('Review the paper details and filename before saving.');
@@ -479,7 +519,15 @@ class ImportModal extends Modal {
     :await this.service.save({meta,bytes,projects,separate,existingPath,expectedHash,allowIncompleteMetadata:!meta.author.length});
    if(this.closed||this.service.closed)return;
    this.close();
-   await this.service.plugin.open(result.reference.path);
+   const p=this.service.plugin;
+   try{
+    const leaf=await p.open(result.reference.path);
+    if(read&&!this.reference&&leaf)
+     await startReading(p,result,leaf,reviewed.pdf);
+   }catch(error){
+    if(!p.disposed)new Notice('The paper is in your library. '+error.message+' Use Read PDF from Home to continue.',8000);
+    return;
+   }
    new Notice(this.reference?'Paper details saved. Your citation key and writing were preserved.':result.duplicate?'Opened the existing paper. Its metadata and filenames were preserved.':'Paper saved with the confirmed metadata and filenames.');
   }catch(error){
    this.status.setText(error.message);
@@ -533,6 +581,24 @@ class MovePaperFolderModal extends Modal {
  }
 }
 
+// The new note may already be open while Obsidian is still indexing its
+// properties. Keep both file identities and yield to later user navigation.
+async function startReading(p,result,leaf,path){
+ const lib=discover(p),ref=result.reference,reference=ref.path;
+ const pdf=result.pdf||lib.vault.getAbstractFileByPath(path);
+ for(const delay of [0,40,80,160,320,640,900]){
+  if(delay)await new Promise(resolve=>setTimeout(resolve,delay));
+  if(p.disposed||p.app.workspace.activeLeaf!==leaf||leaf.view.file!==ref)return;
+  if(!pdf||discover(p)!==lib||!lib.current(ref,reference)||!lib.current(pdf,path)||!lib.pdf(pdf))
+   throw Error('The saved paper moved.');
+  const m=p.fields(ref);
+  if(!m.source_pdf||!m.source_sha256)continue;
+  if(m.source_pdf!==path||!lib.validSources(m)||p.paperInfo(ref,m).file!==pdf)
+   throw Error('The saved paper changed.');
+  return p.reading.read(ref,path);
+ }
+ throw Error('Obsidian is still indexing this paper.');
+}
 module.exports=class PaperImport {
  constructor(plugin){this.plugin=plugin;this.app=plugin.app;this.notified=new Set();this.timers=new Map();this.dialogs=new Set();}
  showImport(file,reference,options){
@@ -672,8 +738,11 @@ module.exports=class PaperImport {
  }
  async paperBody(meta,key){const file=await this.ensureTemplate(),template=(await this.app.vault.read(file)).replace(/\r\n/g,'\n');for(const required of ['{{title}}','{{bibtex}}','```research-library\npaper\n```','```research-library\npaper-annotations\n```'])if(!template.includes(required))throw new Error('Paper note template is missing '+required+'. Restore Templates/Paper note.md before importing.');const values={title:meta.title,authors:authorText(meta.author).replace(/\n/g,'; '),edition:meta.edition,bibtex:bibtex(meta,key)};return PaperLayout.renderTemplate(template,values);}
  async inspect(bytes,name){
-  if(Buffer.from(bytes).subarray(0,1024).indexOf('%PDF-')<0)throw new Error('The selected file is not a PDF.');
-  await loadPdfJs();const doc=await window.pdfjsLib.getDocument({isEvalSupported:false,data:new Uint8Array(bytes).slice(),cMapPacked:true,cMapUrl:'/lib/pdfjs/cmaps/'}).promise;
+  const view=ArrayBuffer.isView(bytes)?new Uint8Array(bytes.buffer,bytes.byteOffset,bytes.byteLength):new Uint8Array(bytes);
+  if(Buffer.from(view.subarray(0,1024)).indexOf('%PDF-')<0)throw new Error('The selected file is not a PDF.');
+  await loadPdfJs();
+  // PDF.js can transfer its buffer. Keep the original import bytes available.
+  const doc=await require('./pdf-document')(window.pdfjsLib,view.slice());
   try{
    if(!doc.numPages)throw new Error('The PDF has no pages.');const metadata=await doc.getMetadata(),page=await doc.getPage(1),content=await page.getTextContent(),text=content.items.map(i=>i.str).join(' '),info=metadata.info || {},visible=titlePage(content.items),xmp=metadata.metadata;
    const embedded=clean(info.Title||xmp?.get('dc:title')),xmpAuthors=xmp?.get('dc:creator');
@@ -681,7 +750,9 @@ module.exports=class PaperImport {
    const fromFile=filenameEvidence(name),pdfTitle=embeddedTitle||visible.title||'';
    const title=preferredTitle(pdfTitle,fromFile.title)||String(name).replace(/\.pdf$/i,'');
    const useFilenameDetails=!pdfTitle||Review.matchingTitle(pdfTitle,fromFile.title)==='agree';
-   const pdfAuthors=info.Author?authors(String(info.Author).replace(/\s*;\s*/g,'\n')):Array.isArray(xmpAuthors)&&xmpAuthors.length?authors(xmpAuthors.join('\n')):visible.author||[];
+   const byline=bylineSuggestion(info.Author,visible.author,xmpAuthors);
+   const pdfAuthors=byline?authors(byline.names.join('\n')):
+    info.Author?authors(String(info.Author).replace(/\s*;\s*/g,'\n')):Array.isArray(xmpAuthors)&&xmpAuthors.length?authors(xmpAuthors.join('\n')):visible.author||[];
    const result={title,author:pdfAuthors.length?pdfAuthors:useFilenameDetails?fromFile.author||[]:[],
     year:useFilenameDetails?fromFile.year||'':'',documentYear:visible.year||'',
     metadataSource:'local-pdf',identifier:pageIdentifier(text),
@@ -693,7 +764,10 @@ module.exports=class PaperImport {
    result.reviewFields=Review.evidence(result,'PDF title-page suggestion');
    const fields=result.reviewFields;
    fields.title.source=title===fromFile.title||!pdfTitle?'Local filename':embeddedTitle?'Embedded PDF/XMP':'PDF title page';
-   if(info.Author||xmpAuthors?.length)fields.authors.source='Embedded PDF/XMP';
+   if(byline){
+    fields.authors.source=byline.source+' · check separate author names';
+    fields.authors.alternatives.push({value:clean(info.Author),source:'Embedded PDF/XMP'});
+   }else if(info.Author||xmpAuthors?.length)fields.authors.source='Embedded PDF/XMP';
    else if(!pdfAuthors.length&&result.author.length)fields.authors.source='Local filename';
    if(result.yearKind==='document-date')fields.year.source='Printed document date · confirm the year basis';
    else if(result.year)fields.year.source='Local filename · confirm what this year refers to';
@@ -735,7 +809,7 @@ module.exports=class PaperImport {
   throw Error('The page does not link to this exact PDF. No metadata was applied.');
  }
  async previewUpdate(reference,meta){
-  const raw=await this.app.vault.read(reference),m=parseYaml(raw.match(/^\uFEFF?---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/)?.[1]||'')||{},pdf=this.app.vault.getAbstractFileByPath(m.source_pdf);if(!pdf)throw Error('Saved PDF is missing.');
+  const raw=await this.app.vault.read(reference),m=parseYaml(raw.match(yamlHeader)?.[1]||'')||{},pdf=this.app.vault.getAbstractFileByPath(m.source_pdf);if(!pdf)throw Error('Saved PDF is missing.');
   if(discover(this.plugin).scope.root)discover(this.plugin).requirePDF(pdf);
   return {pdf:pdf.path,reference:reference.path,update:true,message:'Use Preview naming changes on Home to update filenames.'};
  }
@@ -745,7 +819,7 @@ module.exports=class PaperImport {
   try{
    for(const leaf of discover(this.plugin).editors(this.app.workspace))await leaf.view.save?.();
    original=await this.app.vault.read(reference);if(original!==expectedRaw)throw Error('Your paper note changed. Reopen Update bibliography to preserve the latest writing.');
-   const old=parseYaml(original.match(/^\uFEFF?---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/)?.[1]||'')||{},pdf=this.app.vault.getAbstractFileByPath(old.source_pdf);if(!pdf||!discover(this.plugin).scope.importablePDF(pdf.path)||await sha(await this.app.vault.readBinary(pdf))!==expectedHash)throw Error('The PDF changed. Reopen Update bibliography.');
+   const old=parseYaml(original.match(yamlHeader)?.[1]||'')||{},pdf=this.app.vault.getAbstractFileByPath(old.source_pdf);if(!pdf||!discover(this.plugin).scope.importablePDF(pdf.path)||await sha(await this.app.vault.readBinary(pdf))!==expectedHash)throw Error('The PDF changed. Reopen Update bibliography.');
    if(!meta.importReview?.confirmed||meta.importReview.fileHash!==expectedHash)throw Error('Confirm the current metadata and attached PDF.');
    if(meta.importReview.identifier&&!meta.importReview.sourceMatchConfirmed)throw Error('Confirm the identifier matches your PDF version.');
    for(const key of Review.keys)if(meta.importReview.fields[key]?.value!==Review.evidence(meta,'')[key].value)throw Error('Metadata changed after confirmation.');
@@ -778,16 +852,35 @@ module.exports=class PaperImport {
  async lookup(value){
   const item=identifier(value);
   if(item.type==='doi'){
-   const url='https://doi.org/'+item.id.split('/').map(encodeURIComponent).join('/'),response=await this.get(url,{Accept:'application/vnd.citationstyles.csl+json'}),c=response.json,date=c.issued?.['date-parts']?.[0] || c.published?.['date-parts']?.[0] || [];
-   if(!c.title)throw new Error('No title was returned for this DOI.');
-   return {...Bibliography.fromCSL(c,url),doi:c.DOI||item.id,url,edition:'Journal version',identifier:item.id};
+   const url='https://doi.org/'+item.id.split('/').map(encodeURIComponent).join('/'),response=await this.get(url,{Accept:'application/vnd.citationstyles.csl+json'});
+   const invalid='Could not read the DOI metadata. Check the identifier or enter the details manually.';
+   let c;
+   try{c=response.json;}catch{throw Error(invalid);}
+   const title=Array.isArray(c?.title)?c.title[0]:c?.title;
+   if(typeof title!=='string'||!title.trim())throw Error(invalid);
+   // A failed display after applying the registry would leave a partial edit.
+   const validAuthor=author=>typeof author==='string'||(author&&typeof author==='object'&&!Array.isArray(author)&&
+    ['literal','family','given'].every(key=>author[key]==null||typeof author[key]==='string'));
+   if(c.author!=null&&(!Array.isArray(c.author)||!c.author.every(validAuthor)))throw Error(invalid);
+   for(const value of [c.DOI,c.doi]){
+    if(value==null||value==='')continue;
+    let returned;
+    if(typeof value!=='string')throw Error(invalid);
+    try{returned=identifier(value);}catch{throw Error(invalid);}
+    if(returned.type!=='doi'||returned.id.toLowerCase()!==item.id.toLowerCase())
+     throw Error('The registry returned a different DOI. Check the identifier before importing.');
+   }
+   const meta=Bibliography.fromCSL(c,url);
+   if(!meta.title)throw Error(invalid);
+   return {...meta,doi:item.id,url,edition:'Journal version',identifier:item.id};
   }
   const delay=3000-(Date.now()-(this.lastArxiv || 0));if(delay>0)await new Promise(resolve=>setTimeout(resolve,delay));this.lastArxiv=Date.now();
   const source='https://export.arxiv.org/api/query?id_list='+encodeURIComponent(item.id);let response;
   try{response=await this.get(source);}catch(error){if(![429,500,502,503,504].includes(error.status))throw error;return this.lookupArxivPage(item.id);}
   const xml=new DOMParser().parseFromString(response.text,'application/xml'),entry=xml.getElementsByTagName('entry')[0],text=tag=>clean(entry?.getElementsByTagName(tag)[0]?.textContent);
-  if(!entry||xml.getElementsByTagName('parsererror').length||text('title')==='Error')throw new Error('arXiv did not return a paper for that identifier.');
-  const id=text('id').split('/abs/')[1];if(!id||!/v\d+$/.test(id))throw new Error('arXiv did not identify a specific PDF version.');if(/v\d+$/.test(item.id)&&id.toLowerCase()!==item.id.toLowerCase())throw new Error('arXiv returned a different version; the paper was not imported.');
+  if(!entry||xml.getElementsByTagName('parsererror').length||!text('title')||text('title')==='Error')throw new Error('arXiv did not return a paper for that identifier.');
+  if(!/v\d+$/i.test(text('id')))throw Error('arXiv did not identify a specific PDF version.');
+  const id=matchArxiv(item.id,text('id'));
   const names=Array.from(entry.getElementsByTagName('author')).map(author=>clean(author.getElementsByTagName('name')[0]?.textContent)),date=text('published');
   return {title:text('title'),author:names.map(name=>{const p=name.split(/\s+/);return p.length>1?{given:p.slice(0,-1).join(' '),family:p.at(-1)}:{literal:name};}),year:date.slice(0,4),arxivId:id,url:'https://arxiv.org/abs/'+id,pdfUrl:'https://arxiv.org/pdf/'+id,edition:'arXiv v'+id.match(/v(\d+)$/)[1],metadataSource:source,identifier:id,yearKind:'preprint'};
  }
@@ -795,7 +888,15 @@ module.exports=class PaperImport {
   const source='https://arxiv.org/abs/'+requested,response=await this.get(source),doc=new DOMParser().parseFromString(response.text,'text/html'),meta=name=>clean(doc.querySelector('meta[name="'+name+'"]')?.getAttribute('content'));
   const title=meta('citation_title'),names=Array.from(doc.querySelectorAll('meta[name="citation_author"]')).map(el=>el.getAttribute('content'));
   let id=requested;
-  if(!/v\d+$/.test(id)){const declared=meta('citation_arxiv_id');if(/v\d+$/.test(declared))id=declared;else{const history=doc.querySelector('.submission-history')?.textContent || '',versions=[...history.matchAll(/\[v(\d+)\]/g)].map(m=>Number(m[1]));if(!versions.length)throw new Error('Could not identify the PDF version. Use an arXiv link ending in v1, v2, etc.');id=requested+'v'+Math.max(...versions);}}
+  for(const claim of [response.url,meta('citation_arxiv_id'),meta('citation_pdf_url')]){
+   if(claim)id=matchArxiv(id,claim);
+  }
+  if(!/v\d+$/.test(id)){
+   const history=doc.querySelector('.submission-history')?.textContent||'';
+   const versions=[...history.matchAll(/\[v(\d+)\]/g)].map(m=>Number(m[1])).filter(v=>v>0&&Number.isSafeInteger(v));
+   if(!versions.length)throw Error('Could not identify the PDF version. Use an arXiv link ending in v1, v2, etc.');
+   id=requested+'v'+Math.max(...versions);
+  }
   if(!title||!names.length)throw new Error('Could not read this arXiv record. Attach the PDF and enter its metadata manually.');
   return {title,author:names.map(name=>{const p=name.split(/\s+/);return p.length>1?{given:p.slice(0,-1).join(' '),family:p.at(-1)}:{literal:name};}),year:meta('citation_date').slice(0,4),arxivId:id,url:'https://arxiv.org/abs/'+id,pdfUrl:'https://arxiv.org/pdf/'+id,edition:'arXiv v'+id.match(/v(\d+)$/)[1],metadataSource:'https://arxiv.org/abs/'+id,identifier:id,yearKind:'preprint'};
  }
@@ -850,7 +951,7 @@ module.exports=class PaperImport {
     let text;
     try{text=await this.app.vault.read(file);}catch{return problem(path);}
     if(file.path!==path)throw Error('A paper moved. Review the import again.');
-    const header=text.match(/^\uFEFF?---[ \t]*\r?\n([\s\S]*?)^---[ \t]*\r?$/m);
+    const header=text.match(yamlHeader);
     // A dedicated References folder can also contain ordinary Markdown.
     if(!header||header.index!==0){
      const cached=this.plugin.fields?.(file);
@@ -940,3 +1041,4 @@ module.exports=class PaperImport {
 module.exports.identifier=identifier;module.exports.authors=authors;module.exports.bibtex=bibtex;module.exports.storageName=storageName;
 
 module.exports.publicAddress=publicAddress;
+module.exports.startReading=startReading;

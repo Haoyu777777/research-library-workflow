@@ -46,11 +46,23 @@ async function fixture(t){
  await vault.createFolder('Work');
  await vault.create('Home.md','Personal home');
  await vault.create('Work/Other.md','Ordinary note');
- const noop=()=>{},io={read:noop,process:noop,addAnnotation:noop,getContentsFromAnnotation:noop,setContentsToAnnotation:noop,setAuthorToAnnotation:noop};
- const plus={settings:{},saveSettings:noop,lib:{highlight:{writeFile:{getPdfIo:()=>io},geometry:{rectsToQuadPoints:noop,mergeRectangles:noop}},copyLink:{getPageAndTextRangeFromSelection:noop}}};
+ const noop=()=>{},io={read:noop,process:noop,addAnnotation:noop,getContentsFromAnnotation:noop,setContentsToAnnotation:noop,setAuthorToAnnotation:noop,deleteAnnotation:noop,findAnnotationRef:noop};
+ const plus={settings:{},saveSettings:noop,lib:{isEditable:()=>true,highlight:{writeFile:{getPdfIo:()=>io},geometry:{rectsToQuadPoints:noop,mergeRectangles:noop}},copyLink:{getPageAndTextRangeFromSelection:noop}}};
  const app={vault,workspace:{getLeavesOfType:()=>[]},metadataCache:{getFileCache:()=>({})},plugins:{plugins:{'pdf-plus':plus}}};
  return {vault,map,disk,make:()=>Object.assign(new Plugin(),{app,manifest})};
 }
+test('a redirected plugin directory cannot supply settings or receive a protected save',async t=>{
+ const {make,disk}=await fixture(t),p=make(),store=p.storage();
+ assert.equal(await store.load(),null);
+ const folder=disk(p.manifest.dir),other=disk('Other plugin files');
+ fs.renameSync(folder,other);fs.symlinkSync(other,folder,'junction');
+ await assert.rejects(store.save({title:'Blue orbit'}),/linked/i);
+ assert.deepEqual(fs.readdirSync(other),[]);
+ fs.writeFileSync(path.join(other,'data.json'),JSON.stringify({title:'Saffron orbit'}));
+ await assert.rejects(make().storage().inspect(),/linked/i);
+ await assert.rejects(make().storage().load(),/linked/i);
+ assert.deepEqual(fs.readdirSync(other),['data.json']);
+});
 test('activate once, reopen and reject a replacement Home or moved folder',async t=>{
  const {make,disk,map,vault}=await fixture(t),p=make();
  const install=Folder.install(p,root,guides);
@@ -78,6 +90,22 @@ test('activate once, reopen and reject a replacement Home or moved folder',async
  map.delete(root);
  assert(!next.libraryScope.contains(home));
  await assert.rejects(make().activate(),/missing or changed/);
+});
+test('an existing library waits for compatible PDF++ hooks and opens on retry without new setup',async t=>{
+ const {make,disk}=await fixture(t);
+ await Folder.install(make(),root,guides);
+ const p=make(),io=p.app.plugins.plugins['pdf-plus'].lib.highlight.writeFile.getPdfIo();
+ const settings=disk(p.manifest.dir+'/data.json'),before=fs.readFileSync(settings);
+ const find=io.findAnnotationRef;
+ delete io.findAnnotationRef;
+ const status=await p.setupStatus();
+ assert.equal(status.ready,true);assert.equal(status.ok,false);
+ await assert.rejects(p.activate(),/PDF\+\+/);
+ assert.equal(p.starts,undefined);assert.deepEqual(fs.readFileSync(settings),before);
+ io.findAnnotationRef=find;
+ assert.equal((await p.setupStatus()).ok,true);
+ await p.activate();
+ assert.equal(p.starts,1);
 });
 test('recheck dependency and occupied destination before installation',async t=>{
  const {make,vault}=await fixture(t),p=make();

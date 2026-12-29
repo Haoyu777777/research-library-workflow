@@ -1,12 +1,25 @@
 const MARKER='research-library-workflow';
+// A class method may be inherited. Check that the instance can be wrapped
+// without writing to PDF++ during setup or disturbing another plugin's hook.
+function canWrap(io,key){
+ for(let obj=io;obj;obj=Object.getPrototypeOf(obj)){
+  const descriptor=Object.getOwnPropertyDescriptor(obj,key);
+  if(!descriptor)continue;
+  if(!Object.hasOwn(descriptor,'value'))return false;
+  return descriptor.writable&&(obj===io||Object.isExtensible(io));
+ }
+ return Object.isExtensible(io);
+}
 // Check the operations used by the annotation writer before creating any files.
-function pdfCompatible(plus){
+function pdfCompatible(plus,expected){
  try{
   const highlight=plus?.lib?.highlight,io=highlight?.writeFile?.getPdfIo();
   const methods=['read','process','addAnnotation','getContentsFromAnnotation',
-   'setContentsToAnnotation','setAuthorToAnnotation'];
-  return !!plus?.settings&&typeof plus.saveSettings==='function'&&
+   'setContentsToAnnotation','setAuthorToAnnotation','deleteAnnotation','findAnnotationRef'];
+  return !!plus?.settings&&typeof plus.saveSettings==='function'&&typeof plus.lib.isEditable==='function'&&
+   io===(expected||highlight.writeFile.getPdfIo())&&
    methods.every(key=>typeof io?.[key]==='function')&&
+   canWrap(io,'process')&&canWrap(io,'deleteAnnotation')&&
    typeof highlight?.geometry?.rectsToQuadPoints==='function'&&
    typeof highlight?.geometry?.mergeRectangles==='function'&&
    typeof plus.lib.copyLink?.getPageAndTextRangeFromSelection==='function';

@@ -1,3 +1,4 @@
+const yamlHeader=require('./front-matter');
 const {submitOnEnter}=require('./accessibility');
 const discover=require('./library-discovery');
 const libraryWrites=require('./library-writes');
@@ -5,7 +6,7 @@ const {Modal,Setting,Notice,parseYaml}=require('obsidian');
 const {randomUUID}=require('crypto');
 const ResultLayout=require('./result-layout');
 const types={definition:'Definition',lemma:'Lemma',theorem:'Theorem',corollary:'Corollary',proposition:'Proposition',proof:'Proof idea'};
-const metadata=raw=>parseYaml(raw.match(/^\uFEFF?---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/)?.[1]||'')||{};
+const metadata=raw=>parseYaml(raw.match(yamlHeader)?.[1]||'')||{};
 
 class SaveResultModal extends Modal {
  constructor(workflow,source){super(workflow.app);this.workflow=workflow;this.source=source;this.saving=false;this.closed=false;this.id=randomUUID();this.controller=new AbortController();}
@@ -35,9 +36,13 @@ class SaveResultModal extends Modal {
 module.exports=class ResultWorkflow {
  constructor(plugin){this.plugin=plugin;this.app=plugin.app;this.saves=new Map();}
  open(source={}){const modal=new SaveResultModal(this,source);modal.open();return modal;}
- async context(source){const p=this.plugin,file=discover(p).scope.contains(source?.path)?this.app.vault.getAbstractFileByPath(source.path):null,m=file?.extension==='md'?metadata(await this.app.vault.read(file)):source||{};
+ async context(source){
+  const p=this.plugin,lib=discover(p),path=source?.path;
+  const file=lib.scope.contains(path)?this.app.vault.getAbstractFileByPath(path):null;
+  const m=file?.extension?.toLowerCase()==='md'?metadata(await this.app.vault.read(file)):source||{};
+  if(file&&!lib.current(file,path))throw Error('The source moved. Reopen Save a result.');
   if(['research-annotation','imported-annotation'].includes(m.type)&&file){const snapshot=await p.transcription.snapshot(file);return {snapshot,title:snapshot.title,kind:snapshot.kind,projects:snapshot.projects,reference:snapshot.reference,page:snapshot.page,sourceLink:snapshot.sourceLink};}
-  const reference=discover(p).scope.isReference(file?.path)?file:p.references().find(f=>(m.source_pdf||file?.extension==='pdf'&&file.path)&&p.paperInfo(f).path===(m.source_pdf||file.path)),projects=p.projects.ids(m),project=m.project_id||p.projects.active();
+  const reference=discover(p).scope.isReference(file?.path)?file:p.references().find(f=>(m.source_pdf||file?.extension?.toLowerCase()==='pdf'&&file.path)&&p.paperInfo(f).path===(m.source_pdf||file.path)),projects=p.projects.ids(m),project=m.project_id||p.projects.active();
   return {title:'',kind:'theorem',projects:projects.length?projects:project&&project!=='*'?[project]:[],reference:reference?.path||'',page:m.source_page||'',sourceLink:m.source_link||null};
  }
  async save(form){if(this.saves.has(form.id))return this.saves.get(form.id);const job=this.performSave(form);this.saves.set(form.id,job);try{return await job;}catch(e){this.saves.delete(form.id);throw e;}}
@@ -45,12 +50,33 @@ module.exports=class ResultWorkflow {
   if(signal?.aborted)throw Error('Result save cancelled.');
   const p=this.plugin;if(!id||!String(title||'').trim())throw Error('Enter a result title.');if(!['direct','adaptation'].includes(usage)||!types[kind])throw Error('Choose a result type and usage.');
   if(!p.projects.all().some(item=>item.id===project))throw Error('Choose a research project.');
-  const file=discover(p).scope.isReference(reference)&&this.app.vault.getAbstractFileByPath(reference),m=file?metadata(await this.app.vault.read(file)):{};if(!file||!discover(p).scope.isReference(file.path))throw Error('Choose a saved paper.');
-  const paper=p.paperInfo(file);if(!paper.file)throw Error('The source PDF is unavailable locally.');const number=Number(page);if(!Number.isInteger(number)||number<1)throw Error('Enter a positive PDF page number.');
-  const count=await p.pdfAnnotations.io.read(paper.file,doc=>doc.getPageCount());if(number>count)throw Error('Enter a PDF page between 1 and '+count+'.');
+  const lib=discover(p),file=lib.scope.isReference(reference)&&this.app.vault.getAbstractFileByPath(reference);
+  if(!file)throw Error('Choose a saved paper.');
+  const changed='The paper changed or moved. Reopen Save a result.';
+  const raw=await this.app.vault.read(file),m=metadata(raw);
+  if(!lib.current(file,reference))throw Error(changed);
+  if(!lib.validSources(m))throw Error(changed);
+  const paper=p.paperInfo(file,m);if(!paper.file)throw Error('The source PDF is unavailable locally.');
+  const check=()=>{
+   if(signal?.aborted||p.disposed||discover(p)!==lib||!lib.current(file,reference)||!lib.current(paper.file,paper.path))
+    throw Error(changed);
+  };
+  check();
+  const number=Number(page);if(!Number.isInteger(number)||number<1)throw Error('Enter a positive PDF page number.');
+  const io=p.pdfAnnotations.io??p.pdfAnnotations.install();
+  const count=await io.read(paper.file,doc=>doc.getPageCount());
+  check();
+  if(number>count)throw Error('Enter a PDF page between 1 and '+count+'.');
   let snapshot=context.snapshot,current;
   if(snapshot){if(snapshot.reference!==reference||snapshot.pdfPath!==paper.path||snapshot.page!==number)throw Error('The selected paper or page differs from the captured passage. Reopen Save a result from that passage.');current=await p.transcription.validateSnapshot(snapshot);}
-  const version=await p.pdfAnnotations.versionFor(paper.file);if(snapshot&&version!==snapshot.version)throw Error('The PDF version changed. Reopen Save a result from the current passage.');const sourceLink=snapshot?current.sourceLink:paper.path+'#page='+number;
+  check();
+  const version=await p.pdfAnnotations.versionFor(paper.file);
+  check();
+  if(!version||m.source_sha256&&version!==m.source_sha256||snapshot&&version!==snapshot.version)
+   throw Error('The PDF version changed. Reopen Save a result from the current passage.');
+  if(await this.app.vault.read(file)!==raw)throw Error(changed);
+  check();
+  const sourceLink=snapshot?current.sourceLink:paper.path+'#page='+number;
   const localOnly=discover(p).scope.isPrivate({file,m,pdfPath:paper.path})||discover(p).scope.isPrivate(snapshot)||discover(p).scope.isPrivate(current);
   const fields={type:'research-result',id,title:title.trim(),kind,project,projects:[project],origin:'user',selection:'accepted',transcription_status:'unchecked',mathematical_status:'not-verified',result_usage:usage,result_layout:2,source_pdf:paper.path,source_sha256:version,source_page:number,source_link:sourceLink,reference,...(snapshot?{source_annotation:snapshot.path,...(snapshot.stableMarker?{source_annotation_marker:snapshot.stableMarker}:{}),excerpt_image:snapshot.imagePath,source_image_sha256:snapshot.imageHash}:{}),...(localOnly?{local_processing_only:true,source_kind:m.record_kind||'draft'}:{})};
   // Source statement stays blank until the user writes/transcribes it. Captured

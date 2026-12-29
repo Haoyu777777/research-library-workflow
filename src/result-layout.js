@@ -1,6 +1,6 @@
 // Preserve populated research sections; start new result notes with only the essentials.
 const optional=new Set(['Assumptions and conventions','My understanding','Modified statement and assumptions','My proof or argument','Open questions']);
-const frontPattern=/^\uFEFF?---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/;
+const frontPattern=require('./front-matter');
 function preserveEol(raw,text){return raw.includes('\r\n')?text.replace(/\r?\n/g,'\r\n'):text;}
 function compact(raw){
  const front=raw.match(frontPattern)?.[0]||'',body=raw.slice(front.length);
@@ -43,6 +43,31 @@ function published(raw){return section(raw,'Published statement')||section(raw,'
 const draftHeadings=['Proposed statement','Changed assumptions','Proof changes'];
 function sourceLinks({sourceLink,reference}){
  return [sourceLink&&'[['+sourceLink+'|Original passage]]',reference&&'[['+reference+'|Paper details]]'].filter(Boolean).join(' · ');
+}
+// Change only the generated pair of links. Keep custom prose, fenced
+// examples, the captured image, YAML spelling and every newline intact.
+function restoredPassage(raw,m,next,resolves){
+ const header=raw.match(frontPattern)?.[0],old=m.source_link;
+ if(!header||!old||old===next)return raw;
+ const rows=sections(raw).filter(h=>h.level===2&&h.title==='Source');
+ if(rows.length!==1)return raw;
+ const lines=raw.split('\n'),row=rows[0];
+ let at=row.start+1;
+ while(at<row.end&&!lines[at].trim())at++;
+ if(at>=row.end||!old.startsWith(m.source_pdf+'#')||!next.startsWith(m.source_pdf+'#'))return raw;
+ // Obsidian can shorten a generated wikilink when moving the paper.
+ // Keep its spelling only if the vault still resolves it to the same file.
+ const pair=lines[at].trimEnd().match(/^\[\[([^#|\]]+)(#[^|\]]+)\|Original passage\]\](?: · \[\[([^#|\]]+)\|Paper details\]\])?$/);
+ const same=(name,path)=>name===path||!!(name&&path&&resolves?.(name,path));
+ if(!pair||pair[2]!==old.slice(m.source_pdf.length)||!same(pair[1],m.source_pdf)||!same(pair[3],m.reference||undefined))return raw;
+ const keys=[...header.matchAll(/^source_link:[ \t]*(.*)$/gm)];
+ if(keys.length!==1)return raw;
+ const key=keys[0],value=key[1].trimEnd();
+ if(![old,JSON.stringify(old),"'"+old+"'"].includes(value)||!value.includes(old))return raw;
+ const index=header.slice(0,key.index).split('\n').length-1;
+ lines[index]=lines[index].replace(old,()=>next);
+ lines[at]=lines[at].replace(pair[2],()=>next.slice(m.source_pdf.length));
+ return lines.join('\n');
 }
 function createWorkspace({title,text='',image,sourceLink,reference,usage='direct'}){
  const body='# '+title+'\n\n```research-library\nresult\n```\n\n## Statement\n\n'+text.trim()+'\n\n## My work\n\n## Source\n\n'+sourceLinks({sourceLink,reference})+'\n'+(image?'\n![['+image+']]\n':'');
@@ -92,7 +117,7 @@ function normalizeResult(raw,m,usage=m.result_usage||'direct'){
  if(!front)throw Error('Missing result metadata.');
  const body=raw.slice(front[0].length),next=usage==='adaptation'?adapt(body,m):upgrade(body,m);
  const header=front[0].replace(/^(?:result_usage|result_layout):.*(?:\r?\n|$)/gm,'');
- return header.replace(/\r?\n---(?:\r?\n|$)$/,'\nresult_layout: 2\nresult_usage: "'+usage+'"\n---\n')+next;
+ return header.replace(/\r?\n---[ \t]*(?:\r?\n|$)$/,'\nresult_layout: 2\nresult_usage: "'+usage+'"\n---\n')+next;
 }
 function usageSummary(m){return m.result_usage==='adaptation'?'Your adaptation · Draft':m.result_usage==='direct'?'Use directly':'';}
-module.exports={compact,create:createWorkspace,normalizeResult,sections,section,published,proposed,createWorkspace,adapt,usageSummary};
+module.exports={compact,create:createWorkspace,normalizeResult,sections,section,published,proposed,createWorkspace,adapt,usageSummary,restoredPassage};

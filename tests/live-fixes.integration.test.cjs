@@ -490,6 +490,43 @@ test('registered Result view preserves unchanged controls, updates status and op
  child.unload();
 });
 
+test('mixed-case Markdown enforces the saved PDF edition before opening a passage',async()=>{
+ const {p,file,pdf,files,opened}=passageFixture();
+ files.delete(file.path);
+ file.extension='Md';file.path='Work/Study/Results/Moons.Md';files.set(file.path,file);
+ file.m.source_sha256='other-edition';
+ await assert.rejects(p.openPdf(pdf.path+'#page=3',file.path),/different saved PDF version/);
+ assert.deepEqual(opened,[]);
+ file.m.source_sha256='orbit-v1';
+ await p.openPdf(pdf.path+'#page=3',file.path);
+ assert.deepEqual(opened,[[pdf.path,'#page=3']]);
+});
+test('uppercase Markdown references are available for citations only in the active library',()=>{
+ const {p,files,pdf}=passageFixture();
+ const paper={extension:'MD',path:'Work/Study/References/Orbit.MD',m:{source_pdf:pdf.path}};
+ files.set(paper.path,paper);p.fields=f=>f.m;
+ assert.equal(p.referenceFor(paper.path),paper);
+ assert.equal(p.referenceFor('References/Orbit.MD'),null);
+});
+test('passage lookup skips a later mixed-case annotation that moved outside while reading an earlier candidate',async()=>{
+ const {p,file,pdf,files,opened}=passageFixture(),vault=p.app.vault;
+ file.m.excerpt_image='Work/Study/Assets/Excerpts/Moon.PNG';
+ const notes=['First','Second'].map(name=>({path:'Work/Study/Annotations/'+name+'.Md',extension:'Md',m:{}}));
+ for(const f of notes)files.set(f.path,f);
+ vault.getMarkdownFiles=()=>notes;
+ const reads=[],read=vault.read;
+ p.fields=f=>{reads.push(f.path);return f.m;};
+ vault.read=async f=>{
+  reads.push(f.path);
+  if(f===notes[0]){
+   files.delete(notes[1].path);notes[1].path='Other/Second.Md';files.set(notes[1].path,notes[1]);
+  }
+  return read(f);
+ };
+ await p.openPdf(pdf.path+'#page=3',file.path);
+ assert(reads.includes(notes[0].path));assert(!reads.includes(notes[1].path));
+ assert.deepEqual(opened,[[pdf.path,'#page=3']]);
+});
 test('passage navigation refuses missing and mismatched saved PDF versions',async()=>{
  const {p,file,pdf,files,opened}=passageFixture();
  const open=()=>p.openPdf(file.m.source_pdf+'#page=3',file.path);
@@ -523,6 +560,61 @@ test('annotation focus stops before reading bytes if the PDF leaves the library 
  assert.equal(reads,0);
 });
 
+test('opening a passage reveals clipped highlights without scrolling a visible or stale layer',async()=>{
+ for(const mode of ['offscreen','partial','visible','stale','switched','detached','wide','scrollbar','vertical']){
+  const {p,file,pdf}=passageFixture(),bytes=Buffer.from('fictional moon pages');
+  const reader={view:{file:pdf},openFile:async()=>{}};
+  p.readingLeaf=()=>reader;
+  p.app.vault.readBinary=async()=>bytes;
+  p.app.workspace.activeLeaf=reader;
+  const container={scrollLeft:560,scrollTop:100,isConnected:true,
+   getBoundingClientRect:()=>({left:10,right:360,top:20,bottom:420,width:350,height:400})};
+  if(mode==='scrollbar')Object.assign(container,{clientWidth:335,clientLeft:0,clientHeight:385});
+  const left=mode==='partial'?290:mode==='scrollbar'?178:mode==='visible'||mode==='vertical'?65:-330;
+  const width=mode==='wide'?419:180,top=mode==='vertical'?390:80;
+  const mark={isConnected:mode!=='detached',getBoundingClientRect:()=>({
+   left,right:left+width,top,bottom:top+50,width,height:50})};
+  const layer={getAnnotation:id=>id==='blue'?{container:mark}:null};
+  const page={div:{dataset:{loaded:'true'}},annotationLayer:{annotationLayer:layer}};
+  const pdfViewer={container,getPageView:()=>page},pdfDocument={getData:async()=>bytes};
+  reader.view.viewer={child:{pdfViewer:{pdfDocument,pdfViewer},highlightAnnotation(){
+   if(mode==='stale')page.annotationLayer.annotationLayer=null;
+   if(mode==='switched')p.app.workspace.activeLeaf={};
+  }}};
+  await p.openPdf(pdf.path+'#page=3&annotation=blue',file.path);
+  const after=left+560-container.scrollLeft;
+  if(['offscreen','partial','scrollbar'].includes(mode))assert(after>=10&&after+width<=10+(container.clientWidth||350),mode);
+  else if(mode==='wide')assert.equal(after+width/2,185);
+  else assert.equal(container.scrollLeft,560,mode);
+  if(mode==='vertical')assert.equal(top+100-container.scrollTop+25,220);
+  else assert.equal(container.scrollTop,100);
+ }
+});
+test('delayed source navigation cannot take focus back from another pane or a newer request',async()=>{
+ for(const during of ['source','opening','reveal','return','hash','newer']){
+  const {p,file,pdf}=passageFixture(),w=p.app.workspace,editor={},other={},calls=[];
+  const bytes=Buffer.from('fictional orbit pages');
+  const reader={view:{file:pdf},openFile:async()=>{
+   calls.push('open');w.activeLeaf=during==='opening'?other:reader;
+  }};
+  w.activeLeaf=editor;p.readingLeaf=()=>reader;
+  w.revealLeaf=()=>{if(during==='reveal')w.activeLeaf=other;if(during==='return')w.activeLeaf=editor;};
+  w.setActiveLeaf=leaf=>{w.activeLeaf=leaf;};
+  const read=p.app.vault.read;
+  p.app.vault.read=async f=>{if(during==='source')w.activeLeaf=other;return read(f);};
+  p.app.vault.readBinary=async()=>bytes;
+  const page={div:{dataset:{loaded:'true'}},annotationLayer:{annotationLayer:{getAnnotation:()=>true}}};
+  reader.view.viewer={child:{pdfViewer:{pdfViewer:{getPageView:()=>page},pdfDocument:{getData:async()=>{
+   if(during==='hash')w.activeLeaf=other;
+   if(during==='newer')await p.openPdf(pdf.path+'#page=1',file.path);
+   return bytes;
+  }}},highlightAnnotation:()=>calls.push('highlight')}};
+  await p.openPdf(pdf.path+'#page=3&annotation=blue',file.path);
+  assert.equal(w.activeLeaf,during==='newer'?reader:during==='return'?editor:other,during);
+  assert.equal(calls.includes('highlight'),false,during);
+  if(during==='source')assert.deepEqual(calls,[]);
+ }
+});
 test('annotation focus only targets the reader that still displays the validated document',async()=>{
  for(const switchFile of [false,true]){
   const {p,file,pdf}=passageFixture(),bytes=Buffer.from('fictional moon pages'),focused=[];

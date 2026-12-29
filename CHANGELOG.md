@@ -1,5 +1,59 @@
 # Changelog
 
+## Unreleased
+
+### Reading, writing and restoring a library
+
+- Capture an idea or open question with Quick note. Link it to a PDF passage, page or result, choose a project and resume an unfinished note during the session.
+- Open an imported PDF directly with Save and read. Keep a result visible while writing a linked note and copy its checked source statement with a LaTeX citation.
+- Check an extracted folder backup against its manifest and restore its files and recovery history into an empty vault from setup.
+
+### Comments, recovery and backups
+
+- Keep text after an empty properties block in the note body, even when another divider follows. Preserve a UTF-8 byte order mark and Windows line endings when changing properties such as a review pin.
+- Use the PDF selection in the window where you made it. Follow linked marks in a separate window and let saves finish when the window closes.
+- Protect pending comments saved by 0.5.1 when the PDF popup changed independently. Leave uncertain edits for individual review.
+- Preserve an existing PDF recovery copy if two saves select the same filename.
+- Reconnect the PDF++ deletion confirmation and recovery safeguards after PDF++ reloads. Stop saves that still refer to a previous editor.
+- Pause instead of overwriting a PDF popup edited separately while its note was open. Compare the two texts before choosing whether to replace the PDF comment.
+- Preserve independent popup edits and clears through deletion and Undo. Check pending writing against the restored popup before syncing it.
+- Refuse to overwrite a backup or manifest claimed by another writer. Shorten long backup filenames while preserving the vault name inside the archive.
+
+- Verify original paths, file identities and contents after interrupted moves. Show unexpected filenames during shared library recovery and check for remaining copies. Preserve code examples in notes with Windows line endings.
+- Save Unicode filenames in portable macOS ZIPs and verify each backup with a separate system reader.
+- Respect PDF++ warnings for backlinked marks. When Undo changes a highlight’s PDF identifier, refresh matching generated result links and preserve the saved image and writing.
+- Keep a newer note or PDF edit when comment synchronization runs late. Distinguish an empty comment from a failed read and preserve text inside fenced code blocks.
+- Keep pending updates through staged renames. Stop when a move would merge two recovery records. Check that a PDF recovery copy is still the original before removing it.
+- Recheck recovery records during folder backup verification. Preserve saved editions for uppercase Markdown paths and reject linked journals and linked files in dedicated backups.
+- Preserve a naming journal changed on another device. Process rapid moves in order and keep recovery paths together if an editor refuses a link update.
+- Leave independent PDF comments alone during metadata edits. Defer sync when editing resumes and cancel stale retries if a note is replaced.
+- Verify recovery copies at their final location. Reject redirected settings and backup folders, preserve replaced staging files and give simultaneous backups distinct names.
+
+### Desktop and first use
+
+- Wait briefly for an enabled PDF++ to finish starting before showing the compatibility warning on launch.
+- Check that a citation reply matches the requested DOI or arXiv identifier and version. Keep manual edits when a reply is invalid.
+- Reject a transcription reply that names a different local model from the one you selected.
+- Keep the editor focused if you return to it while a PDF link is opening.
+- Use the Home keyboard shortcuts in the fictional example. Keep search text during input composition and restore keyboard focus when rechecking setup.
+- Retry a failed index in Mathematical search or Review settings. Keep the search query, focus and expanded notes when PDF matches arrive.
+- Match highlights to comments by page and identity in a single pass. Stop scanning subsequent pages when a search closes and release PDF.js workers after failed loads.
+- Navigate Home sections with the arrow keys, Home and End. Ignore repeated, modified and composition Enter events when creating a notebook note.
+
+- Keep folders selected after creating them with combining accents. Use Obsidian’s spelling when moving papers and updating links.
+- Crop excerpts along the displayed text on rotated pages. Bring clipped highlights into view at the current zoom.
+- Suggest separate author names when the printed byline or XMP creator list supports the split. Keep the embedded byline available for review.
+- Handle mixed-case PDF and Markdown paths in reading, citations, results, export and recovery. Check Windows backup and recovery paths before use.
+- Improve title-page author suggestions, explain how to finish folder setup with PDF++ and offer **Show all projects** when the current project has no papers.
+- Keep keyboard focus visible on narrow Home tabs. Skip the Related research shortcut if the destination has closed or left the library.
+- Check the source and local model again before generation. Ask before replacing transcription edits and ignore late replies after cancellation or closure.
+- Stop result saves if the PDF edition changes. Check for moved sources during export, use saved paper details when the metadata cache is behind and exclude newly private papers from bibliography exports.
+- Check PDF++ editing and deletion support before setup. Reject incomplete model replies and recheck the source before saving a transcription.
+
+### Release checks
+
+- Stage and verify all new package files before publishing them. If another writer creates a conflicting file, roll back only the files still identified as ours.
+
 ## 0.5.1 — PDF recovery and search · macOS alpha
 
 ### PDF editing and recovery

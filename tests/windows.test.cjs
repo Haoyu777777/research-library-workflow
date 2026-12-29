@@ -61,6 +61,16 @@ test('Long Unicode stems leave space for comments, edition and collision suffix'
  const found={path:'ABC.md'};
  assert.equal(D.lookup({getAbstractFileByPath:()=>null,getAbstractFileByPathInsensitive:()=>found},'abc.md'),found);
 });
+test('backup labels include the platform path budget and never split a surrogate pair',()=>{
+ const destination='C:\\'+'a'.repeat(110);
+ const suffix=' - before 0.5.1 - 2026-01-02T03-04-05-000Z-02da5aae.zip.'+'1'.repeat(27)+'.partial.json';
+ const label=D.backupLabel('🪐'.repeat(120),destination,suffix);
+ assert(label.length>0&&destination.length+1+label.length+suffix.length<=240);
+ assert.equal(Buffer.from(label).toString(),label);
+ assert.throws(()=>D.backupLabel('Orbit',destination.repeat(2),suffix),/shorter/);
+ const mac=D.backupLabel('春'.repeat(180),'/tmp/orbit',suffix,'darwin');
+ assert(mac.length>0&&Buffer.byteLength(mac+suffix)<=255);
+});
 test('Use the system archive tool with literal arguments and stop on failure',async()=>{
  const calls=[];
  const archive=win('backup-archive',{path:path.win32,child_process:{execFile:(...a)=>{calls.push(a);a[3]();}}});
@@ -91,6 +101,54 @@ test('ZIP restore preserves hidden settings and Unicode in an isolated workspace
  await restore();
  assert.equal(fs.readFileSync(input,'utf8'),'∆\r\n');
 });
+test('macOS backups mark UTF-8 names in both ZIP headers and restore with an independent reader',
+ {skip:process.platform!=='darwin'},async t=>{
+ const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'rl-utf8-'));
+ t.after(()=>fs.rmSync(tmp,{recursive:true,force:true}));
+ const {execFileSync}=require('node:child_process');
+ for(const shared of [false,true]){
+  const root='-Orbit & '+(shared?'Shared':'Dedicated'),folder=path.join(tmp,root);
+  const zip=folder+'.partial';
+  const names=['p0003 - Highlight — 日月山川.md','Cafe\u0301/byline δ.md','Café.pdf','.obsidian/local.json'];
+  for(const name of names){
+   const file=path.join(folder,name);
+   fs.mkdirSync(path.dirname(file),{recursive:true});
+   fs.writeFileSync(file,'Orbit '+name+'\r\n');
+  }
+  const restore=await require('../src/backup-archive').create(folder,zip,shared);
+  execFileSync('python3',['-B','-c',String.raw`
+import sys, zipfile
+with open(sys.argv[1], 'rb') as stream, zipfile.ZipFile(sys.argv[1]) as archive:
+ files = {entry.filename: entry for entry in archive.infolist() if not entry.is_dir()}
+ assert set(files) == {sys.argv[2]+'/'+name for name in sys.argv[3:]}, list(files)
+ for name in sys.argv[3:]:
+  entry = files[sys.argv[2]+'/'+name]
+  assert archive.read(entry) == ('Orbit '+name+'\r\n').encode()
+  if name.isascii(): continue
+  stream.seek(entry.header_offset + 6)
+  assert entry.flag_bits & 0x800 and int.from_bytes(stream.read(2), 'little') & 0x800
+`,zip,root,...names]);
+  fs.rmSync(folder,{recursive:true});
+  await restore();
+  for(const name of names)assert.equal(fs.readFileSync(path.join(folder,name),'utf8'),'Orbit '+name+'\r\n');
+ }
+});
+test('the native system reader preserves a small ZIP64 entry with Unicode and CRLF',
+ {skip:!['win32','darwin'].includes(process.platform)},t=>{
+ const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'rl-orbit-zip64-'));
+ t.after(()=>fs.rmSync(tmp,{recursive:true,force:true}));
+ const zip=path.join(tmp,'orbit.zip'),name='Orbit/Café 日月.MD';
+ const {execFileSync}=require('node:child_process');
+ execFileSync(process.platform==='win32'?'python':'python3',['-B','-c',String.raw`
+import sys, zipfile
+with zipfile.ZipFile(sys.argv[1],'w') as archive:
+ with archive.open(sys.argv[2],'w',force_zip64=True) as stream:
+  stream.write('Orbit\r\n日月\r\n'.encode('utf-8'))
+`,zip,name]);
+ if(process.platform==='darwin')execFileSync('/usr/bin/ditto',['-x','-k',zip,tmp]);
+ else execFileSync(D.archiveTool(process.env.SystemRoot),['-xf',zip],{cwd:tmp});
+ assert.equal(fs.readFileSync(path.join(tmp,name),'utf8'),'Orbit\r\n日月\r\n');
+});
 test('Windows exports and edits LaTeX without exposing or running a compiler',async()=>{
  const buttons={},saved=new Map(),source={path:'Exports/Example/main.tex',name:'main.tex'};
  const vault={adapter:{list:()=>({folders:[],files:[]})},createFolder(){},create:(f,s)=>saved.set(f,s),
@@ -116,6 +174,22 @@ test('drive-relative LOCALAPPDATA cannot redirect backups or PDF recovery',async
  assert.equal(D.backupFolder(home,'D:relative',false),D.backupFolder(home,null,false));
  const checkpoint=win('pdf-checkpoint',{path:path.win32},'\nprocess.env.LOCALAPPDATA="D:relative";');
  await assert.rejects(checkpoint.directory('C:\\Vault','',true),/Cannot verify/);
+});
+test('Windows recovery paths cannot depend on the current drive',async()=>{
+ const home='C:\\Orbit';
+ for(const local of ['\\Storage','/Storage','\\\\Orbit-host']){
+  for(const upgrade of [false,true]){
+   const dest=D.backupFolder(home,local,upgrade);
+   assert.equal(dest,D.backupFolder(home,null,upgrade));
+   assert.equal(path.win32.resolve('C:\\App',dest),path.win32.resolve('D:\\App',dest));
+  }
+  const fs={promises:{realpath:async()=>assert.fail('ambiguous path reached disk')}};
+  const checkpoint=win('pdf-checkpoint',{path:path.win32,fs},'\nprocess.env.LOCALAPPDATA='+JSON.stringify(local)+';');
+  await assert.rejects(checkpoint.directory('C:\\Vault','',true),/Cannot verify/);
+ }
+ for(const local of ['D:\\Storage','\\\\Orbit-host\\Users\\Local']){
+  assert.equal(D.backupFolder(home,local,false),path.win32.join(local,'Research Library Workflow','Backups'));
+ }
 });
 test('Windows paper and note paths leave room for a temporary rename stem',()=>{
  const vault={adapter:{getBasePath:()=> 'C:\\Vault'}};

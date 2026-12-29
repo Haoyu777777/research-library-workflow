@@ -12,12 +12,14 @@ class Element{
  createSpan(options){return this.createEl('span',options);}
  setText(text){this.text=text;}
  setAttribute(k,v){this.attrs[k]=v;}
+ addEventListener(key,fn){this['on'+key]=fn;}
  empty(){this.children=[];}
  addClass(){}
  focus(){this.focused=true;}
  all(){return [this,...this.children.flatMap(x=>x.all())];}
  read(){return this.all().map(el=>el.text).join(' ');}
  click(label){
+  if(this.tag==='button'&&label===undefined)return this.onclick();
   const found=this.all().filter(x=>x.tag==='button'&&x.read().trim().startsWith(label));
   assert.equal(found.length,1,label);assert(!found[0].disabled);return found[0].onclick();
  }
@@ -50,6 +52,21 @@ test('Example follows the selected passage, proof link and question without vaul
  assert.equal(p.exampleModal,null);assert.equal(page.read(),'');
  start.example(p);p.exampleModal.contentEl.click('Notebook');
  assert.match(p.exampleModal.contentEl.read(),/Open question/);
+ p.exampleModal.close();
+});
+test('Example navigation follows Home keyboard shortcuts and tracks the selected view',()=>{
+ const p={app:{}};
+ load('onboarding').example(p);
+ const nav=p.exampleModal.contentEl.all().find(el=>el.attrs['aria-label']==='Example views');
+ const [first,second]=nav.children,last=nav.children.at(-1);
+ const key=(el,key,extra={})=>{
+  el.ownerDocument={defaultView:{getComputedStyle:()=>({direction:'ltr'})}};
+  el.onkeydown({key,preventDefault(){},stopPropagation(){},...extra});
+ };
+ key(first,'ArrowRight',{isComposing:true});assert.equal(first.attrs['aria-pressed'],'true');
+ key(first,'ArrowRight');assert.equal(second.attrs['aria-pressed'],'true');assert(second.focused);
+ key(second,'End');assert.equal(last.attrs['aria-pressed'],'true');
+ key(last,'Home');assert.equal(first.attrs['aria-pressed'],'true');
  p.exampleModal.close();
 });
 test('Progress reflects actual comments, saved results and notebook links across projects',()=>{
@@ -103,6 +120,22 @@ test('Papers first steps survive reopening, hide on dismissal and return from Mo
  assert(Start.visible({app}));assert.match((await render()).read(),/0 of 4/);
  assert.deepEqual([...storage.values()],[true]);
 });
+test('An empty project links to all papers without silently switching projects or disclosing titles',async()=>{
+ const calls=[],jobs=[],el=new Element();
+ const p={app:{workspace:{trigger:name=>calls.push(name)}},libraryKind:'unread',libraryFolder:'Spirals',
+  projects:{active:()=>'orbit',all:()=>[{id:'orbit',title:'Orbits'}],contains:()=>false,paperFolders:()=>['Spirals'],select:async id=>calls.push(id)},
+  renderPaperCards:host=>host.createDiv({text:'No papers in this project yet.'}),
+  searchReview:{failures:new Map(),search:()=>[]},maintenance:{healthButton(){}},actionMenu(){},
+  run:fn=>jobs.push(fn()),button:(host,text,onclick)=>Object.assign(host.createEl('button',{text}),{onclick}),
+  paperImport:{open:(_,options)=>calls.push(options)}};
+ Home.render(p,el,el.createDiv(),[{basename:'Blue petals'}],{menu:[]});
+ await Promise.all(jobs);
+ assert.match(el.read(),/outside this project/);assert.doesNotMatch(el.read(),/Blue petals/);
+ assert.deepEqual(calls,[]);
+ el.click('Add paper');assert.deepEqual(calls.pop(),{project:'orbit',folder:'Spirals'});
+ el.click('Show all projects');await Promise.all(jobs);
+ assert.deepEqual(calls,['*','research-home-filter']);assert.equal(p.libraryFolder,'*');assert.equal(p.libraryKind,'*');
+});
 test('Current public download is consistent across the README and troubleshooting',()=>{
  for(const file of ['README.md','GUIDE.md']){
   const body=fs.readFileSync(require('node:path').join(__dirname,'..',file),'utf8');
@@ -148,6 +181,8 @@ test('Setup allows the demo but keeps the default welcome file and waits for exp
  el.click('Explore example');p.exampleModal.close();assert.deepEqual(calls,[]);
  await el.click('Preview folder');
  assert.match(el.read(),/Research Library is available/);
+ assert.match(el.read(),/enable PDF\+\+.*Back.*Preview folder/);
+ assert(!el.read().includes('Create library'));
  assert(!el.read().includes('Create my research library'));
  const input=el.all().find(x=>x.tag==='input');
  input.value='Slow';input.oninput();
@@ -159,9 +194,14 @@ test('Setup allows the demo but keeps the default welcome file and waits for exp
  assert.match(el.read(),/Choose another name/);
  assert(!el.read().includes('Stale result'));
  input.value='Work/New';input.oninput();
- await input.onkeydown({key:'Enter',preventDefault(){}});
+ for(const flag of [{keyCode:229},{isComposing:true},{metaKey:true},{defaultPrevented:true},{repeat:true}]){
+  await input.onkeydown({key:'Enter',preventDefault(){},stopPropagation(){},...flag});
+  assert(!el.read().includes('Work/New/Home.md'),'unexpected preview during composition or shortcut');
+ }
+ await input.onkeydown({key:'Enter',preventDefault(){},stopPropagation(){}});
  assert.match(el.read(),/Work\/New\/Home.md/);
  await el.click('Back');
+ assert(p.setupModal.titleEl.focused,'returning from preview must restore focus inside setup');
  assert.deepEqual(calls,[]);
  el.click('Show in Finder');assert.deepEqual(calls,[file]);
  p.setupStatus=async()=>({ok:true,ready:false,canPreview:true});

@@ -90,3 +90,10 @@ module.exports=function discovery(plugin){
  instances.set(plugin,value);
  return value;
 };
+
+// Setup starts in an empty vault. Before connecting the restored library,
+// reject any foreign or replaced files without reading their contents.
+module.exports.onlyRestoredFiles=function(vault,copies){
+ const expected=new Set(copies.map(c=>c.file)),actual=vault.getFiles();
+ return expected.size===copies.length&&actual.length===copies.length&&actual.every(f=>expected.delete(f));
+};

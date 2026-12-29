@@ -8,6 +8,10 @@ On **Home → Papers**, try **All projects**, **All items** and **All folders**.
 
 An item removed from a review sheet remains searchable. The removal notice's **Open note** returns directly to it. See [[Help/Search and review|Search and recall]].
 
+## The library index could not load
+
+Make sure your library files are available locally. Choose **Retry indexing** on Home, in **Mathematical search** or in **Review settings**. Mathematical search keeps your query. If a single note stays unavailable, check that it opens in Obsidian and that its properties are valid.
+
 ## I do not see Resolve question
 
 Use **More → Add question**, and type in **Questions to check** or an existing **Open questions** section. The control is hidden when that section is empty. Move the editing caret outside the managed block, or use **Ctrl+E or ⌘E** to read the note. Confirm that you opened the annotation/result, rather than its source PDF or paper note.
@@ -31,6 +35,14 @@ If the comment says **PDF highlight missing**, use **More → PDF highlight → 
 Check that the saved PDF is present locally, and use **Home → More → Library Health** for missing attachments. If you sync the vault, make the folder available offline. A physical PDF page number can differ from the printed page number.
 
 If the page is reloading, let it finish and retry **Open original passage**. A missing/deleted mark can leave a page link, and a changed PDF version can pause linked operations. Preserve the version you read rather than replacing it in place with another edition. For recovery, see [[Help/Backups and synchronization|Backups]].
+
+## PDF editing stopped after a plugin change
+
+Enable PDF++ in **Settings → Community plugins**. Run **Set up research library**, choose **Check again**, then **Open library**. If the editor still reports a change, finish saving your notes and reopen the vault before retrying.
+
+## The PDF comment differs from my note
+
+The PDF popup may have been edited separately. In **Replace the PDF comment?**, compare both texts. Choose **Cancel** to keep both while you decide. Copy any text you need into your note before choosing **Replace PDF comment**. See [[Help/Backups and synchronization]] for recovery options.
 
 ## The name or BibTeX is wrong or incomplete
 
@@ -67,7 +79,7 @@ Stop moving files and keep all copies, including the rename journal in the plugi
 - In a dedicated vault, keep `naming-journal.json` and the `_Naming staging` folder.
 - In a shared vault, keep `naming-journal-<hash>.json` and any temporary files named `rl-move-` followed by 16 hexadecimal characters and the original extension. These can be beside the files being renamed.
 
-Finish syncing, then reopen the vault and follow [[Help/Research library naming guide#If a move stops|the recovery steps]].
+Finish syncing, then reopen the vault and follow [[Help/Research library naming guide#If a move stops|the recovery steps]]. If the recovery dialog shows a **Last known location**, check that path as well as the original and destination paths. Keep both copies until you have compared them with the backup.
 
 ## Interrupted highlight update
 

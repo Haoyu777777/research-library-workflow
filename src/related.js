@@ -1,4 +1,5 @@
 const {Modal}=require('obsidian');
+const discover=require('./library-discovery');
 const Similarity=require('./similarity');
 const ResultStatus=require('./result-status');
 function group(e){
@@ -148,8 +149,10 @@ module.exports=class RelatedResearch{
  offerReturn(file,includePrivate,leaf){
   if(this.closed)return;
   this.dismiss();
-  const view=(leaf||this.p.app.workspace.activeLeaf).view;
-  const host=view.containerEl,content=host.querySelector(':scope > .view-content');
+  // Opening a preview can finish after a tab was closed or reused.
+  const view=leaf?.view,host=view?.containerEl,lib=discover(this.p);
+  if(!host?.isConnected||!view.file||!lib.current(view.file,view.file.path)||!lib.current(file,file.path))return;
+  const content=host.querySelector(':scope > .view-content');
   const bar=this.bar=host.createDiv({cls:'rl-related-return'});
   host.insertBefore(bar,content||host.firstChild);
   this.destination=view.file;
@@ -164,12 +167,12 @@ module.exports=class RelatedResearch{
  async open(file,includePrivate=false){
   const p=this.p,s=p.searchReview;await s.ready;
   if(this.closed)return;
-  if(file?.extension==='pdf'){
+  if(file?.extension?.toLowerCase()==='pdf'){
    const refs=p.references().filter(f=>p.fields(f).source_pdf===file.path);file=refs.length===1?refs[0]:null;
   }
   if(!file||p.app.vault.getAbstractFileByPath(file.path)!==file)throw Error('Open a paper, comment, saved result or active notebook entry.');
   const path=file.path;
-  if(file.extension==='md')await s.indexFile(file);
+  if(file.extension?.toLowerCase()==='md')await s.indexFile(file);
   if(this.closed||file.path!==path||p.app.vault.getAbstractFileByPath(path)!==file)return;
   const refs=s.references(),source=!s.failures.has(file.path)&&s.entry(file.path,refs);
   if(!Similarity.usable(source))throw Error('Open a paper, comment, saved result or active notebook entry.');

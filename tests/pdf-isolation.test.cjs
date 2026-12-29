@@ -20,10 +20,11 @@ function fixture(nested=false,extension='pdf'){
  const native={
   process(...args){calls.push(['save',this,...args]);return 'native save';},
   deleteAnnotation(...args){calls.push(['delete',this,...args]);return 'native delete';},
-  read(){assert.fail('Unexpected native document read');},findAnnotationRef(){}
+  read(){assert.fail('Unexpected native document read');},findAnnotationRef(){},addAnnotation(){},getContentsFromAnnotation(){},setContentsToAnnotation(){},setAuthorToAnnotation(){}
  };
  const original={...native};
- const plus={settings:Object.freeze({warnEveryAnnotationDelete:false}),lib:{highlight:{writeFile:{getPdfIo:()=>native}}}};
+ const plus={settings:Object.freeze({warnEveryAnnotationDelete:false}),saveSettings(){},lib:{isEditable:()=>true,
+  highlight:{writeFile:{getPdfIo:()=>native},geometry:{rectsToQuadPoints(){},mergeRectangles(){}}},copyLink:{getPageAndTextRangeFromSelection(){}}}};
  const plugin={app:{vault,plugins:{plugins:{'pdf-plus':plus}}},fields:f=>f.m,
   register:f=>dispose.push(f),run:f=>f(),libraryScope:nested?inFolder('Work/Library'):undefined};
  const owner=plugin.pdfAnnotations=new Owner(plugin);
@@ -32,6 +33,38 @@ function fixture(nested=false,extension='pdf'){
  const io=owner.install();
  return {plugin,owner,io,root,paper,other,native,original,reference,files,add,calls,plus,dispose};
 }
+test('excerpt crops use displayed line direction for all right-angle rotations and offset boxes',async t=>{
+ const {document,window}=global;
+ t.after(()=>{
+  if(document===undefined)delete global.document;else global.document=document;
+  if(window===undefined)delete global.window;else global.window=window;
+ });
+ global.document={createElement:()=>({getContext:()=>({})})};
+ global.window={pdfjsLib:{AnnotationMode:{ENABLE:1}}};
+ for(const rotate of [0,90,180,270]){
+  const swapped=rotate%180!==0,sign=rotate===90||rotate===180?-1:1;
+  const coords=(a,b,c,d)=>swapped?[b,a,d,c]:[a,b,c,d];
+  let crop;
+  const item=base=>({str:'Neighbor',height:10,fontName:'Moon',
+   transform:[0,0,...coords(0,10*sign,82,base)]});
+  const page={rotate,view:coords(18,18,774,594),
+   getTextContent:async()=>({styles:{Moon:{ascent:.8,descent:-.2}},items:[
+    item(sign>0?306:312),item(sign>0?363:369)
+   ]}),
+   getViewport:({scale})=>({convertToViewportRectangle:r=>{
+    crop=r;return coords(...r).map(value=>scale*value);
+   }}),render:()=>({promise:Promise.resolve()})};
+  const canvas=await Flow.prototype.excerptCanvas(page,coords(72,318,208,357));
+  assert.equal(crop[swapped?0:1],315);
+  assert.equal(crop[swapped?2:3],360);
+  assert(canvas.width>canvas.height*2);
+  assert(canvas.height>=99&&canvas.height<=101);
+  assert.deepEqual(coords(...crop).slice(0,2),[50,315]);
+  if(swapped)assert.equal(crop[3],230,'Do not include a diagram in the next column');
+  await Flow.prototype.excerptCanvas(page,null);
+  assert.deepEqual(crop,page.view);
+ }
+});
 test('external PDF++ operations preserve receiver, arguments, results and preferences',()=>{
  for(const nested of [true,false]){
   const h=fixture(nested),{native,calls,root,other}=h;
@@ -106,6 +139,46 @@ test('unrelated menus, reused toolbars and orphan links stay isolated',()=>{
  assert(!sync.linkFor({path:root+'Annotations/A.md'},{...m,source_pdf:other.path}));
  assert(sync.linkFor({path:root+'Annotations/A.md'},m));
 });
+test('a running vault rebinds PDF++ after disable and reload and rejects stale work',async()=>{
+ const {owner,plugin,plus,native,io,original,paper,dispose}=fixture();
+ const deps=plugin.app.plugins.plugins,cleanup=dispose.length;
+ delete deps['pdf-plus'];
+ assert.throws(()=>owner.install(),/PDF\+\+/);
+ await assert.rejects(owner.deletions.inspect(paper),/Enable PDF\+\+/);
+ assert.equal(native.process,original.process);
+ assert.equal(native.deleteAnnotation,original.deleteAnnotation);
+ for(const sameInstance of [false,true]){
+  const replacement={...original};
+  const current=sameInstance?deps['pdf-plus']:{...plus,lib:{...plus.lib,highlight:{...plus.lib.highlight}}};
+  current.lib.highlight.writeFile={getPdfIo:()=>replacement};
+  deps['pdf-plus']=current;
+  const next=owner.install();
+  assert.notEqual(next,io);assert.equal(owner.plus,current);
+  assert.notEqual(replacement.process,original.process);
+  assert.notEqual(replacement.deleteAnnotation,original.deleteAnnotation);
+  assert.equal(owner.install(),next);
+  assert.equal(dispose.length,cleanup);
+  await assert.rejects(io.process(paper,()=>{}),/editor changed/i);
+  assert.throws(()=>io.read(paper,()=>{}),/editor changed/i);
+ }
+ const fresh=deps['pdf-plus'].lib.highlight.writeFile.getPdfIo();
+ for(const fn of dispose.reverse())fn();
+ assert.equal(fresh.process,original.process);
+ assert.equal(fresh.deleteAnnotation,original.deleteAnnotation);
+});
+test('an incompatible replacement or rejected deletion hook leaves no half-installed writer',()=>{
+ const {owner,plugin,plus,original}=fixture();
+ for(const broken of ['missing','setter','ignored']){
+  let next={...original};
+  if(broken==='missing')delete next.addAnnotation;
+  else if(broken==='ignored')next=new Proxy(next,{set:(obj,key,value)=>key==='deleteAnnotation'||Reflect.set(obj,key,value)});
+  else Object.defineProperty(next,'deleteAnnotation',{get:()=>original.deleteAnnotation,set(){}});
+  plugin.app.plugins.plugins['pdf-plus']={...plus,lib:{...plus.lib,highlight:{...plus.lib.highlight,writeFile:{getPdfIo:()=>next}}}};
+  assert.throws(()=>owner.install(),/PDF\+\+/);
+  assert.equal(next.process,original.process);
+  assert.equal(next.deleteAnnotation,original.deleteAnnotation);
+ }
+});
 test('unloading restores PDF++ and leaves any subsequent plugin hooks intact',()=>{
  for(const replaced of [false,true]){
   const {native,original,dispose}=fixture();
@@ -116,10 +189,42 @@ test('unloading restores PDF++ and leaves any subsequent plugin hooks intact',()
   assert.equal(native.deleteAnnotation,original.deleteAnnotation);
  }
 });
+function deletionDialog(plugin,file,title='PDF++: delete annotation'){
+ const modal={querySelector:sel=>sel==='.modal-title'?{textContent:title}:null};
+ const button={closest:sel=>sel==='.modal'?modal:sel==='button.mod-warning'?button:null};
+ const win={event:{type:'click',target:button}};
+ plugin.app.workspace={activeLeaf:{view:{file,containerEl:{ownerDocument:{defaultView:win}}}}};
+ return win;
+}
+test('PDF++ warning settings alone cannot authorize a direct deletion',async()=>{
+ for(const mode of ['no-dialog','backlink-only','other-dialog','other-pdf','not-clicked']){
+  const {plugin,owner,native,paper,other,plus}=fixture();
+  plus.settings={warnEveryAnnotationDelete:mode!=='backlink-only',warnBacklinkedAnnotationDelete:true};
+  plus.lib.isBacklinked=()=>true;
+  if(!['no-dialog','backlink-only'].includes(mode)){
+   const win=deletionDialog(plugin,mode==='other-pdf'?other:paper,mode==='other-dialog'?'Remove item':undefined);
+   if(mode==='not-clicked')win.event.type='mouseover';
+  }
+  let prompts=0;
+  owner.loadedPdfRevision=async()=>'snapshot';
+  owner.deletions.confirmPdfDeletion=async()=>{prompts++;return false;};
+  owner.enqueue=()=>assert.fail('unconfirmed deletion queued in '+mode);
+  assert.equal(await native.deleteAnnotation(paper,1,'8R'),false);
+  assert.equal(prompts,1,mode);
+ }
+});
 test('only a confirmed native deletion carries deletion intent through the library queue',async()=>{
- for(const warned of [true,false]){
+ for(const mode of ['always','off','linked','unlinked','missing','error','unknown']){
   const {plugin,owner,native,paper,plus}=fixture(),sync=owner.deletions;
-  plus.settings={warnEveryAnnotationDelete:warned};
+  deletionDialog(plugin,paper);
+  const warned=mode==='always'||mode==='linked',checks=[];
+  plus.settings={warnEveryAnnotationDelete:mode==='always',warnBacklinkedAnnotationDelete:mode!=='off'};
+  if(mode!=='missing')plus.lib.isBacklinked=(file,query)=>{
+   checks.push([file,query]);
+   if(mode==='error')throw Error('Backlink cache is unavailable');
+   if(mode==='unknown')return {};
+   return mode==='linked'||mode==='off';
+  };
   const bytes=new Uint8Array([1,2,3]),currentHash=Buffer.from(await crypto.subtle.digest('SHA-256',bytes)).toString('hex');
   const marker={id:'8R',page:1},state={currentHash,contentHash:'content',annotations:[marker]};
   const writes=[],accepted=[],removed=[];
@@ -136,11 +241,26 @@ test('only a confirmed native deletion carries deletion intent through the libra
   native.read=async(f,cb)=>cb({getPage:()=>({node:{removeAnnot:r=>removed.push(r)}}),save:async()=>bytes});
   await native.process(paper,()=>{},{nativeDeletion:{confirmed:true,page:1,id:'8R',revision:currentHash}});
   await native.deleteAnnotation(paper,1,'8R');
-  assert.equal(prompts,warned?0:1);
+  assert.equal(prompts,warned?0:1,mode);
+  assert.deepEqual(checks,['always','off','missing'].includes(mode)?[]:[[paper,{page:1,annotation:'8R'}]],mode);
   assert.deepEqual(removed,[marker]);
   assert.deepEqual(writes,[paper,paper]);
   assert.deepEqual(accepted,[undefined,marker]);
+  if(warned){
+   sync.confirmPdfDeletion=async()=>false;
+   assert.equal(await native.deleteAnnotation(paper,1,'8R'),false,'one click must not confirm two writes');
+   assert.deepEqual(removed,[marker]);
+  }
  }
+});
+test('unknown backlink state requires confirmation and cancellation never edits a PDF',async()=>{
+ const {owner,native,paper,plus}=fixture();
+ plus.settings={warnBacklinkedAnnotationDelete:true};
+ plus.lib.isBacklinked=()=>{throw Error('Unavailable');};
+ owner.loadedPdfRevision=async()=>'snapshot';
+ owner.deletions.confirmPdfDeletion=async()=>false;
+ native.read=()=>assert.fail('unexpected PDF edit');
+ assert.equal(await native.deleteAnnotation(paper,2,'7R'),false);
 });
 test('a stale link cannot rewrite a different note at the same path',async()=>{
  const {owner,paper,add,plugin}=fixture();
@@ -159,6 +279,403 @@ test('Windows comment sections produce the same popup as LF, including math',()=
  const expected='My thoughts\nUse $x$.\n\nQuestions to check\nWhy?\n\nPossible changes / proof ideas\nCheck equality.';
  for(const text of [raw,raw.replaceAll('\n','\r\n')])assert.equal(owner.contents(text,{}),expected);
 });
+test('popup sections ignore fenced headings and keep literal examples inside real sections',()=>{
+ const {owner}=fixture();
+ const ticks=String.fromCharCode(96).repeat(3);
+ for(const fence of [ticks,'~~~'])for(const eol of ['\n','\r\n']){
+  const example=[fence+fence+'md','## Questions to check',fence,'## Example',fence+fence];
+  const lines=[fence+'md','## My thoughts','Example only',fence,'## My thoughts','Orbit',...example,
+   'After example','### Detail','Blue', '## Questions to check',ticks+'research-library','question-status',ticks,
+   'Why?','## Unrelated','Outside'];
+  assert.equal(owner.contents(lines.join(eol),{annotation_comment:'Original'}),
+   ['Original','','My thoughts','Orbit',...example,'After example','### Detail','Blue','','Questions to check','Why?'].join('\n'));
+  assert.equal(owner.contents([fence,'## My thoughts','Example',fence].join(eol),{}),'');
+ }
+});
+
+// Real vault event handlers, sync queue and guarded PDF writer. Only the host,
+// PDF objects, recovery storage and disk are simulated.
+async function queuedComment(nested=true,extension='md',restored=false){
+ const h=fixture(nested),{plugin,owner,root,files,add,native,paper}=h,{vault}=plugin.app;
+ const m={type:'imported-annotation',source_pdf:paper.path,source_page:1,source_sha256:'edition',
+  annotation_id:'5R',pdf_annotation_nm:'orbit'};
+ const note=add(root+'Annotations/Blue/Orbit.'+extension,m);
+ const raw=(text='Baseline')=>['---',JSON.stringify(m),'---','## My thoughts',text].join('\n');
+ const disk={note:raw(),popup:'Independent PDF edit',writes:0,discarded:0};
+ owner.data.annotationNoteBodies={[note.path]:disk.note};
+ if(restored)owner.data.pendingCommentSync={[note.path]:1};
+ const events=new Map();
+ const on=(event,fn)=>{if(!events.has(event))events.set(event,[]);events.get(event).push(fn);};
+ Object.assign(plugin,{loadData:async()=>owner.data,manifest:{id:'research-library-workflow'},
+  registerDomEvent(){},registerEvent(){},addCommand(){}});
+ Object.assign(vault,{on,adapter:{exists:async()=>false},read:async file=>{assert.equal(file,note);return disk.note;},
+  readBinary:async()=>Buffer.from(disk.popup),modifyBinary:async(file,bytes)=>{
+   assert.equal(file,paper);disk.writes++;disk.popup=bytes.toString();
+  }});
+ plugin.app.metadataCache={on};
+ plugin.app.workspace={on(){},onLayoutReady(){},getLeavesOfType:()=>[]};
+ const checkpoint=require('../src/pdf-checkpoint'),install=checkpoint.install;
+ const {document,window}=global;
+ try{
+  global.document={};global.window={};checkpoint.install=()=>{};
+  await owner.onload();
+ }finally{
+  checkpoint.install=install;
+  if(document===undefined)delete global.document;else global.document=document;
+  if(window===undefined)delete global.window;else global.window=window;
+ }
+ const sync=owner.deletions;
+ sync.save=async()=>{};
+ sync.inspect=async()=>({annotations:[{id:'5R',nm:'orbit',page:1}],contentHash:'pages',
+  currentHash:require('node:crypto').createHash('sha256').update(disk.popup).digest('hex')});
+ sync.versionForState=owner.versionFor=()=>m.source_sha256;
+ owner.scheduleNote=()=>{}; // Tests flush the queue explicitly.
+ owner.checkpoint=async()=>{await disk.duringCheckpoint?.();return async()=>{disk.discarded++;};};
+ native.read=async(file,cb)=>{
+  const dict={text:disk.popup,get:key=>key==='NM'?{decodeText:()=>'orbit'}:'/Highlight'};
+  const page={node:{context:{obj:key=>key,lookup:()=>dict},Annots:()=>({asArray:()=>[{objectNumber:5}]})}};
+  return cb({getPages:()=>[page],getPage:()=>page,getPageCount:()=>1,save:async()=>Buffer.from(dict.text)});
+ };
+ native.getContentsFromAnnotation=d=>d.text;
+ native.setContentsToAnnotation=(d,t)=>{d.text=t;};
+ const fire=async(event,...args)=>{
+  for(const fn of events.get(event))fn(...args);
+  await Promise.all([...sync.jobs]);
+ };
+ const edit=async text=>{disk.note=raw(text);await fire('modify',note);};
+ const move=async(path,folder=false)=>{
+  const old=note.path;
+  files.delete(old);note.path=path;files.set(path,note);
+  const parent=p=>p.slice(0,p.lastIndexOf('/'));
+  if(folder)await fire('rename',{path:parent(path)},parent(old));
+  else await fire('rename',note,old);
+ };
+ return {...h,sync,note,m,disk,fire,edit,move};
+}
+async function matchedComment(...args){
+ const h=await queuedComment(...args);
+ h.disk.popup=h.owner.contents(h.disk.note,h.m);
+ return h;
+}
+test('an independent popup edit or clear while typing survives retries, bulk sync and queue reload',async()=>{
+ for(const external of ['Other writing','']){
+  const {owner,note,disk,edit}=await matchedComment();
+  await edit('New thought');disk.popup=external;
+  const pending=JSON.parse(JSON.stringify(owner.data.pendingCommentInputs));
+  assert(!JSON.stringify(pending).includes('Baseline'));
+  for(const force of [false,true,false]){
+   const state=await owner.syncPending(force);
+   assert.equal(state.blocked,1);assert.equal(state.remaining,1);
+   assert.match(state.problems[0],/PDF comment.*changed/i);
+   assert.equal(disk.popup,external);assert.equal(disk.writes,0);
+   assert.match(disk.note,/New thought/);
+   assert.deepEqual(owner.data.pendingCommentInputs,pending);
+   owner.data.pendingCommentInputs=structuredClone(pending);
+   owner.syncProblems.clear();
+  }
+  disk.popup='My thoughts\nNew thought';
+  assert.equal((await owner.syncPending()).remaining,0);
+  assert.equal(disk.writes,0);assert.equal(owner.syncState(note.path).problem,null);
+ }
+});
+test('only an individual confirmed replacement can overwrite a popup and both sides are revalidated',async()=>{
+ for(const mode of ['cancel','replace','other popup','other note']){
+  const {owner,note,disk,edit}=await matchedComment();
+  await edit('Amended');disk.popup='Outside edit';
+  let prompts=0;
+  owner.confirmCommentReplacement=async(file,popup,proposed)=>{
+   prompts++;assert.equal(file,note);assert.equal(popup,'Outside edit');
+   assert.equal(proposed,'My thoughts\nAmended');
+   if(mode==='other popup')disk.popup='Later popup';
+   if(mode==='other note')await edit('Later note');
+   return mode!=='cancel';
+  };
+  assert.equal((await owner.syncPending()).blocked,1);assert.equal(prompts,0);
+  const result=await owner.syncPending(true,note.path);
+  assert.equal(prompts,1);
+  assert.equal(disk.writes,mode==='replace'?1:0);
+  assert.equal(result.remaining,mode==='replace'?0:1);
+  assert.equal(disk.popup,mode==='replace'?'My thoughts\nAmended':mode==='other popup'?'Later popup':'Outside edit');
+  if(mode==='other note')assert.match(disk.note,/Later note/);
+ }
+});
+test('a note reverted during a completed save must still sync against the just-written popup',async()=>{
+ const {owner,plugin,disk,edit}=await matchedComment(),vault=plugin.app.vault;
+ const write=vault.modifyBinary;
+ vault.modifyBinary=async(...args)=>{
+  vault.modifyBinary=write;
+  await write(...args);await edit('Baseline');
+ };
+ await edit('First');
+ assert.equal((await owner.syncPending()).remaining,1);
+ assert.equal(disk.popup,'My thoughts\nFirst');
+ assert.equal((await owner.syncPending()).remaining,0);
+ assert.equal(disk.writes,2);assert.equal(disk.popup,'My thoughts\nBaseline');
+});
+test('Undo keeps the recovered popup and syncs only verified writing pending at deletion',async()=>{
+ for(const mode of ['independent','cleared','metadata','writing','conflict']){
+  const {owner,plugin,sync,note,m,disk,edit,fire}=await matchedComment();
+  const path=note.path,link=sync.linkFor(note,m);
+  if(mode==='metadata'){m.review_pinned=true;await edit();}
+  if(['writing','conflict'].includes(mode))await edit('Pending writing');
+  if(mode!=='writing')disk.popup=mode==='cleared'?'':'Other popup';
+  const saved=disk.popup;
+  const rec=await sync.stageDeletion(link,disk.note,{snapshot:{kept:true}},'confirmed-pdf');
+  rec.status='deleted';owner.clearPending(path);
+  sync.idle=async()=>{};sync.refreshResultLinks=async()=>0;
+  plugin.update=async()=>{
+   await fire('modify',note);
+  };
+  await sync.undo(rec.key);
+  await owner.syncPending();
+  assert.equal(rec.status,'restored');
+  assert.equal(disk.popup,mode==='writing'?'My thoughts\nPending writing':saved,mode);
+  assert.equal(disk.writes,Number(mode==='writing'),mode);
+  assert.equal(owner.syncState(path).pending,mode==='conflict',mode);
+  if(mode==='conflict')assert.match(owner.syncState(path).problem,/changed separately/);
+ }
+});
+test('Keep highlight only and Undo respect independent edits before and after removal',async t=>{
+ const original=Module._load;
+ Module._load=function(id,...args){return id==='obsidian'?{parseYaml:JSON.parse}:original.call(this,id,...args);};
+ t.after(()=>{Module._load=original;});
+ for(const mode of ['regular','before','after','cleared']){
+  const {owner,plugin,sync,note,files,disk,fire}=await matchedComment();
+  const text=disk.popup,inspect=sync.inspect;
+  sync.inspect=async()=>{
+   const state=await inspect();
+   Object.assign(state.annotations[0],{subtype:'/Highlight',snapshot:{original:true}});
+   return state;
+  };
+  owner.find=page=>({dict:page.node.context.lookup()});
+  plugin.app.vault.trash=async f=>files.delete(f.path);
+  sync.announceUndo=()=>{};sync.idle=async()=>{};sync.refreshResultLinks=async()=>0;
+  if(mode==='before')disk.popup='Outside comment';
+  if(mode==='cleared')disk.popup='';
+  const rec=await sync.removeComment(note);
+  assert(!files.has(note.path));
+  assert.equal(disk.popup,mode==='before'?'Outside comment':'');
+  if(mode==='after')disk.popup='Outside comment';
+  files.set(note.path,note);
+  plugin.update=async()=>fire('modify',note);
+  await sync.undo(rec.key);await owner.syncPending();
+  assert.equal(disk.popup,mode==='regular'?text:mode==='cleared'?'':'Outside comment',mode);
+  assert.equal(owner.syncState(note.path).pending,mode==='after',mode);
+ }
+});
+test('non-popup frontmatter and toggling a pin back cannot erase an independent PDF edit',async()=>{
+ for(const toggle of [false,true]){
+  const {owner,m,disk,edit}=await queuedComment();
+  if(toggle){m.review_pinned=true;await edit();delete m.review_pinned;}
+  else m.tags=['rings'];
+  await edit();
+  assert.equal((await owner.syncPending()).remaining,0);
+  assert.equal(disk.writes,0);assert.equal(disk.popup,'Independent PDF edit');
+ }
+});
+test('manual sync never reads or enqueues a comment that leaves the library during editor save',async()=>{
+ const {owner,plugin,note,move,sync}=await queuedComment();
+ const reads=[],read=plugin.app.vault.read;
+ plugin.app.workspace.getLeavesOfType=()=>[{view:{file:note,getMode:()=>'source'}}];
+ plugin.app.vault.read=async file=>{reads.push(file.path);return read(file);};
+ sync.flushNote=()=>move('Other/Orbit.md');
+ const result=await owner.syncNow().catch(e=>e);
+ assert.deepEqual(reads,[]);
+ assert.match(result.message,/changed|moved/i);
+ assert.deepEqual(owner.data.pendingCommentSync,{});
+});
+test('deleting a queued comment or its folder cannot transfer the pending write to a replacement',async()=>{
+ for(const folder of [false,true]){
+  const {owner,plugin,files,note,disk,edit,add,fire}=await queuedComment();
+  await edit('Old comment');
+  const path=note.path;
+  files.delete(path);
+  await fire('delete',folder?{path:path.slice(0,path.lastIndexOf('/'))}:note);
+  add(path,note.m);
+  plugin.app.vault.read=async()=>disk.note.replace('Old comment','Unrelated replacement');
+  await owner.syncPending();
+  assert.equal(disk.writes,0);assert.equal(disk.popup,'Independent PDF edit');
+  assert.deepEqual(owner.syncState(path),{pending:false,problem:null});
+  assert(!owner.data.pendingCommentInputs?.[path]);
+ }
+});
+test('alpha queue fingerprints allow the original popup but protect an independent edit or clear',async()=>{
+ for(const mode of ['original','external','clear','missing']){
+  const {owner,note,disk,edit}=await matchedComment();
+  const {pdf,review}=owner.commentInputs(disk.note);
+  await edit('Next orbit');
+  owner.data.pendingCommentInputs[note.path]=mode==='missing'?{}:{pdf,review};
+  if(mode!=='original')disk.popup=mode==='clear'?'':'Newer PDF text';
+  const before=disk.popup;
+  const outcome=await owner.syncPending();
+  assert.equal(outcome.blocked,mode==='original'?0:1,mode);
+  assert.equal(disk.writes,Number(mode==='original'),mode);
+  assert.equal(disk.popup,mode==='original'?'My thoughts\nNext orbit':before,mode);
+  if(mode!=='original'){
+   assert.equal((await owner.syncPending(true)).blocked,1,mode);
+   assert.equal(disk.writes,0);
+   owner.confirmCommentReplacement=async()=>true;
+   assert.equal((await owner.syncPending(true,note.path)).completed,1);
+   assert.equal(disk.popup,'My thoughts\nNext orbit');
+  }
+ }
+});
+test('a restored comment queue binds to its note and requires review if its previous text is unknown',async()=>{
+ for(const replace of [false,true]){
+  const {owner,files,note,plugin,disk}=await queuedComment(true,'md',true);
+  if(replace){
+   files.set(note.path,{...note});
+   plugin.app.vault.read=async()=>disk.note.replace('Baseline','Replacement');
+  }
+  const result=await owner.syncPending();
+  assert.equal(disk.writes,0);
+  assert.equal(disk.popup,'Independent PDF edit');
+  assert.equal(result.remaining,replace?0:1);
+  if(!replace){
+   assert.match(owner.syncState(note.path).problem,/review/i);
+   let prompted=false;
+   owner.confirmCommentReplacement=async()=>{prompted=true;return true;};
+   assert.equal((await owner.syncPending(true,note.path)).completed,1);
+   assert(prompted);
+   assert.equal(disk.popup,'My thoughts\nBaseline');
+  }
+ }
+});
+test('a replacement without a delete event cannot receive a pending comment retry',async()=>{
+ for(const when of ['queued','blocked']){
+  const {owner,plugin,note,disk,files,edit}=await queuedComment();
+  await edit('First writing');
+  if(when==='blocked'){
+   const version=owner.versionFor;
+   owner.versionFor=()=>null;
+   assert.equal((await owner.syncPending()).blocked,1);
+   owner.versionFor=version;
+  }
+  files.set(note.path,{...note});
+  let reads=0;
+  plugin.app.vault.read=async()=>{reads++;return disk.note.replace('First writing','Other writing');};
+  await owner.syncPending();await owner.syncPending();
+  assert.equal(reads,0);assert.equal(disk.writes,0);assert.equal(disk.popup,'Independent PDF edit');
+  assert.deepEqual(owner.syncState(note.path),{pending:false,problem:null});
+ }
+});
+test('a PDF moved outside the library during final note verification is never read there',async()=>{
+ const {owner,plugin,paper,disk,files,edit}=await matchedComment();
+ await edit('Green orbit');
+ const vault=plugin.app.vault,read=vault.read,binary=vault.readBinary,outside='Other/Orbit.pdf';
+ let foreign=0;
+ vault.readBinary=async file=>{if(file.path===outside)foreign++;return binary(file);};
+ disk.duringCheckpoint=()=>{vault.read=async file=>{
+  files.delete(paper.path);paper.path=outside;files.set(outside,paper);
+  return read(file);
+ };};
+ assert.equal((await owner.syncPending()).blocked,1);
+ assert.equal(foreign,0);assert.equal(disk.writes,0);assert.equal(disk.discarded,1);
+});
+test('a pin followed by a note or folder rename never overwrites an independent PDF comment',async()=>{
+ for(const nested of [false,true])for(const folder of [false,true]){
+  const {owner,root,note,m,disk,edit,move}=await queuedComment(nested);
+  m.review_pinned=true;await edit();
+  const from=note.path;
+  await move(root+'Annotations/'+(folder?'Gold/Orbit.md':'Blue/Rings.md'),folder);
+  assert.deepEqual(Object.keys(owner.data.pendingCommentSync),[note.path]);
+  assert.equal((await owner.syncPending()).remaining,0);
+  assert.equal(disk.writes,0);assert.equal(disk.popup,'Independent PDF edit');
+  assert(!owner.data.pendingCommentInputs[from]);
+ }
+});
+test('renaming a paused comment carries its error to the new path until a successful retry',async()=>{
+ const {owner,root,note,disk,edit,move}=await matchedComment();
+ await edit('Updated');
+ const version=owner.versionFor,old=note.path;
+ owner.versionFor=()=>null;
+ assert.equal((await owner.syncPending()).blocked,1);
+ await move(root+'Annotations/Blue/Rings.md');
+ assert(!owner.syncState(old).problem);assert(owner.syncState(note.path).problem);
+ owner.versionFor=version;
+ assert.equal((await owner.syncPending()).remaining,0);
+ assert.equal(disk.popup,'My thoughts\nUpdated');assert.equal(disk.writes,1);
+ assert.equal(owner.syncProblems.size,0);
+});
+test('a note leaving the shared library during checkpoint creation cancels the PDF commit',async()=>{
+ const {owner,note,disk,edit,move,add}=await matchedComment();
+ const old=note.path;
+ await edit('Revised orbit');
+ disk.duringCheckpoint=()=>move('General/Orbit.md');
+ const result=await owner.syncPending();
+ assert.equal(disk.writes,0);assert.equal(disk.popup,'My thoughts\nBaseline');
+ assert.equal(disk.discarded,1);assert.equal(result.completed,0);
+ assert(!owner.syncState(note.path).pending);
+ assert.deepEqual(owner.syncState(old),{pending:false,problem:null});
+ add(old,note.m);
+ assert.equal((await owner.syncPending()).blocked,0);
+ assert.equal(disk.writes,0);
+});
+test('an edit or internal move during final PDF read keeps only the current revision queued',async()=>{
+ for(const rename of [true,false]){
+  const {owner,note,root,plugin,disk,edit,move}=await matchedComment();
+  const vault=plugin.app.vault,read=vault.readBinary;
+  await edit('First');
+  disk.duringCheckpoint=()=>{
+   disk.duringCheckpoint=null;
+   vault.readBinary=async file=>{
+    vault.readBinary=read;
+    if(rename)await move(root+'Annotations/Blue/Rings.md');else await edit('Second');
+    return read(file);
+   };
+  };
+  const result=await owner.syncPending();
+  assert.equal(result.completed,0);assert.equal(disk.writes,0);
+  assert.equal(disk.discarded,1);assert.equal(owner.syncProblems.size,0);
+  assert.deepEqual(Object.keys(owner.data.pendingCommentSync),[note.path]);
+  assert.equal((await owner.syncPending()).completed,1);
+  assert.equal(disk.writes,1);assert.equal(disk.popup,'My thoughts\n'+(rename?'First':'Second'));
+ }
+});
+test('returning to the editor while a checkpoint is being made defers the automatic write',async()=>{
+ const {owner,note,plugin,disk,edit}=await matchedComment();
+ await edit('Before typing again');
+ let editing=false;
+ plugin.app.workspace.getLeavesOfType=kind=>kind==='markdown'&&editing?[{view:{file:note,getMode:()=>'source'}}]:[];
+ disk.duringCheckpoint=()=>{editing=true;};
+ const result=await owner.syncPending();
+ assert.equal(result.deferred,1);assert.equal(result.blocked,0);
+ assert.equal(disk.writes,0);assert.equal(disk.discarded,1);
+ assert.deepEqual(owner.syncState(note.path),{pending:true,problem:null});
+ await edit('Newer text');editing=false;disk.duringCheckpoint=null;
+ assert.equal((await owner.syncPending()).completed,1);
+ assert.equal(disk.popup,'My thoughts\nNewer text');assert.equal(disk.writes,1);
+});
+test('a note replaced or edited during a checkpoint cannot commit stale text',async()=>{
+ for(const replace of [false,true]){
+  const {owner,note,files,disk,edit}=await matchedComment();
+  await edit('First edit');
+  disk.duringCheckpoint=()=>{
+   if(replace)files.set(note.path,{...note});else disk.note+='\nLater edit';
+  };
+  assert.equal((await owner.syncPending()).blocked,1);
+  assert.equal(disk.writes,0);assert.equal(disk.discarded,1);
+  if(replace){
+   assert.deepEqual(owner.syncState(note.path),{pending:false,problem:null});
+   assert.equal((await owner.syncPending()).remaining,0);assert.equal(disk.writes,0);
+  }
+ }
+});
+test('mixed-case Markdown events queue edits and track changed and deleted comments',async()=>{
+ for(const extension of ['MD','mD']){
+  const {owner,note,m,disk,edit,fire,sync,files}=await matchedComment(true,extension);
+  await edit('Updated orbit');
+  assert(owner.syncState(note.path).pending);
+  await fire('changed',note,disk.note,{frontmatter:m});
+  assert.equal(owner.data.annotationNoteBodies[note.path],disk.note);
+  assert.equal((await owner.syncPending()).completed,1);
+  assert.equal(disk.popup,'My thoughts\nUpdated orbit');
+  let missing;
+  sync.rememberMissingNote=async path=>{missing=path;};
+  files.delete(note.path);await fire('delete',note);
+  assert.equal(missing,note.path);
+ }
+});
 test('a short write restores the previous PDF, while a competing edit survives',async()=>{
  for(const foreign of [false,true]){
   const {owner,paper,plugin}=fixture(true),v=plugin.app.vault;
@@ -172,6 +689,106 @@ test('a short write restores the previous PDF, while a competing edit survives',
   await assert.rejects(owner.writePDF(paper,before,after,require('crypto').createHash('sha256').update(after).digest('hex'),()=>{}),foreign?/changed/:/restored/);
   assert.equal(String(disk),foreign?'other':'previous');
   assert.equal(calls,foreign?1:2);
+ }
+});
+test('unknown or changing bytes during an interrupted save are never auto-restored',async()=>{
+ for(const changing of [false,true]){
+  const {owner,paper,plugin}=fixture(),vault=plugin.app.vault;
+  const intended=Buffer.from('%PDF-1.4\nFictional orbit'),other=Buffer.from('Concurrent orbit edit');
+  let reads=0,writes=0;
+  vault.modifyBinary=async()=>{writes++;throw Error('Writer disconnected');};
+  vault.readBinary=async()=>changing?(++reads===1?intended.subarray(0,9):other):Buffer.alloc(13);
+  const expected=require('node:crypto').createHash('sha256').update(intended).digest('hex');
+  await assert.rejects(owner.writePDF(paper,Buffer.from('Original orbit'),intended,expected,()=>{}),/recovery copies/);
+  assert.equal(writes,1);
+ }
+});
+test('a host rename onto a stale queued path cannot apply either pending edit automatically',async()=>{
+ const {owner,note,disk,root,edit,move}=await queuedComment();
+ const next=root+'Annotations/Blue/Other.md';
+ await edit('Blue orbit');
+ owner.data.pendingCommentSync[next]=99;
+ owner.data.pendingCommentInputs[next]={pdf:'old',review:'old'};
+ await move(next);
+ assert.equal(note.path,next);
+ await owner.syncPending();
+ assert.equal(disk.writes,0);
+ assert.deepEqual(owner.data.pendingCommentSync,{});
+ assert.deepEqual(owner.data.pendingCommentInputs,{});
+});
+test('a direct move cannot replace cached recovery evidence for a former occupant',async()=>{
+ for(const field of ['annotationLinks','pendingAnnotationDeletes','annotationNoteBodies','pdfStates','pdfRevisions','pdfContentVersions','annotationPaperFolders']){
+  const {owner,plugin,paper}=fixture(),sync=owner.deletions,data=owner.data;
+  sync.save=async()=>assert.fail('A conflict must not save a partial remap');
+  plugin.update=async()=>assert.fail('A conflict must not rewrite a link');
+  const name=field.startsWith('pdf')?'Papers':'Annotations';
+  const from=name+'/Blue',to=name+'/Gold',suffix=field==='annotationPaperFolders'?'':name==='Papers'?'/Orbit.pdf':'/Orbit.md';
+  data[field]={
+   [from+suffix]:{note:from+suffix,pdf:paper.path,version:'first'},
+   [to+suffix]:{note:to+suffix,pdf:paper.path,version:'second'}
+  };
+  data.annotationDeletionHistory=[{link:{pdf:paper.path,note:from+'/Orbit.md'}}];
+  const before=structuredClone(data);
+  await assert.rejects(sync.renamed({path:to},from),/recovery data/i);
+  assert.deepEqual(data,before,field);
+ }
+});
+test('the write guard checks recovery collisions before calling the host rename',async()=>{
+ const {plugin,owner,add}=fixture();
+ const from='Annotations/Blue.md',to='Annotations/Gold.md',file=add(from);
+ owner.data.annotationNoteBodies={[from]:'Blue',[to]:'Gold'};
+ plugin.app.fileManager={renameFile:()=>assert.fail('Rename reached the host')};
+ await assert.rejects(require('../src/library-writes')(plugin).renameFile(file,to),/recovery data/i);
+ assert.equal(file.path,from);
+});
+test('a vacant target with recovery data cannot acquire an unrelated note that has no saved state',async()=>{
+ const {plugin,owner,add}=fixture();
+ const from='Annotations/Incoming.md',to='Annotations/Removed.md',file=add(from);
+ owner.data.annotationNoteBodies={[to]:'Prior occupant'};
+ plugin.app.fileManager={renameFile:()=>assert.fail('Rename reached the host')};
+ await assert.rejects(require('../src/library-writes')(plugin).renameFile(file,to),/recovery data/i);
+ assert.deepEqual(owner.data.annotationNoteBodies,{[to]:'Prior occupant'});
+});
+test('two quick moves cannot redirect recovery records through a mutable file path outside the library',async()=>{
+ const {sync,owner,root,note,paper,move}=await queuedComment(true);
+ const original=note.path,intermediate=root+'Annotations/Blue/Inner.md';
+ sync.links[original]={note:original,pdf:paper.path};
+ owner.data.annotationNoteBodies[original]='Fictional passage';
+ await Promise.all([move(intermediate),move('Elsewhere/Orbit.md')]);
+ assert.equal(sync.links[intermediate]?.note,intermediate);
+ assert.equal(owner.data.annotationNoteBodies[intermediate],'Fictional passage');
+ assert(!sync.links[note.path]);assert(!owner.data.annotationNoteBodies[note.path]);
+});
+test('a failed link refresh cannot split PDF recovery indexes across old and new names',async()=>{
+ const {plugin,owner,paper,files,add}=fixture(),sync=owner.deletions;
+ const before=paper.path,after='Papers/Rings.pdf',note=add('Annotations/Orbit.md').path;
+ const link={note,pdf:before,page:1,id:'5R'};
+ sync.links[note]={...link};sync.pending[note]={...link};sync.states[before]={version:'blue'};
+ owner.data.annotationDeletionHistory=[{link:{...link}}];
+ files.delete(before);paper.path=after;files.set(after,paper);
+ plugin.update=async()=>{throw Error('editor locked');};
+ let saves=0;sync.save=async()=>{saves++;};
+ await assert.rejects(sync.renamed(paper,before),/editor locked/);
+ assert.equal(saves,1);
+ assert.equal(sync.states[after].version,'blue');assert(!sync.states[before]);
+ for(const record of [sync.links[note],sync.pending[note],owner.data.annotationDeletionHistory[0].link])
+  assert.equal(record.pdf,after);
+});
+test('dedicated naming stages retain queued comments through completion and rollback',async()=>{
+ for(const rollback of [false,true]){
+  const {owner,plugin,note,disk,edit,move}=await matchedComment(false);
+  const original=note.path;
+  await edit('Queued orbit');
+  plugin.naming={applying:true};
+  await move('_Naming staging/fictional/0001.md');
+  assert.deepEqual(Object.keys(owner.data.pendingCommentSync),[note.path]);
+  assert.equal((await owner.syncPending()).completed,0);
+  if(rollback)await move('_Naming staging/fictional/rollback/1.md');
+  await move(rollback?original:'Annotations/Gold/Orbit.md');
+  plugin.naming.applying=false;
+  assert.deepEqual(Object.keys(owner.data.pendingCommentSync),[note.path]);
+  assert.equal((await owner.syncPending()).remaining,0);
+  assert.equal(disk.writes,1);assert.equal(disk.popup,'My thoughts\nQueued orbit');
  }
 });
 test('pending removal follows renamed folder, intermediate moves never edit notes',async()=>{
@@ -302,6 +919,7 @@ function commentFixture(extension){
 }
 test('comment removal preserves the original failure if popup rollback also fails',async()=>{
  const {owner,s,state,plugin,file,body}=commentFixture();
+ owner.contents=()=> 'popup';
  let calls=0;
  owner.find=()=>({dict:{}});
  owner.install=()=>({

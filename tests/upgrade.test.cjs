@@ -35,13 +35,13 @@ function fixture(t,config='.obsidian'){
  write(dir+'/data.json',initial);
  const store=new Store(raw,()=>{});
  const obsidian={Modal:class{},PluginSettingTab:class{},Notice:class{},
-  parseYaml:text=>({research_library_distribution:text.split(': ')[1]})};
+  parseYaml:text=>({research_library_distribution:text.trimEnd().split(': ')[1]})};
  const Maintenance=load('library-maintenance',{obsidian,os:{homedir:()=>home,tmpdir:()=>home}});
  const Core=class{async onload(){throw Error('core should not start before consent');}};
  const Plugin=load('entry',{obsidian,'./main':Core,'./library-maintenance':Maintenance});
  const plugin=new Plugin(),noop=()=>{};
- const io={read:noop,process:noop,addAnnotation:noop,getContentsFromAnnotation:noop,setContentsToAnnotation:noop,setAuthorToAnnotation:noop};
- const plus={settings:{},saveSettings:noop,lib:{highlight:{writeFile:{getPdfIo:()=>io},
+ const io={read:noop,process:noop,addAnnotation:noop,getContentsFromAnnotation:noop,setContentsToAnnotation:noop,setAuthorToAnnotation:noop,deleteAnnotation:noop,findAnnotationRef:noop};
+ const plus={settings:{},saveSettings:noop,lib:{isEditable:()=>true,highlight:{writeFile:{getPdfIo:()=>io},
   geometry:{rectsToQuadPoints:noop,mergeRectangles:noop}},copyLink:{getPageAndTextRangeFromSelection:noop}}};
  const vault={configDir:config,adapter:{getBasePath:()=>root},getFiles:()=>[],
   getAbstractFileByPath:f=>fs.existsSync(appFile(f))?{path:f}:null,
@@ -173,6 +173,15 @@ test('unconfigured vault previews leave unrelated Home and plugin storage alone'
  assert(!(await plugin.setupStatus()).ok);
  plugin.libraryScope=require('../src/library-scope').inFolder('Work/New');
  await assert.rejects(plugin.initializeCollection(),/Preview folder/);
+});
+test('dedicated snapshots refuse hard-linked files before archiving outside content',async t=>{
+ const {service,root,home}=fixture(t);
+ const control=path.join(home,'Unrelated.md');
+ fs.writeFileSync(control,'Unrelated fictional orbit');
+ fs.linkSync(control,path.join(root,'Reference.md'));
+ await assert.rejects(service.createBackup(true,target),/hard link|linked file/);
+ assert.equal(fs.readFileSync(control,'utf8'),'Unrelated fictional orbit');
+ assert.deepEqual(fs.readdirSync(service.upgradeFolder()),[]);
 });
 test('dedicated upgrade verifies the prior settings revision when manifest.dir is unavailable',
  {skip:!['darwin','win32'].includes(process.platform)},async t=>{

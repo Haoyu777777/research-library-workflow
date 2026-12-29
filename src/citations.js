@@ -1,3 +1,4 @@
+const yamlHeader=require('./front-matter');
 const {submitOnEnter,nameToggle,tabNavigation}=require('./accessibility');
 const libraryWrites=require('./library-writes');
 const discover=require('./library-discovery');
@@ -11,7 +12,7 @@ async function copyBibtex(text){
  new Notice('BibTeX copied.');
 }
 const fm=m=>'---\n'+Object.entries(m).filter(([,v])=>v!==undefined).map(([k,v])=>k+': '+JSON.stringify(v)).join('\n')+'\n---\n\n';
-const header=raw=>parseYaml(raw.match(/^\uFEFF?---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/)?.[1]||'')||{};
+const header=raw=>parseYaml(raw.match(yamlHeader)?.[1]||'')||{};
 const sha=text=>createHash('sha256').update(text).digest('hex');
 const safe=value=>{let s=String(value||'').normalize('NFKC').replace(/[\\/:*?"<>|#\[\]\r\n]/g,' ').replace(/\s+/g,' ').replace(/^[. ]+|[. ]+$/g,'');while(Buffer.byteLength(s)>150)s=Array.from(s).slice(0,-1).join('');return Desktop.portable(s);};
 const labelAuthors=m=>(m.author||[]).map(a=>typeof a==='string'?a:a.literal||[a.given,a.family].filter(Boolean).join(' ')).join(' · ');
@@ -101,7 +102,39 @@ module.exports=class Citations {
  }
  async open(options={}){await this.plugin.projectReady;await this.plugin.searchReview.ready;const project=options.project||this.plugin.projects.active()||'*',lists=await this.lists();new CitationModal(this,{...options,project},lists).open();}
  async add(file){const row=[...this.catalog().byKey.values()].find(r=>r.file===file);if(!row)throw Error('This item has no reading-paper citation to add.');return this.open({seed:row.key,project:this.plugin.projects.active()});}
- async build(selected,{aliases=false}={}){const catalog=this.catalog(),sources=new Map();for(const key of selected){const row=catalog.byKey.get(key);if(!row||catalog.duplicates.has(key))throw Error('A selected item is missing or has a conflicting identity. Remove it before exporting.');const paper=row.kind==='paper'?row:row.paper;if(catalog.duplicates.has(paper.key))throw Error('The source paper has a conflicting identity. Review it before exporting.');sources.set(paper.key,paper);}if(!sources.size)throw Error('Select at least one paper or saved result.');const entries=new Map();for(const paper of sources.values()){const m=this.plugin.fields(paper.file),bib=await this.plugin.bibtexFor(paper.file),key=bib.match(/^\s*@\w+\s*\{\s*([^,\s]+)/)?.[1];if(key!==(m.citekey||m.id))throw Error('The saved citation key does not match its bibliography: '+paper.title);for(const entry of Aliases.entriesFor(bib,aliases?(m.citation_aliases||[]):[])){if(entries.has(entry.key)&&entries.get(entry.key)!==entry.bib)throw Error('Different citations share the key '+entry.key+'. Review them before exporting.');entries.set(entry.key,entry.bib);}}return {text:[...entries.values()].join('\n\n')+'\n',sources:[...sources.values()],entryCount:entries.size};}
+ async build(selected,{aliases=false}={}){
+  const p=this.plugin,lib=discover(p),catalog=this.catalog(),sources=new Map(),paths=new Map();
+  for(const key of selected){
+   const row=catalog.byKey.get(key);
+   if(!row||catalog.duplicates.has(key))throw Error('A selected item is missing or has a conflicting identity. Remove it before exporting.');
+   const paper=row.kind==='paper'?row:row.paper;
+   if(catalog.duplicates.has(paper.key))throw Error('The source paper has a conflicting identity. Review it before exporting.');
+   sources.set(paper.key,paper);
+   paths.set(paper.file,paper.file.path);
+  }
+  if(!sources.size)throw Error('Select at least one paper or saved result.');
+  const check=paper=>{
+   const file=paper.file,path=paths.get(file),changed='A reference moved or changed. Review the selection before exporting.';
+   if(p.disposed||discover(p)!==lib||!lib.scope.isReference(path)||!lib.current(file,path))throw Error(changed);
+   const m=p.fields(file);
+   if(this.paperId(m,file)!==paper.id||!lib.validSources(m))throw Error(changed);
+   return m;
+  };
+  const entries=new Map();
+  for(const paper of sources.values()){
+   check(paper);
+   const bib=await p.bibtexFor(paper.file,{forExport:true});
+   const m=check(paper),key=bib.match(/^\s*@\w+\s*\{\s*([^,\s]+)/)?.[1];
+   if(key!==(m.citekey||m.id))throw Error('The saved citation key does not match its bibliography: '+paper.title);
+   for(const entry of Aliases.entriesFor(bib,aliases?(m.citation_aliases||[]):[])){
+    if(entries.has(entry.key)&&entries.get(entry.key)!==entry.bib)throw Error('Different citations share the key '+entry.key+'. Review them before exporting.');
+    entries.set(entry.key,entry.bib);
+   }
+  }
+  // A later read can overlap an earlier paper's move or change of privacy.
+  for(const paper of sources.values())check(paper);
+  return {text:[...entries.values()].join('\n\n')+'\n',sources:[...sources.values()],entryCount:entries.size};
+ }
  async saveList(input){if(this.saving)throw Error('A citation list is already being saved.');this.saving=true;try{const name=String(input.name||'').trim(),stem=safe(name);if(!stem)throw Error('Give this citation list a name.');if(input.project&&input.project!=='*'&&!this.plugin.projects.all().some(p=>p.id===input.project))throw Error('Choose an existing project.');const lists=await this.lists();if(lists.some(l=>l.file!==input.file&&normalized(l.m.title)===normalized(name)))throw Error('A citation list already has this name. Choose it above, or use another name.');const previous=input.file?await this.read(input.file):null;if(previous&&(previous.m.type!=='research-citation-list'||previous.raw!==input.expectedRaw))throw Error('The citation list changed. Reopen it to preserve the latest notes.');const catalog=this.catalog(),rows=input.selected.map(k=>{const r=catalog.byKey.get(k);if(!r||catalog.duplicates.has(k))throw Error('A selected item is unavailable. Refresh the selection before saving.');return r;});await this.build(input.selected,{aliases:input.aliases});const paperIDs=[],resultIDs=[];
   for(const row of rows){if(row.kind==='paper')paperIDs.push(row.id);else{let id=row.id;if(!id){id=randomUUID();await libraryWrites(this.plugin).processFrontMatter(row.file,m=>{if(m.id||m.transcription_id)id=m.id||m.transcription_id;else m.id=id;});for(let n=0;n<80;n++){const m=this.plugin.fields(row.file);if((m.id||m.transcription_id)===id)break;await new Promise(r=>setTimeout(r,25));}if((this.plugin.fields(row.file).id||this.plugin.fields(row.file).transcription_id)!==id)throw Error('The result identity is still indexing. Try saving again.');}resultIDs.push(id);}}
   const folder=discover(this.plugin).scope.paths.citations;

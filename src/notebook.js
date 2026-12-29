@@ -2,7 +2,8 @@ const libraryWrites=require('./library-writes');
 const discover=require('./library-discovery');
 const {dedicated:Scope}=require('./library-scope');
 const Desktop=require('./desktop');
-const {Modal}=require('obsidian');
+const {submitOnEnter}=require('./accessibility');
+const {Modal,Notice}=require('obsidian');
 const {randomUUID}=require('crypto');
 const kinds={idea:'Research idea',conjecture:'Conjecture',attempt:'Proof attempt',counterexample:'Counterexample',problem:'Open problem'};
 const category=m=>Object.hasOwn(kinds,m.notebook_kind)?m.notebook_kind:'idea';
@@ -93,14 +94,24 @@ class NewNote extends Modal{
    }catch(error){msg.setText(error.message);submit.disabled=cancel.disabled=false;return;}
    this.close();b?.close();await p.searchReview.indexFile(file);p.searchReview.emit();await this.service.write(file,true);
   },true);
-  title.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();submit.click();}};title.focus();
+  submitOnEnter(title,submit);title.focus();
  }
 }
 module.exports=class Notebook{
  constructor(p){
   this.p=p;
   p.addCommand({id:'research-notebook',name:'Research notebook',callback:()=>p.run(()=>this.open())});
-  p.register(()=>this.modal?.close());
+  p.addCommand({id:'quick-note',name:'Quick note',callback:()=>p.run(()=>this.quick())});
+  p.register(()=>{this.modal?.close();this.quickModal?.close();this.unsaved=null;});
+ }
+ quick(selection){
+  if(this.quickModal||this.p.disposed)return;
+  if(this.saving){new Notice('The previous note is still saving.');return;}
+  const {QuickNote,context}=require('./quick-note');
+  const source=this.unsaved||selection===null?null:context(this.p,selection);
+  if(!this.unsaved&&selection&&!source)throw Error('Reopen the saved paper to link this passage.');
+  this.quickModal=new QuickNote(this,source,{draft,kinds});
+  this.quickModal.open();
  }
  order(a,b){return Number(!!b.pinned)-Number(!!a.pinned)||b.modified-a.modified;}
  categoryLabel(e){return kinds[category(e.m)];}

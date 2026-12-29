@@ -28,6 +28,10 @@ Import/download metadata may contact arXiv, Crossref and other source services w
 
 A PDF placed in the vault waits for metadata confirmation; it does not silently create a paper note. Exact duplicate imports reuse the existing source. New versions must be kept separate when their mathematical content changes.
 
+## An empty project
+
+**Home → Papers** shows the selected project. If other projects have papers, choose **Show all projects** to clear the project, folder and reading filters. This changes the view and leaves every paper in place.
+
 [[Help/Start here|Help]] · [[Home|Library]]
 
 ## Open a configured vault

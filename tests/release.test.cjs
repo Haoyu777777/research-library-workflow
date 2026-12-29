@@ -130,6 +130,13 @@ test('built search rules are plugin-scoped and the base grid is defined once',()
   assert.equal(new Set(search).size,search.length);
 });
 
+test('Home reserves vertical room for keyboard focus on wrapped tabs and keeps row outlines inside the pane',()=>{
+  const css=build()['styles.css'];
+  const gaps=[...css.matchAll(/\.rl-home \.rl-h-tabs\s*\{[^}]*?gap:\s*(\d+)px/g)];
+  assert.ok(gaps.length>=2&&gaps.every(m=>Number(m[1])>=5));
+  assert.match(css,/\.rl-home \.rl-h-tabs \.research-button\s*\{[^}]*overflow-wrap:anywhere/);
+  assert.match(css,/\.rl-home \.research-button\.rl-h-row:focus-visible\s*\{[^}]*outline-offset:\s*-2px/);
+});
 test('built keyboard focus rules cover notebook, note creation, LaTeX and example dialogs',()=>{
   const css=build()['styles.css'];
   const rules=[...css.matchAll(/\.research-library-ui :is\(([^)]+)\)\s+:is\(([^)]+)\):focus-visible\s*\{([^}]+)\}/g)];

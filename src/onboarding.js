@@ -1,6 +1,7 @@
 // The checklist reads the existing vault index. Only its visibility is stored,
 // locally per vault. The worked example never creates files or index records.
 const Graph=require('./proof-graph');
+const {tabNavigation}=require('./accessibility');
 const preference='research-library-getting-started-v1';
 function visible(p){
  if(p.showGettingStarted!==undefined)return p.showGettingStarted;
@@ -34,36 +35,41 @@ function progress(records,resolved={}){
  return [paper,comment,results.size>0,linked];
 }
 const tasks=[
- ['Add a paper','Choose Add paper, select a local PDF and confirm its details. Use a copy while learning.'],
+ ['Add a paper','Drop one PDF here or choose Add paper. Review its details before saving. Use a copy while learning.'],
  ['Comment on a passage','Open a PDF, select a passage and right-click → Add comment. Write under My thoughts.'],
  ['Save an editable result','In a comment, choose More → Save result… → Write statement. A classified highlight is a shortcut to the passage. Save the statement separately to edit it.'],
- ['Link a result to a notebook note','Choose Notebook → New note. Right-click in the editor, choose Insert research link and select your result.']
+ ['Link a result to a notebook note','Open a saved result and choose Linked note. Write an idea or question and save it with the link checked.']
 ];
 function render(p,body,addPaper){
  const done=progress(p.searchReview.records,p.app.metadataCache?.resolvedLinks);
  const next=done.indexOf(false);
  const box=body.createDiv({cls:'rl-start'});
- const top=box.createDiv({cls:'rl-start-line'});
- top.createEl('strong',{text:next===-1?'First steps complete':'Welcome to Research Library'});
- const hide=p.button(top,'Dismiss',()=>{
+ // Leave the reading list in view once the first paper is in the library.
+ const first=next===0;
+ const top=first?box.createDiv({cls:'rl-start-line'}):box;
+ if(first)top.createEl('strong',{text:'Welcome to Research Library'});
+ else box.addClass('rl-start-compact');
+ const dismiss=host=>p.button(host,'Dismiss',()=>{
   setVisible(p,false);
   p.app.workspace.trigger('research-home-filter');
  });
- hide.title='Reopen from More → Getting started';
- if(next===0)box.createDiv({text:'Read a paper, save a result and link your proof back to the passage.'});
+ if(first)box.createDiv({text:'Read a paper, save a result and link your proof back to the passage.'});
  const list=box.createEl('details');
- list.open=next===0;
- list.createEl('summary',{text:done.filter(Boolean).length+' of 4 steps · All projects'});
+ list.open=first;
+ const count=done.filter(Boolean).length+' of 4';
+ list.createEl('summary',{text:first?count+' steps · All projects':next<0?'First steps complete':'Getting started · '+count+' · '+tasks[next][0]});
  for(const [i,[title]] of tasks.entries()){
   const line=list.createDiv({cls:'rl-start-task'});
   line.createSpan({text:done[i]?'✓':String(i+1),attr:{'aria-label':done[i]?'Complete':'Step '+(i+1)}});
   line.createSpan({text:title});
  }
- if(next>=0)box.createDiv({cls:'research-meta',text:tasks[next][1]});
- const actions=box.createDiv({cls:'rl-start-line'});
+ const area=first?box:list;
+ if(next>=0)area.createDiv({cls:'research-meta',text:tasks[next][1]});
+ const actions=area.createDiv({cls:'rl-start-line'});
  if(next===0)p.button(actions,'Add paper',addPaper,true);
  p.button(actions,'Explore example',()=>example(p));
  p.button(actions,'View guide',()=>p.openHelp());
+ dismiss(first?top:actions).title='Reopen from More → Getting started';
  return next===0;
 }
 
@@ -138,6 +144,7 @@ function example(p){
     }]
    ];
    const buttons=pages.map(([title],i)=>action(nav,title,()=>show(i)));
+   tabNavigation(buttons);
    function show(i){
     el.scrollTop=0;
     buttons.forEach((b,j)=>b.setAttribute('aria-pressed',String(i===j)));

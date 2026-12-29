@@ -1,8 +1,11 @@
+function plainKey(event){
+ return !event.defaultPrevented&&!event.isComposing&&event.keyCode!==229&&
+   !event.shiftKey&&!event.altKey&&!event.ctrlKey&&!event.metaKey;
+}
 // Wire only single-line fields to their existing action, including its validation.
 function submitOnEnter(input,button){
  input.addEventListener('keydown',event=>{
-  if(event.key!=='Enter'||event.defaultPrevented||event.isComposing||event.keyCode===229||
-     event.shiftKey||event.altKey||event.ctrlKey||event.metaKey)return;
+  if(event.key!=='Enter'||!plainKey(event))return;
   event.preventDefault();
   event.stopPropagation();
   if(!event.repeat&&!button.disabled)button.click();
@@ -14,7 +17,7 @@ function nameToggle(control,label){
 }
 function tabNavigation(buttons){
  buttons.forEach((button,index)=>button.addEventListener('keydown',event=>{
-  if(event.defaultPrevented||event.isComposing||event.ctrlKey||event.altKey||event.metaKey||event.shiftKey)return;
+  if(!plainKey(event))return;
   let next;
   switch(event.key){
    case 'Home':next=0;break;
@@ -32,4 +35,4 @@ function tabNavigation(buttons){
   buttons[next].click();buttons[next].focus();
  }));
 }
-module.exports={submitOnEnter,nameToggle,tabNavigation};
+module.exports={plainKey,submitOnEnter,nameToggle,tabNavigation};

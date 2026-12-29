@@ -13,7 +13,9 @@ The note opens ready for Markdown/LaTeX. **Statement** is for the published stat
 
 **Open original passage** follows a source annotation after restoration, renaming or highlight extension when its stable mark or original capture is uniquely identifiable. Saved result images keep the original capture; extending a highlight does not rewrite that evidence. An older result whose capture has already changed and has no stable source marker opens the saved page rather than guessing a highlight. If that annotation is unavailable, it opens the saved page instead; a different PDF version is refused.
 
-Older saved notes may use **Published statement** and **Notes**. Their populated writing remains available; you do not need to recreate them.
+If Undo gives a restored highlight a new PDF identifier, Research Library also updates the generated **Original passage** link in matching results. It keeps the captured image and your writing. If you customized that link, use **Open original passage** to check where it should point.
+
+Older saved notes may use **Published statement** and **Notes**. Their populated writing remains available even if you leave the older layout in place.
 
 ## Adapt assumptions or proof
 

@@ -18,9 +18,14 @@ function archiveTool(systemRoot){
   throw Error('Cannot locate the Windows system folder. Check the Windows installation.');
  return path.win32.join(systemRoot,'System32','tar.exe');
 }
+function windowsAbsolute(value){
+ // win32.isAbsolute also accepts "\folder", whose drive depends on the process.
+ return typeof value==='string'&&/^(?:[A-Za-z]:[\\/]|[\\/]{2}[^\\/]+[\\/][^\\/]+(?:[\\/]|$))/.test(value);
+}
 function backupFolder(home,local,upgrade,platform=process.platform){
  if(platform==='win32'){
-  const root=local&&path.win32.isAbsolute(local)?local:path.win32.join(home,'AppData','Local');
+  const root=windowsAbsolute(local)?local:path.win32.join(home,'AppData','Local');
+  if(!windowsAbsolute(root))throw Error('Cannot locate the local Windows backup folder.');
   return path.win32.join(root,'Research Library Workflow',upgrade?'Upgrade Backups':'Backups');
  }
  return upgrade?path.join(home,'Library','Application Support','Research Library Workflow','Upgrade Backups'):
@@ -50,8 +55,21 @@ function fit(stem,limit){
  if(stem.length<=limit)return stem;
  return stem.slice(0,limit).replace(/[\uD800-\uDBFF]$/,'').replace(/[. ]+$/,'');
 }
+// Reserve the longest temporary filename, including the manifest suffix.
+// The directory inside the ZIP and the manifest retain the real vault name.
+function backupLabel(name,directory,suffix,platform=process.platform){
+ const available=platform==='win32'?240-directory.length-1-suffix.length:255-suffix.length;
+ if(available<1)throw Error('The backup folder path is too long. Choose a shorter location.');
+ let label=fit(name,available);
+ if(platform!=='win32'){
+  const bytes=255-Buffer.byteLength(suffix);
+  while(label&&Buffer.byteLength(label.normalize('NFD'))>bytes)label=fit(label,label.length-1);
+ }
+ if(!label)throw Error('The vault name is too long for a backup. Choose a shorter name.');
+ return label;
+}
 function reveal(vault,file){
  if(vault.getAbstractFileByPath(file.path)!==file)throw Error('The file moved. Reopen it and try again.');
  require('electron').shell.showItemInFolder(path.join(vault.adapter.getBasePath(),file.path));
 }
-module.exports={pluginDir,windows,fileManager,readingCommand,relative,archiveTool,backupFolder,reserved,portable,lookup,room,fit,reveal};
+module.exports={pluginDir,windows,windowsAbsolute,fileManager,readingCommand,relative,archiveTool,backupFolder,backupLabel,reserved,portable,lookup,room,fit,reveal};

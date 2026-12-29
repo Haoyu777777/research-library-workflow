@@ -9,6 +9,8 @@
 
 Run Ollama on this computer with cloud features disabled and a vision model installed. In **Home → More → AI transcription settings**, choose **Find local models**, then select a vision model. Use **Use manual transcription** to switch off this integration.
 
-Only the cropped passage and extracted text are sent to the local service when you request generation. Private drafts require manual transcription. Local generation can be inaccurate. Check every draft against the original PDF.
+If you already entered a transcription or edited its title or type, choose **Keep editing** to leave it alone. **Replace and generate** requests a new suggestion. Changing a field while the request runs keeps your edits and discards the suggestion. **Cancel generation** stops the request without saving a draft.
+
+Only the cropped passage and extracted text accompany the transcription instructions to the local service. Private drafts require manual transcription. Check every suggestion against the original PDF.
 
 [[Help/AI connection and release checks|Offline use and privacy]] · [[Help/Start here|Help]]

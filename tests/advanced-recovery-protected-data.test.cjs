@@ -1,6 +1,7 @@
 const test=require('node:test'),assert=require('node:assert/strict');
 const fs=require('node:fs/promises'),os=require('node:os'),path=require('node:path');
 const Store=require('../src/protected-data');
+
 async function setup(t){
  const dir=await fs.mkdtemp(path.join(os.tmpdir(),'library-state-'));
  t.after(()=>fs.rm(dir,{recursive:true,force:true}));
@@ -42,6 +43,34 @@ test('first use, rejected empty save, and intact data with a damaged mirror',asy
  await fresh.save(data);await assert.rejects(fresh.save({}));
  await fs.truncate(store.copy,3);assert.deepEqual(await open().load(),data);
  await fs.truncate(store.file,0);assert.deepEqual(await open().load(),data);
+});
+test('adapter journal writes protect another writer even without native rename',async()=>{
+ const files=new Map([['event.json','newer']]);
+ const adapter={exists:name=>files.has(name),read:name=>files.get(name),write:(name,text)=>files.set(name,text)};
+ for(const prior of [null,'old']){
+  await assert.rejects(Store.writeJournal(adapter,'event.json','stale',prior),/changed/);
+  assert.equal(files.get('event.json'),'newer');
+ }
+ await Store.writeJournal(adapter,'event.json','next','newer');
+ await Store.writeJournal(adapter,'other.json','first',null);
+ assert.deepEqual([...files.values()],['next','first']);
+});
+test('a locked settings destination preserves both originals and allows a later retry',async t=>{
+ const {store,data,open}=await setup(t);
+ const original=await fs.readFile(store.file),mirror=await fs.readFile(store.copy);
+ const rename=fs.rename;
+ const locked=t.mock.method(fs,'rename',async(from,to)=>{
+  if(to===store.file)throw Object.assign(Error('Fictional Windows lock'),{code:'EPERM'});
+  return rename(from,to);
+ });
+ const revised={...data,caption:'日月 and Café\r\n'};
+ await assert.rejects(store.save(revised),{code:'EPERM'});
+ assert.deepEqual(await fs.readFile(store.file),original);
+ assert.deepEqual(await fs.readFile(store.copy),mirror);
+ assert.deepEqual((await fs.readdir(path.dirname(store.file))).sort(),['data-recovery.gz','data.json']);
+ locked.mock.restore();
+ await store.save(revised);
+ assert.deepEqual(await open().load(),revised);
 });
 test('overlapping saves serialize distinct snapshots without losing the recovery mirror',async t=>{
  const {store,open,data}=await setup(t);

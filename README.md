@@ -77,7 +77,14 @@ Open **Dependencies → Proof map**. The map below shows the lemma used directly
 
 ## Privacy
 
-Reading, writing, search and review work offline. No account or AI service is required. Online citation lookup and downloads are explicit actions for reading sources. **My own draft** keeps those actions off. A sync service you configure separately can still copy the vault. [See what stays local and what can leave your computer](GUIDE.md#files-and-network-access).
+Reading, writing, search and review work offline. The plugin has no telemetry and requires no account. Install PDF++ separately. Choose **My own draft** before importing private writing to disable this plugin’s online lookup and local AI generation for that source.
+
+- **Citation lookup and downloads** run on request for reading sources. A lookup sends an identifier to arXiv or a DOI resolver. **Find missing details** can send the title and authors to Crossref and arXiv. A source page or PDF request contacts its host and may follow redirects to a publisher.
+- **Local transcription** is optional. Install Ollama and a vision model yourself and disable cloud features. Discovery and verification contact `127.0.0.1:11434`. **Generate locally** sends the selected image and extracted text with a transcription prompt. Manual transcription needs no service.
+- **Files outside the vault** include local PDFs you select for import and a verified pre-edit copy of each library PDF that the plugin changes. PDF++ editing can change the vault copy. Recovery copies use `Research Library Workflow/PDF recovery` under macOS Application Support or Windows `%LOCALAPPDATA%`, even with backups off. After an interrupted save, run **Show PDF recovery copies**.
+- **Backups** can contain drafts, notes and configuration. Regular backups start off. Upgrades create a separate backup. On macOS, `tar` creates the ZIP and `ditto` extracts a temporary copy for verification. Windows uses `tar.exe` for both steps. You can reveal files in Finder or File Explorer. A separately configured sync service can copy vault or backup folders.
+
+See [file access and backup locations](GUIDE.md#files-and-network-access) and [how to restore a copy](GUIDE.md#upgrading-a-public-installation).
 
 ## Roadmap
 
@@ -85,8 +92,8 @@ Reading, writing, search and review work offline. No account or AI service is re
 | --- | --- |
 | [0.5.1 macOS alpha](https://github.com/Haoyu777777/research-library-workflow/releases/tag/0.5.1) | Standalone highlight Undo, PDF recovery, import fixes and search improvements. |
 | [0.5.0 desktop alpha](https://github.com/Haoyu777777/research-library-workflow/releases/tag/0.5.0) | Shared vaults, folder organization, verified upgrades and isolated recovery. [See changes](CHANGELOG.md) |
-| Next validation | Hands-on testing in Windows Obsidian and on a second Mac, upgrade and rollback checks, local model testing |
-| Planned | Preparation for Obsidian Community Plugins review |
+| Next validation | Automated upgrade and rollback checks passed. Test the candidate in Windows Obsidian and on a second Mac, including recovery, a local vision model and first use. |
+| Planned | [Public beta and Community Plugins checklist](BETA_CHECKLIST.md) |
 
 ## Feedback and contributions
 

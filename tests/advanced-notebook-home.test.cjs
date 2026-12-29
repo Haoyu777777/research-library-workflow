@@ -23,7 +23,7 @@ test('a fresh Home search reloads highlights and ignores late results from a can
  const {render}=require('../src/home'),pending=[],statuses=[],jobs=[];
  let input;
  function node(parentElement){
-  return {parentElement,isConnected:true,addClass(){},empty(){},setAttribute(){},
+  return {parentElement,isConnected:true,addClass(){},empty(){},addEventListener(){},setAttribute(){},
    createDiv(){return node(this);},createSpan(){return node(this);},setText(t){statuses.push(t);},
    createEl(tag){const child=node(this);if(tag==='input')input=child;return child;}};
  }
@@ -47,7 +47,7 @@ test('a fresh Home search reloads highlights and ignores late results from a can
 test('Home paginates highlight-only papers and keeps the matching second edition',async()=>{
  const titles=[],jobs=[],captions=[];let more;
  function node(parentElement){
-  return {parentElement,isConnected:true,addClass(){},empty(){},setAttribute(){},remove(){},
+  return {parentElement,isConnected:true,addClass(){},empty(){},addEventListener(){},setAttribute(){},remove(){},
    createDiv(){return node(this);},createSpan(opts){if(opts?.text?.startsWith('Orbit'))titles.push(opts.text);return node(this);},
    createEl(tag,opts){if(tag==='small'&&opts?.text)captions.push(opts.text);return node(this);}};
  }
@@ -69,7 +69,7 @@ test('Home finishes loading a temporarily detached tab but ignores replaced or d
  for(const mode of ['retained','replaced','disposed','closed']){
   const jobs=[],buttons=[];
   let body,finish,closed=false;
-  const node=parentElement=>({parentElement,isConnected:false,addClass(){},empty(){},setAttribute(){},
+  const node=parentElement=>({parentElement,isConnected:false,addClass(){},empty(){},addEventListener(){},setAttribute(){},
    createDiv(opts){const child=node(this);if(opts?.cls==='rl-h-body')body=child;return child;},
    createEl(){return node(this);}});
   const p={projects:{active:()=>'*',all:()=>[]},homeState:{tab:'Notebook',q:''},notebook:{},

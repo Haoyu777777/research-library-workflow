@@ -1,0 +1,23 @@
+.modal.rl-quick {width:min(540px,94vw)}
+.rl-quick .modal-content {display:flex;flex-direction:column;gap:12px}
+.rl-quick .rl-quick-bar {display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+.rl-quick .rl-quick-bar .dropdown {flex:1 1 140px;min-width:0;max-width:100%;text-overflow:ellipsis}
+.rl-quick .rl-quick-bar small {margin-inline-end:auto;color:var(--text-muted)}
+.rl-quick textarea,.rl-quick input[type=text] {width:100%;font-size:var(--font-ui-medium)}
+.rl-quick textarea {resize:vertical;min-height:6em;max-height:40vh;line-height:1.5;padding:10px}
+.rl-quick .rl-quick-source {display:flex;align-items:center;gap:8px;font-size:var(--font-ui-small);overflow-wrap:anywhere}
+.rl-quick .rl-quick-source input {flex:none}
+.rl-quick .rl-quick-error {color:var(--text-error)}
+.rl-quick .rl-quick-error:empty {display:none}
+.rl-quick-reference {background:var(--background-secondary);padding:10px 12px;border-radius:var(--radius-m);overflow:auto;max-height:22vh;min-height:4em}
+.rl-quick-reference strong {display:block;font-size:var(--font-ui-small);color:var(--text-muted);margin-bottom:4px}
+.rl-quick-reference .rl-proof-text {white-space:pre-wrap;overflow-wrap:anywhere}
+.rl-cited label {display:block;margin-top:14px;font-size:var(--font-ui-small)}
+.rl-cited input,.rl-cited textarea {display:block;width:100%;margin:6px 0 12px}
+.rl-cited textarea {font-family:var(--font-monospace);font-size:var(--font-ui-small);line-height:1.5;resize:vertical}
+.rl-cited .rl-quick-error {color:var(--text-error)}
+.rl-restore label {display:block;margin-block:15px}
+.rl-restore input[type=file] {display:block;max-width:100%;margin-top:6px}
+.rl-restore .research-meta {overflow-wrap:anywhere;line-height:1.5}
+.rl-restore .research-actions {margin-top:12px}
+.rl-restore button[hidden] {display:none}

@@ -1,3 +1,4 @@
+const onDocument=require('./workspace-events');
 const {SuggestModal,Notice}=require('obsidian');
 
 const clean=text=>String(text??'').replace(/\s+/g,' ').trim();
@@ -57,7 +58,7 @@ function capture(editor,view,fromMenu=false,blank=null,plugin=null){
     (to.line===from.line||(to.line===from.line+1&&to.ch===0))){
     to=from;selected='';
   }
-  if(!file||file.extension!=='md'||view.editor!==editor)throw Error('Place the cursor in a Markdown note first.');
+  if(!file||file.extension?.toLowerCase()!=='md'||view.editor!==editor)throw Error('Place the cursor in a Markdown note first.');
   if(from.line!==to.line||editor.listSelections?.().length>1)throw Error('Select a single line or place the cursor where you want the link.');
   if(/^[\s]*$/.test(selected)&&selected)throw Error('Select words or place the cursor where you want the link.');
   if(/^[\ufeff]?---\r?\n/.test(text)){
@@ -193,7 +194,7 @@ function installCrossReferences(plugin){
     clickSource=leaf;
     expiry=setTimeout(()=>{clickSource=null;},600);
   };
-  plugin.registerDomEvent(document,'click',remember,true);
+  onDocument(plugin,'click',remember,true);
   const isVisible=l=>l.view.containerEl.getBoundingClientRect().width>0;
   const wrapped=async function(link,source,newLeaf,...args){
     const origin=clickSource,normal=()=>original.call(this,link,source,newLeaf,...args);
@@ -235,14 +236,14 @@ function register(plugin){
   installCrossReferences(plugin);
   plugin.addCommand({id:'insert-research-link',name:'Insert research link',editorCallback:start});
   let clickedLine=null;
-  plugin.registerDomEvent(document,'contextmenu',event=>{
+  onDocument(plugin,'contextmenu',event=>{
     const line=event.target.closest?.('.cm-content .cm-line');
     clickedLine=line;
     setTimeout(()=>{if(clickedLine===line)clickedLine=null;},500);
   },true);
   plugin.registerEvent(plugin.app.workspace.on('editor-menu',(menu,editor,view)=>{
     const line=clickedLine;clickedLine=null;
-    if(view?.file?.extension!=='md'||!allowed(view))return;
+    if(view?.file?.extension?.toLowerCase()!=='md'||!allowed(view))return;
     let blank=null;
     if(line&&view.containerEl?.contains(line)&&editor.cm?.posAtDOM&&editor.listSelections().length===1){
       const pos=editor.offsetToPos(editor.cm.posAtDOM(line,0));

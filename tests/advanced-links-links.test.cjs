@@ -9,6 +9,13 @@ function fixture(){
  const editor={text:'hello',getValue(){return this.text},getCursor(which){return which==='to'?to:from},getSelection(){return 'ell'},replaceRange(value,a,b){this.text=this.text.slice(0,a.ch)+value+this.text.slice(b.ch)},setCursor(p){this.pos=p},focus(){}};
  return {editor,view:{file,editor},from,to};
 }
+test('research links can be inserted in mixed-case Markdown without changing the path',()=>{
+ const {editor,view}=fixture();
+ Object.assign(view.file,{path:'Notes/Orbit.mD',extension:'mD'});
+ capture(editor,view).insert('[[Orbit]]');
+ assert.equal(editor.text,'h[[Orbit]]o');
+ assert.equal(view.file.path,'Notes/Orbit.mD');
+});
 test('link insertion respects selection and puts cursor after it',()=>{
  const {editor,view}=fixture();capture(editor,view).insert('[[target|ell]]');assert.equal(editor.text,'h[[target|ell]]o');assert.equal(editor.pos.ch,15);
 });

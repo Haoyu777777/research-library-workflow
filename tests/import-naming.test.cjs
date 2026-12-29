@@ -15,6 +15,62 @@ vm.runInNewContext(fs.readFileSync(importerPath, 'utf8')+'\nObject.assign(module
 });
 const PaperImport = pluginModule.exports;
 
+test('DOI lookup rejects a different record and malformed replies before metadata review',async()=>{
+ const id='10.1234/blue-orbit';
+ const lookup=json=>PaperImport.prototype.lookup.call({get:async()=>({json})},id);
+ for(const key of ['DOI','doi']){
+  await assert.rejects(lookup({title:'Other orbit',[key]:'10.1234/red-orbit'}),/different DOI/);
+ }
+ for(const json of [null,{}, {title:[]},{title:'   '},{title:{text:'Unknown'}},{title:'Orbit',author:'Unreadable'},{title:'Orbit',author:[null]},{title:'Orbit',author:[{literal:{}}]}]){
+  await assert.rejects(lookup(json),/DOI|metadata/);
+ }
+ const c=await lookup({title:['Blue orbit'],DOI:'https://doi.org/10.1234/BLUE-ORBIT'});
+ assert.equal(c.doi,id);assert.equal(c.identifier,id);assert.equal(c.title,'Blue orbit');
+});
+
+function arxivReply({record,title='Orbit lemma',history='',pdf='',landing}){
+ const module={exports:{}};
+ const text=value=>({textContent:value,getAttribute:()=>value});
+ class DOMParser{
+  parseFromString(_raw,type){
+   if(type==='text/html'){
+    const values={citation_arxiv_id:record,citation_title:title,citation_pdf_url:pdf};
+    return {querySelector:q=>text(q==='.submission-history'?history:values[q.match(/name="(.*?)"/)?.[1]]),
+     querySelectorAll:()=>[text('Aster Vale')]};
+   }
+   const fields={id:'https://arxiv.org/abs/'+record,title,author:'Aster Vale'};
+   const entry={getElementsByTagName:k=>k==='author'?[{getElementsByTagName:()=>[text(fields.author)]}]:[text(fields[k])]};
+   return {getElementsByTagName:k=>k==='entry'?[entry]:[]};
+  }
+ }
+ vm.runInNewContext(fs.readFileSync(importerPath,'utf8'),{module,Buffer,URL,DOMParser,
+  require:name=>name==='obsidian'?{Modal:class{}}:localRequire(name)});
+ const service=Object.create(module.exports.prototype);
+ service.get=async url=>({text:'Fictional registry reply',url:landing||url});
+ return service;
+}
+test('arXiv feed checks the paper identity even when no particular version was requested',async()=>{
+ const id='2310.90001';
+ for(const record of ['2310.90002v3','bad-v2','2310.90001v0']){
+  await assert.rejects(arxivReply({record}).lookup(id),/arXiv/);
+ }
+ await assert.rejects(arxivReply({record:id+'v2',title:''}).lookup(id),/arXiv/);
+ await assert.rejects(arxivReply({record:id+'v2'}).lookup(id+'v1'),/different version/);
+ assert.equal((await arxivReply({record:id+'v3'}).lookup(id)).arxivId,id+'v3');
+ assert.equal((await arxivReply({record:'math/1234567v2'}).lookup('math/1234567')).arxivId,'math/1234567v2');
+});
+test('arXiv fallback refuses mismatched records, redirected editions and unrelated PDF links',async()=>{
+ const id='2310.90001',other='2310.90002';
+ for(const args of [{record:other+'v2'},{record:other,history:'[v1] [v2]'},
+  {record:id+'v2',pdf:'https://arxiv.org/pdf/'+other+'v2.pdf'},
+  {record:id+'v2',landing:'https://arxiv.org/abs/'+other+'v2'}]){
+  await assert.rejects(arxivReply(args).lookupArxivPage(id),/arXiv/);
+ }
+ await assert.rejects(arxivReply({record:id+'v2'}).lookupArxivPage(id+'v1'),/different version/);
+ const match=await arxivReply({record:id,history:'[v1] [v2]'}).lookupArxivPage(id);
+ assert.equal(match.arxivId,id+'v2');
+});
+
 test('Capitalization normalizes uppercase prose around lowercase mathematical symbols', () => {
   const title = 'SHORT PATHS IN SL ( F q ) FROM TWO CODES';
   assert.equal(rules.normalCase(title), 'Short Paths in SL(F q) from Two Codes');
@@ -488,6 +544,28 @@ test('an identifier edited away and back still invalidates an in-flight response
  assert.equal(dialog.metadata.doi,'10.1234/leaf');
 });
 
+test('a failed import releases the loading task and gives PDF.js only a copy of the selected bytes',async()=>{
+ const mod={exports:{}},failure=Error('Damaged orbit paper'),captured=[];
+ let released=0;
+ const pdfjsLib={getDocument({data,isEvalSupported}){
+  assert.equal(isEvalSupported,false);
+  captured.push(Buffer.from(data).toString());
+  structuredClone(data,{transfer:[data.buffer]});
+  return {promise:Promise.reject(failure),destroy:async()=>{released++;}};
+ }};
+ vm.runInNewContext(fs.readFileSync(importerPath,'utf8'),{
+  module:mod,Buffer,crypto,URL,window:{pdfjsLib},
+  require:name=>name==='obsidian'?{Modal:class{},loadPdfJs:async()=>{}}:localRequire(name)
+ });
+ const bytes=Buffer.from('xx%PDF-truncatedZZ').subarray(2,-2);
+ for(const view of [bytes,new Uint8Array(bytes),new Uint8Array(bytes).buffer]){
+  await assert.rejects(mod.exports.prototype.inspect.call({},view,'Orbit.pdf'),error=>error===failure);
+  assert.equal(Buffer.from(view).toString(),'%PDF-truncated');
+ }
+ assert.deepEqual(captured,Array(3).fill('%PDF-truncated'));
+ assert.equal(released,3);
+});
+
 test('local PDF inspection separates a printed byline date from affiliation and body text',async()=>{
  const line=(str,y,height=13,x=20)=>({str,height,transform:[1,0,0,height,x,y]});
  const title=line('Orbit bounds for paper moons',740,22);
@@ -514,6 +592,21 @@ test('local PDF inspection separates a printed byline date from affiliation and 
  const result=await inspect();
  assert.equal(result.reviewFields.authors.value,'Aster Vale');
  assert.equal(result.year,'');
+ const inspectByline=async(author,printed=author,creators=null)=>{
+  items=[title,line(printed,706),line('2025',680),...body];
+  doc.getMetadata=async()=>({info:{Author:author},metadata:{get:key=>key==='dc:creator'?creators:null}});
+  return (await inspect()).reviewFields.authors;
+ };
+ const pair='Aster Vale and Nori Elm',suggestion=await inspectByline(pair);
+ assert.equal(suggestion.value,'Aster Vale\nNori Elm');
+ assert.equal(suggestion.confirmed,false);
+ assert.equal(suggestion.status,'suggested');
+ assert(suggestion.alternatives.some(a=>a.value===pair&&a.source==='Embedded PDF/XMP'));
+ assert.equal((await inspectByline(pair,'Aster Vale')).value,pair);
+ assert.equal((await inspectByline(pair,'Aster Vale',['Aster Vale','Nori Elm'])).value,'Aster Vale\nNori Elm');
+ for(const organization of ['Research and Development Center','Orbit Lab and River Institute','Blue Research and Green Science']){
+  assert.equal((await inspectByline(organization)).value,organization);
+ }
 });
 test('changing document type replaces the inspection prompt and resets the source match',()=>{
  const dialog=identifierFixture();
@@ -528,6 +621,18 @@ test('changing document type replaces the inspection prompt and resets the sourc
  }
 });
 
+test('a separate date after a byline ends the author list before a numbered section',()=>{
+ const {titlePage}=require('../src/pdf-metadata');
+ const line=(str,y,height)=>({str,transform:[1,0,0,1,54,y],height});
+ const title=line('Parity on Blue Orbits',649,33);
+ const names=line('Aster Vale and Nori Elm',613,15);
+ const date=line('2025',588,12);
+ const page=titlePage([title,names,date,line('1    The alternating cycle',510,18)]);
+ assert.deepEqual(page.author,[{literal:'Aster Vale'},{literal:'Nori Elm'}]);
+ assert.equal(page.year,'2025');
+ const first=titlePage([title,line('2025',625,12),names]);
+ assert.deepEqual(first.author,page.author);
+});
 test('a prominent dated byline stays separate from a multiline title',()=>{
  const {titlePage}=require('../src/pdf-metadata');
  const line=(str,y,height)=>({str,height,transform:[1,0,0,height,20,y]});

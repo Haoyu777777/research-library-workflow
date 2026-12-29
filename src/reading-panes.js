@@ -1,3 +1,4 @@
+const onDocument=require('./workspace-events');
 const discover=require('./library-discovery');
 const {dedicated:Scope}=require('./library-scope');
 // Only route the library's own navigation. Leave auxiliary windows and sidebars alone.
@@ -54,7 +55,7 @@ function install(p){
   return leaf;
  };
  // Respect explicit alternate destinations, context menus and native file renaming.
- p.registerDomEvent(document,'click',event=>{
+ onDocument(p,'click',event=>{
   if(event.button!==0||event.metaKey||event.ctrlKey||event.shiftKey||event.altKey||event.defaultPrevented)return;
   const row=event.target.closest?.('.workspace-leaf-content[data-type="file-explorer"] .nav-file-title[data-path]');
   if(!row||row.querySelector('input,[contenteditable=true]'))return;

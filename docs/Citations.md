@@ -8,6 +8,10 @@ Open **More → Cite** on a paper or saved result. **Copy BibTeX** copies the so
 
 If the entry has too little information or the wrong author, correct the paper through **More → Organize → Edit paper details** before copying again. Review the paper/version match and additional citation fields; see [[Help/Library setup#Correct metadata or incomplete BibTeX|metadata correction]]. Unknown fields remain absent rather than invented.
 
+## Quote a result in LaTeX
+
+On a saved result with a checked source statement, choose **More → Cite → Copy statement with citation…**. Review the source wording and add a theorem number or printed page if needed. The PDF page is shown for orientation and may differ from the printed page. Choose **Copy LaTeX**, paste into your document, then copy the matching BibTeX entry if you need it. Your proposed wording stays in the result.
+
 ## Make a selected bibliography
 
 1. Choose **Home → More → Export citations**. You can start from **More → Cite → Add to citation list** on a paper/result too.

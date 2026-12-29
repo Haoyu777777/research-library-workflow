@@ -74,11 +74,17 @@ test('Rollback preserves open editor changes that have not reached disk',async()
 test('Setup checks the actual PDF writing and geometry interfaces, including a throwing provider',()=>{
  const {pdfCompatible}=require('../src/setup-policy');
  const noop=()=>{},io={read:noop,process:noop,addAnnotation:noop,getContentsFromAnnotation:noop,
-  setContentsToAnnotation:noop,setAuthorToAnnotation:noop};
+  setContentsToAnnotation:noop,setAuthorToAnnotation:noop,deleteAnnotation:noop,findAnnotationRef:noop};
  const geometry={rectsToQuadPoints:noop,mergeRectangles:noop};
- const plus={settings:{},saveSettings:noop,lib:{highlight:{writeFile:{getPdfIo:()=>io},geometry},
+ const plus={settings:{},saveSettings:noop,lib:{isEditable:()=>true,highlight:{writeFile:{getPdfIo:()=>io},geometry},
   copyLink:{getPageAndTextRangeFromSelection:noop}}};
  assert.equal(pdfCompatible(plus),true);
+ delete plus.lib.isEditable;
+ assert.equal(pdfCompatible(plus),false,'editing permission check is required');
+ plus.lib.isEditable=()=>true;
+ plus.lib.highlight.writeFile.getPdfIo=()=>({...io});
+ assert.equal(pdfCompatible(plus),false,'a different writer per call cannot stay guarded');
+ plus.lib.highlight.writeFile.getPdfIo=()=>io;
  for(const obj of [io,geometry,plus.lib.copyLink]){
   for(const key of Object.keys(obj)){
    obj[key]=undefined;
@@ -86,6 +92,21 @@ test('Setup checks the actual PDF writing and geometry interfaces, including a t
    obj[key]=noop;
   }
  }
+ for(const key of ['process','deleteAnnotation']){
+  const locked=Object.defineProperty({...io},key,{value:noop,writable:false});
+  plus.lib.highlight.writeFile.getPdfIo=()=>locked;
+  assert.equal(pdfCompatible(plus),false,'cannot install '+key+' hook');
+  assert.equal(locked[key],noop);
+  const accessor=Object.defineProperty({...io},key,{get:()=>noop,set(){}});
+  plus.lib.highlight.writeFile.getPdfIo=()=>accessor;
+  assert.equal(pdfCompatible(plus),false,'cannot verify that '+key+' can be replaced without side effects');
+ }
+ const instance=Object.create(io);
+ plus.lib.highlight.writeFile.getPdfIo=()=>instance;
+ assert.equal(pdfCompatible(plus),true,'can wrap inherited methods on the instance');
+ assert.deepEqual(Object.keys(instance),[],'setup must not install hooks');
+ Object.preventExtensions(instance);
+ assert.equal(pdfCompatible(plus),false,'cannot override inherited methods on a sealed instance');
  plus.lib.highlight.writeFile.getPdfIo=()=>{throw Error('not ready');};
  assert.equal(pdfCompatible(plus),false);
  assert.equal(pdfCompatible(undefined),false);

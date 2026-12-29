@@ -1,3 +1,4 @@
+const yamlHeader=require('./front-matter');
 const {submitOnEnter,nameToggle}=require('./accessibility');
 const libraryWrites=require('./library-writes');
 const discover=require('./library-discovery');
@@ -97,7 +98,7 @@ module.exports=class Projects {
     if(this.plugin.disposed)return;
     for(const file of discover(this.plugin).markdown('projects')){
       if(this.plugin.disposed)return;
-      const raw=(await this.app.vault.read(file)).replace(/\r\n?/g,'\n'),fm=parseYaml(raw.match(/^\uFEFF?---\n([\s\S]*?)\n---/)?.[1] || '') || {};
+      const raw=(await this.app.vault.read(file)).replace(/\r\n?/g,'\n'),fm=parseYaml(raw.match(yamlHeader)?.[1] || '') || {};
       if(this.plugin.disposed)return;
       if(fm.type==='research-project'){this.known[file.path]=fm;continue;}
       if(!raw.includes('```research-library\nproject\n```'))continue;
@@ -161,7 +162,7 @@ module.exports=class Projects {
     return [...new Set([...created,...inUse])].sort((a,b)=>a.localeCompare(b,undefined,{numeric:true}));
   }
   async createPaperFolder(id,value){
-    const name=String(value||'').trim();
+    const name=String(value||'').trim().normalize('NFC');
     if(!name||Desktop.reserved(name)||name.startsWith('.')||name.endsWith('.')||/[\\/:*?"<>|#[\]\p{Cc}]/u.test(name)||Buffer.byteLength(name)>120){
       throw Error('Enter a shorter folder name without slashes or special filename characters.');
     }
@@ -177,8 +178,8 @@ module.exports=class Projects {
       throw Error('A file already uses that name.');
     }
     const path=root+'/'+name;
-    await libraryWrites(this.plugin).createFolder(path);
-    return path;
+    const folder=await libraryWrites(this.plugin).createFolder(path);
+    return folder?.path||path;
   }
   contains(file,id){return !id||id==='*'||this.ids(this.plugin.fields(file)).includes(id);}
   annotationContains(file,id){const m=this.plugin.fields(file),reference=this.plugin.references().find(f=>this.plugin.paperInfo(f).path===m.source_pdf);return !id||id==='*'||(reference?this.ids(this.plugin.fields(reference)):this.ids(m)).includes(id);}

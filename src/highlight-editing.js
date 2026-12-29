@@ -1,6 +1,7 @@
+const yamlHeader=require('./front-matter');
 const libraryWrites=require('./library-writes');
 const discover=require('./library-discovery');
-const {Modal,Setting,Notice,loadPdfJs,parseYaml}=require('obsidian');
+const {Modal,Setting,Notice,parseYaml}=require('obsidian');
 const Geometry=require('./highlight-geometry');
 function sameShape(a,b){
  const ordered=rects=>Geometry.union(rects).sort((x,y)=>x[1]-y[1]||x[0]-y[0]);
@@ -36,8 +37,8 @@ module.exports=class HighlightEditing{
  }
  async fields(note,result=false){
   const lib=discover(this.plugin);
-  if(result?!lib.scope.under(note?.path,'results')||!note.path.endsWith('.md'):!lib.annotationPath(note?.path))throw Error('Choose a library annotation.');const raw=await this.app.vault.read(note);return parseYaml(raw.match(/^\uFEFF?---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/)?.[1]||'')||{};}
- async flushReadyNote(note){for(const leaf of this.app.workspace.getLeavesOfType('markdown').filter(l=>l.view.file===note&&l.view.getMode?.()==='source')){const raw=leaf.view.editor?.getValue()||'',m=parseYaml(raw.match(/^\uFEFF?---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/)?.[1]||'')||{};if(!m.source_pdf)throw Error('The source-note editor is loading or its source metadata was removed. Open the note before retrying.');}await this.plugin.pdfAnnotations.deletions.flushNote(note);}
+  if(result?!lib.scope.under(note?.path,'results')||!/[.]md$/i.test(note.path):!lib.annotationPath(note?.path))throw Error('Choose a library annotation.');const raw=await this.app.vault.read(note);return parseYaml(raw.match(yamlHeader)?.[1]||'')||{};}
+ async flushReadyNote(note){for(const leaf of this.app.workspace.getLeavesOfType('markdown').filter(l=>l.view.file===note&&l.view.getMode?.()==='source')){const raw=leaf.view.editor?.getValue()||'',m=parseYaml(raw.match(yamlHeader)?.[1]||'')||{};if(!m.source_pdf)throw Error('The source-note editor is loading or its source metadata was removed. Open the note before retrying.');}await this.plugin.pdfAnnotations.deletions.flushNote(note);}
  onload(){
   this.plugin.pdfAnnotations.data.highlightUpdateOperations ||= {};
   this.plugin.addCommand({id:'finish-highlight-updates',name:'Finish pending highlight updates',callback:()=>this.plugin.run(()=>this.recoverAll(true))});
@@ -307,5 +308,9 @@ module.exports=class HighlightEditing{
    delete this.operations[op.id];await this.save();return {rects:op.rects,rect:op.rect,note:note?.path};
   }catch(error){op.problem=error.message||String(error);await this.save();throw Error('Highlight update pending: '+op.problem+' Use Finish pending highlight updates to retry.');}
  }
- async renderExcerpt(file,op){await loadPdfJs();discover(this.plugin).requirePDF(file,op.pdf);const bytes=await this.app.vault.readBinary(file),pdf=await window.pdfjsLib.getDocument({data:new Uint8Array(bytes),cMapPacked:true,cMapUrl:'/lib/pdfjs/cmaps/',standardFontDataUrl:'/lib/pdfjs/standard_fonts/',isEvalSupported:false}).promise;try{return await this.flow.excerpt(await pdf.getPage(op.page),op.rect,op.id.replace(/-/g,''));}finally{await pdf.destroy();}}
+ async renderExcerpt(file,op){
+  const pdf=await this.flow.readPdf(file,op.pdf);
+  try{return await this.flow.excerpt(await pdf.getPage(op.page),op.rect,op.id.replace(/-/g,''));}
+  finally{await pdf.destroy();}
+ }
 };

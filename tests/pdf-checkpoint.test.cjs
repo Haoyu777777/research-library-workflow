@@ -20,6 +20,80 @@ test('verified copies are unique and cleanup removes only its own unchanged copy
  await assert.rejects(keep(),/changed/);
  assert.equal(await fs.readFile(path.join(dir,file),'utf8'),'different');
 });
+test('checkpoint cleanup leaves a different file with identical contents untouched',async t=>{
+ const dir=await fixture(t),discard=await stage(dir,'Orbit.pdf',bytes);
+ const [entry]=await fs.readdir(dir),target=path.join(dir,entry);
+ await fs.rename(target,path.join(dir,'Kept.pdf'));
+ await fs.writeFile(target,bytes);
+ await assert.rejects(discard(),/changed/);
+ assert.deepEqual(await fs.readFile(target),bytes);
+ assert.deepEqual(await fs.readFile(path.join(dir,'Kept.pdf')),bytes);
+});
+test('an occupied final recovery name is never overwritten or removed',async t=>{
+ const dir=await fixture(t),id='a3f26f6f-4042-483a-90d3-15aad1ea50be';
+ t.mock.method(require('node:crypto'),'randomUUID',()=>id);
+ const target=path.join(dir,'Orbit - '+id+'.pdf');
+ await fs.writeFile(target,'earlier recovery');
+ await assert.rejects(stage(dir,'Orbit.pdf',bytes),/exists|EEXIST/);
+ assert.equal(await fs.readFile(target,'utf8'),'earlier recovery');
+ assert.deepEqual(await fs.readdir(dir),[path.basename(target)]);
+});
+test('recovery on a filesystem without hard links still uses exclusive creation',async t=>{
+ const dir=await fixture(t);
+ let occupied=false;
+ t.mock.method(fs,'link',async(from,to)=>{
+  if(occupied)await fs.writeFile(to,'other copy');
+  throw Object.assign(Error('No hard links'),{code:'ENOTSUP'});
+ });
+ const discard=await stage(dir,'Orbit.pdf',bytes);
+ const [name]=await fs.readdir(dir);
+ assert.deepEqual(await fs.readFile(path.join(dir,name)),bytes);
+ await discard();occupied=true;
+ await assert.rejects(stage(dir,'Orbit.pdf',bytes),{code:'EEXIST'});
+ const remaining=await fs.readdir(dir);
+ assert.equal(remaining.length,1);
+ assert.equal(await fs.readFile(path.join(dir,remaining[0]),'utf8'),'other copy');
+});
+test('failed recovery writes remove only the incomplete file created by the writer',async t=>{
+ const dir=await fixture(t),open=fs.open;
+ let failAt;
+ t.mock.method(fs,'link',async()=>{throw Object.assign(Error('No hard links'),{code:'ENOTSUP'});});
+ t.mock.method(fs,'open',async(name,...args)=>{
+  const handle=await open(name,...args);
+  if(name.endsWith(failAt))handle.writeFile=async()=>{throw Error('disk full');};
+  return handle;
+ });
+ for(failAt of ['.partial','.pdf']){
+  await assert.rejects(stage(dir,'Orbit.pdf',bytes),/disk full/);
+  assert.deepEqual(await fs.readdir(dir),[]);
+ }
+});
+test('the final checkpoint must still match the original after publication',async t=>{
+ const dir=await fixture(t),link=fs.link;
+ t.mock.method(fs,'link',async(from,to)=>{
+  await link(from,to);
+  await fs.writeFile(to,'newer file');
+ });
+ await assert.rejects(stage(dir,'Orbit.pdf',bytes),/verification|changed/);
+ const [name]=await fs.readdir(dir);
+ assert.equal(await fs.readFile(path.join(dir,name),'utf8'),'newer file');
+});
+test('a checkpoint replaced while cleanup reads it is preserved even with identical bytes',async t=>{
+ const dir=await fixture(t),discard=await stage(dir,'Orbit.pdf',bytes);
+ const [name]=await fs.readdir(dir),target=path.join(dir,name),read=fs.readFile;
+ let swapped=false;
+ t.mock.method(fs,'readFile',async(file,...args)=>{
+  const data=await read(file,...args);
+  if(file===target&&!swapped){
+   swapped=true;
+   await fs.rename(target,path.join(dir,'Earlier.pdf'));
+   await fs.writeFile(target,data);
+  }
+  return data;
+ });
+ await assert.rejects(discard(),/changed/);
+ assert(swapped);assert.deepEqual(await read(target),bytes);
+});
 test('abrupt exit after truncation leaves verified original outside the fictional vault',async t=>{
  const home=await fixture(t),vault=path.join(home,'Vault');
  await fs.mkdir(vault);
@@ -56,7 +130,7 @@ test('checkpoint names preserve astral characters and partial files remain disco
  assert(hasCopies(['unfinished.partial']));
  assert(!hasCopies(['unrelated.txt']));
 });
-test('directory sync failure after rename cleans up only the new checkpoint',{skip:process.platform==='win32'},async t=>{
+test('directory sync failure after publication cleans up only the new checkpoint',{skip:process.platform==='win32'},async t=>{
  const dir=await fixture(t),open=fs.open;
  await stage(dir,'Old.pdf',bytes);
  const prior=await fs.readdir(dir);

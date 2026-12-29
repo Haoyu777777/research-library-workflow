@@ -48,6 +48,84 @@ test('scoped edits recheck location and ownership inside callbacks',async()=>{
  assert.throws(()=>w.process(f,()=>assert.fail()),/moved/);
  assert.throws(()=>w.modifyBinary(f,[]),/outside/);
 });
+function windowsProperties(nested,prefix,ending){
+ const module={};
+ const yaml={parseYaml:JSON.parse,stringifyYaml:value=>JSON.stringify(value,null,2)};
+ require('vm').runInNewContext(fs.readFileSync(filename,'utf8'),{module,Buffer,require:id=>id==='obsidian'?yaml:local(id)});
+ const {vault,files}=fixture(nested),path=nested?name:'Notes/Orbits.md';
+ const properties={type:'research-note',title:'軌道',tags:['red','blue']};
+ const body=ending+'Ω'+ending+'---'+ending+'Keep this passage.'+ending;
+ const text=prefix+['---',JSON.stringify(properties),'---',body].join(ending);
+ const f={path,text,stat:{size:Buffer.byteLength(text)}};files.set(path,f);
+ // The host reader drops a UTF-8 BOM. Vault.process receives the original.
+ vault.cachedRead=async f=>f.text.replace(/^\uFEFF/,'');
+ const fileManager={processFrontMatter:()=>assert.fail('native rewrite duplicates the BOM header or mixes line endings')};
+ const w=module.exports({app:{vault,fileManager},libraryScope:nested?inFolder(root):undefined});
+ return {f,w,vault,body,properties};
+}
+test('property edits keep one YAML header, the BOM, original body and line endings in both layouts',async()=>{
+ for(const nested of [true,false])for(const [prefix,ending] of [['\uFEFF','\r\n'],['','\r\n'],['\uFEFF','\n']]){
+  const {w,f,body,properties}=windowsProperties(nested,prefix,ending);
+  await w.processFrontMatter(f,m=>{m.review_pinned=true;});
+  assert.equal(f.text,prefix+'---'+ending+JSON.stringify({...properties,review_pinned:true},null,2).replaceAll('\n',ending)+ending+'---'+ending+body);
+ }
+});
+test('an empty properties block cannot turn body text before a divider into library properties',async()=>{
+ const {rewriteHeader}=require('../src/library-writes');
+ for(const eol of ['\n','\r\n'])for(const closing of ['---','---  ','---\t']){
+  const body=['type: research-note','title: Visible paragraph','---','Keep 研究.',''].join(eol);
+  const raw='\uFEFF---'+eol+closing+eol+body;
+  const changed=rewriteHeader(raw,'---\ntitle: New\n---');
+  assert.equal(changed,'\uFEFF'+['---','title: New','---',body].join(eol));
+  const {f,w}=windowsProperties(true,'\uFEFF',eol);
+  f.text=raw;
+  let called=false;
+  await assert.rejects(w.processFrontMatter(f,()=>{called=true;}));
+  assert.equal(called,false);
+  assert.equal(f.text,raw);
+ }
+});
+test('a closing line stops parsing before any later divider, even when its suffix is unsupported',()=>{
+ const header=require('../src/front-matter'),{rewriteHeader}=require('../src/library-writes');
+ const body='title: Visible paragraph\n---\nKeep\n',yaml='type: research-note\nexcerpt: |\n  ---\n  Example\n';
+ for(const suffix of ['','  ','\t']){
+  const raw='---\n'+yaml+'---'+suffix+'\n'+body;
+  assert.equal(raw.match(header)[1],yaml);
+  assert.equal(raw.replace(header,''),body);
+  assert.equal(rewriteHeader(raw,'---\ntitle: New\n---'),'---\ntitle: New\n---\n'+body);
+ }
+ for(const suffix of ['-',' # end','alt']){
+  const raw='---\n'+yaml+'---'+suffix+'\n'+body;
+  assert.equal(raw.match(header),null);
+  assert.throws(()=>rewriteHeader(raw,'---\ntitle: New\n---'),/safely/);
+ }
+});
+test('malformed or non-mapping properties remain untouched and cannot claim a shared note',async()=>{
+ for(const nested of [true,false])for(const value of ['[broken','["a"]','null','42','"test"']){
+  const {f,w}=windowsProperties(nested,'','\r\n');
+  const raw=f.text='---\r\n'+value+'\r\n---\r\nKeep\r\n';
+  let called=false;
+  await assert.rejects(w.processFrontMatter(f,()=>{called=true;}));
+  assert.equal(called,false);
+  assert.equal(f.text,raw);
+ }
+});
+test('simultaneous changes read the latest properties inside each write',async()=>{
+ const {f,w,body}=windowsProperties(true,'\uFEFF','\r\n');
+ await Promise.all([w.processFrontMatter(f,m=>{m.review_pinned=true;}),w.processFrontMatter(f,m=>{m.title='研究';})]);
+ assert.match(f.text,/"review_pinned": true/);
+ assert.match(f.text,/"title": "研究"/);
+ assert(f.text.endsWith(body));
+});
+test('a delayed property edit uses the latest body and rejects a replacement note or a foreign source',async()=>{
+ const {w,f,vault}=windowsProperties(true,'','\r\n');
+ const edit=()=>w.processFrontMatter(f,m=>{m.review_pinned=true;});
+ const task=edit();f.text+='Last edit.\r\n';await task;assert(f.text.endsWith('Last edit.\r\n'));
+ const before=f.text;
+ await assert.rejects(w.processFrontMatter(f,m=>{m.source_pdf='Outside/Orbit.pdf';}),/belong/);
+ assert.equal(f.text,before);
+ const pending=edit();vault.getAbstractFileByPath=()=>({...f});await assert.rejects(pending,/moved|replaced/);
+});
 test('moves avoid global backlink rewrites, folders, collisions and replaced files',async()=>{
  const {w,vault}=fixture(),f=await w.create(name,note()),to=root+'/Notes/B.md';
  await assert.rejects(w.renameFile(f,root+'/Projects/B.md'),/belong/);

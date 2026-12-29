@@ -57,6 +57,27 @@ test('unload while awaiting projects stops indexing, organization, recovery and 
  await Promise.all([search.ready,imports.ready,flow.organizationReady]);await tick();
  assert.deepEqual(calls.sort(),['close import','close search']);
 });
+test('startup rechecks transient PDF++ readiness before activating a restored library',async()=>{
+ const {p,layout,calls}=fixture();
+ p.app.plugins={plugins:{'pdf-plus':{}}};
+ p.setupStatus=async()=>{
+  calls.push('check');
+  return {ready:true,ok:calls.length>1,pdfCheck:'Checking PDF++'};
+ };
+ p.activate=async()=>calls.push('activate');p.showSetup=()=>calls.push('setup');
+ await Entry.prototype.onload.call(p);layout();await p.startupTask;
+ assert.deepEqual(calls,['check','check','activate']);
+});
+test('startup skips retries for disabled PDF++ and stops during unload',async()=>{
+ for(const installed of [false,true]){
+  const {p,layout,calls,unload}=fixture();
+  p.app.plugins={plugins:installed?{'pdf-plus':{}}:{}};
+  p.setupStatus=async()=>{calls.push('check');return {ready:true,ok:false,pdfCheck:'Unavailable'};};
+  p.showSetup=()=>calls.push('setup');
+  await Entry.prototype.onload.call(p);layout();await tick();if(installed)unload();await p.startupTask;
+  assert.deepEqual(calls,installed?['check']:['check','setup']);
+ }
+});
 test('unload during PDF settings read skips recovery and event registration',async()=>{
  const {p,unload}=fixture();
  p.loadData=async()=>({});p.registerEvent=()=>assert.fail('late event registration');
@@ -97,6 +118,83 @@ test('element PDF selections work and partially initialized PDF++ is ignored',t=
  assert.equal(flow.readSelection(),null);plus.lib={};assert.equal(flow.readSelection(),null);
  plus.lib.copyLink={getPageAndTextRangeFromSelection:()=>({selection:[1,2,3,4]})};
  assert.equal(flow.readSelection().sourceLink,'Papers/Orbit.pdf#page=2&selection=1,2,3,4');
+});
+test('PDF selections come from their own pane and never from another window displaying the same file',t=>{
+ browser(t);
+ const {p}=fixture(),file={path:'Papers/Orbit.pdf'},w=p.app.workspace;
+ const pane=(pageNumber,value)=>{
+  const page={nodeType:1,dataset:{pageNumber},closest:()=>page};
+  const doc={defaultView:{getSelection:()=>({anchorNode:page,focusNode:page,getRangeAt:noop,toString:()=>value})}};
+  return {view:{file,containerEl:{ownerDocument:doc,contains:el=>el===page},
+   getViewType:()=>'pdf',viewer:{child:{pdfViewer:{pdfViewer:{getPageView:()=>({})}}}}}};
+ };
+ const main=pane('1','Orbit'),pop=pane('3','日月山川');
+ w.activeLeaf=pop;w.getLeavesOfType=()=>[main,pop];
+ window.getSelection=main.view.containerEl.ownerDocument.defaultView.getSelection;
+ p.app.vault.getAbstractFileByPath=()=>file;
+ p.app.plugins={plugins:{'pdf-plus':{lib:{copyLink:{getPageAndTextRangeFromSelection:()=>({selection:[1,2,3,4]})}}}}};
+ const flow=new Annotations(p);flow.selectionRects=()=>[[1,2,3,4]];
+ assert.equal(flow.readSelection()?.text,'日月山川');
+ assert.equal(flow.readSelection(pop)?.page,3);assert.equal(flow.readSelection(main)?.page,1);
+ pop.view.containerEl.ownerDocument.defaultView.getSelection=()=>null;
+ assert.equal(flow.readSelection(pop),null);assert.equal(flow.readSelection(),null);
+});
+test('existing and new popouts get one set of listeners and release them on close and unload',t=>{
+ browser(t);
+ const {p,events,unload}=fixture(),w=p.app.workspace,flow=new Annotations(p);
+ const win=()=>{const listeners=new Map();return {document:{
+  listeners,addEventListener(type,fn){assert(!listeners.has(type));listeners.set(type,fn);},
+  removeEventListener(type,fn){assert.equal(listeners.get(type),fn);listeners.delete(type);}
+ }};};
+ const old=win(),next=win(),leaf={view:{containerEl:{ownerDocument:old.document}}};
+ w.iterateAllLeaves=fn=>[leaf,leaf].forEach(fn);
+ let clicks=0;flow.onPdfClick=()=>clicks++;flow.onload();
+ assert(old.document.listeners.has('selectionchange'));
+ events['window-open']({},next);events['window-open']({},next);
+ next.document.listeners.get('click')();
+ assert.equal(clicks,1);
+ events['window-close']({},next);assert.equal(next.document.listeners.size,0);
+ unload();assert.equal(old.document.listeners.size,0);
+});
+test('focus during window teardown waits for a stable window, coalesces refreshes and cancels on unload',async t=>{
+ browser(t);
+ const {p,unload}=fixture(),Sync=require('../src/deletion-sync');
+ p.manifest={dir:'.obsidian/plugins/research-library-workflow'};
+ p.app.vault.adapter={};p.maintenance={scheduleHealth:()=>calls.push('health')};
+ const calls=[];let focus;
+ p.registerDomEvent=(_,name,handler)=>{if(name==='focus')focus=handler;};
+ t.mock.method(require('../src/recovery-journal').Journal.prototype,'read',async()=>[]);
+ const sync=new Sync({plugin:p,app:p.app,data:{}});
+ sync.save=async refresh=>{calls.push(refresh);};
+ await sync.loadJournal();
+ const timers=new Set();
+ t.mock.method(global,'setTimeout',(fn,ms)=>{assert(ms>=300);timers.add(fn);return fn;});
+ t.mock.method(global,'clearTimeout',fn=>timers.delete(fn));
+ focus();focus();await tick();
+ assert.deepEqual(calls,[],'file checks started while the window was closing');
+ assert.equal(timers.size,1);
+ const [run]=timers;timers.clear();await run();
+ assert.deepEqual(calls,[true,'health']);
+ focus();unload();
+ assert.equal(timers.size,0);
+ assert.deepEqual(calls,[true,'health'],'refresh after unload');
+});
+test('Related research only puts its return shortcut on the actual attached library destination',()=>{
+ const {p,unload}=fixture(),related=new Related(p);
+ p.libraryScope=require('../src/library-scope').inFolder('Library');
+ const source={path:'Library/References/Orbits.md'},file={path:'Library/Papers/Orbit.PDF'};
+ let bars=0;
+ const containerEl={isConnected:true,querySelector:()=>null,createDiv:()=>{bars++;return {remove(){}};},insertBefore(){}};
+ p.button=()=>({setAttribute(){}});
+ const leaf={view:{file,containerEl}};
+ assert.doesNotThrow(()=>related.offerReturn(source,false,null));
+ p.app.workspace.activeLeaf=leaf;
+ related.offerReturn(source,false,undefined);
+ related.offerReturn(source,false,{view:{file:{path:'Outside/Orbit.PDF'},containerEl}});
+ containerEl.isConnected=false;related.offerReturn(source,false,leaf);
+ assert.equal(bars,0);assert.equal(related.back,null);
+ containerEl.isConnected=true;related.offerReturn(source,false,leaf);
+ assert.equal(bars,1);assert.equal(related.destination,file);unload();
 });
 test('leaving a related match releases its shortcut, view and modal on unload',async()=>{
  const {p,events,unload,calls}=fixture(),related=new Related(p);

@@ -1,4 +1,5 @@
-const {nameToggle}=require('./accessibility');
+const yamlHeader=require('./front-matter');
+const {plainKey,nameToggle}=require('./accessibility');
 const libraryWrites=require('./library-writes');
 const {dedicated:Scope}=require('./library-scope');
 const {Modal,Setting,Notice,PluginSettingTab,parseYaml,apiVersion}=require('obsidian');
@@ -10,7 +11,7 @@ const {MARKER,availability,pdfCompatible}=require('./setup-policy');
 const guides=require('./guide-assets');
 const Upgrade=require('./upgrade');
 const Maintenance=require('./library-maintenance');
-const fm=raw=>parseYaml(raw.match(/^\uFEFF?---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/)?.[1]||'')||{};
+const fm=raw=>parseYaml(raw.match(yamlHeader)?.[1]||'')||{};
 let setupId=0;
 class SetupModal extends Modal {
  constructor(plugin){super(plugin.app);this.plugin=plugin;this.accepted=false;this.backups=false;}
@@ -45,7 +46,11 @@ class SetupModal extends Modal {
    details.createEl('summary',{text:'View proposed files and folders'});
    const list=details.createEl('ul',{cls:'research-setup-blockers'});
    for(const name of [...plan.folders.map(p=>p+'/'),...plan.notes])list.createEl('li',{text:name.slice(plan.root.length+1)});
-   if(!status.canCreateFolder)return;
+   if(!status.canCreateFolder){
+    const action=status.pdfVersion?'Check PDF++ '+status.pdfVersion+' for a compatible update':'Install and enable PDF++ in Settings → Community plugins';
+    output.createEl('p',{text:action+', then choose Back and Preview folder to check again. No files have been created.'});
+    return;
+   }
    const message=output.createEl('p',{cls:'research-meta',attr:{'aria-live':'polite'}});
    new Setting(output).setName('Create in '+plan.root).setDesc('Backups start off. Keep the folder and its Home note at this location.')
     .addButton(c=>c.setButtonText('Create library').setCta().onClick(async()=>{
@@ -69,7 +74,11 @@ class SetupModal extends Modal {
     }));
   };
   input.oninput=()=>{revision++;output.empty();};
-  input.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();return check();}};
+  input.onkeydown=e=>{
+   if(e.key!=='Enter'||!plainKey(e))return;
+   e.preventDefault();e.stopPropagation();
+   if(!e.repeat)return check();
+  };
   let back,checkButton;
   new Setting(el).addButton(c=>{back=c;c.setButtonText('Back').onClick(()=>this.draw());})
    .addButton(c=>{checkButton=c;c.setButtonText('Check folder').onClick(check);});
@@ -82,10 +91,16 @@ class SetupModal extends Modal {
   const draw=this.drawToken=Symbol();
   const el=this.contentEl;
   el.empty();
+  // The previous control disappears on Back or Check again. Keep keyboard
+  // focus inside this dialog without focusing a create or upgrade action.
+  this.titleEl.setText('Checking Research Library…');
+  this.titleEl.tabIndex=-1;
+  this.titleEl.focus({preventScroll:true});
   let status;
   try{status=await this.plugin.setupStatus();if(draw!==this.drawToken)return;}
   catch{
    if(draw!==this.drawToken)return;
+   this.titleEl.setText('Research Library setup');
    el.createEl('p',{text:'Could not read Home or the library settings. Finish syncing and check your backup before retrying.'});
    new Setting(el).addButton(c=>c.setButtonText('Close').onClick(()=>this.close()))
     .addButton(c=>c.setButtonText('Check again').onClick(()=>this.draw()));
@@ -123,6 +138,12 @@ class SetupModal extends Modal {
     .setDesc('Keep your notes and add a separate research folder.')
     .addButton(c=>c.setButtonText('Preview folder').onClick(()=>this.showFolder(status)));
    new Setting(el).setName('Try a fictional paper').setDesc('No files are added.').addButton(c=>c.setButtonText('Explore example').onClick(()=>Start.example(this.plugin)));
+   if(status.ok&&status.canCreateFolder)new Setting(el).setName('Recover an existing library')
+    .setDesc('Check a folder backup before restoring into this empty vault.')
+    .addButton(c=>c.setButtonText('Restore folder backup…').onClick(()=>{
+     const {RestoreModal}=require('./folder-restore');
+     new RestoreModal(this.plugin,this).open();
+    }));
   }
   const welcomeOnly=status.blockedFileCount===1&&status.blockedFiles?.[0]==='Welcome.md';
   if(welcomeOnly){
@@ -200,8 +221,22 @@ module.exports=class ResearchLibraryDistribution extends Core {
  async open(path){const leaf=await super.open(path),scope=this.libraryScope||Scope;if(path===scope.paths.home||scope.under(path,'help'))await leaf.setViewState({type:'markdown',state:{file:path,mode:'preview'}});return leaf;}
  async onload(){this.addSettingTab(new Settings(this.app,this));this.addCommand({id:'explore-example',name:'Explore example',callback:()=>Start.example(this)});this.addCommand({id:'open-setup',name:'Set up research library',callback:()=>this.showSetup()});this.setupIcon=this.addRibbonIcon('library','Research library setup',()=>this.activeCore?this.open((this.libraryScope||Scope).paths.home):this.showSetup());this.register(()=>{this.disposed=true;this.exampleModal?.close();this.setupModal?.close();});this.app.workspace.onLayoutReady(()=>{if(this.disposed)return;this.startupTask=(async()=>{
    let status;
-   try{status=await this.setupStatus();}catch{if(!this.disposed)this.showSetup();return;}
-   if(this.disposed)return;
+   try{
+    status=await this.setupStatus();
+    // Layout can become ready while an enabled PDF++ is still initializing
+    // its writer. Recheck the full setup before activating, including Home.
+    const dependencies=this.app.plugins;
+    const enabled=()=>dependencies?.plugins?.['pdf-plus']||dependencies?.enabledPlugins?.has('pdf-plus');
+    if(!this.disposed&&!this.setupModal&&!status.ok&&status.pdfCheck&&!status.canCreateFolder&&enabled()){
+     for(const delay of [80,180,360,720]){
+      await new Promise(resolve=>setTimeout(resolve,delay));
+      if(this.disposed||this.setupModal)return;
+      if(!enabled()||pdfCompatible(dependencies.plugins?.['pdf-plus']))break;
+     }
+     status=await this.setupStatus();
+    }
+   }catch{if(!this.disposed&&!this.setupModal)this.showSetup();return;}
+   if(this.disposed||this.setupModal)return;
    if(status.ready&&status.ok)await this.activate();
    else this.showSetup();
   })().catch(error=>{if(!this.disposed)new Notice('Research Library: '+error.message,8000);});});}

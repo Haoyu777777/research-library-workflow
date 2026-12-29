@@ -53,6 +53,8 @@ Your **My thoughts**, **Questions to check**, and **Possible changes / proof ide
 
 **Your original comment**, when present, preserves the imported comment. Put new writing in the editable sections above. Edits made to PDF comment text in an external reader are not automatically merged back into an existing Markdown annotation. Use the library note as the main editor for your research writing.
 
+If you edit a linked note and its PDF popup separately, sync can pause to keep both versions. Open the note and choose **More → PDF highlight → Sync PDF comment**. Compare the two texts. Choose **Cancel** to keep them separate while you copy any missing text into the note. Choose **Replace PDF comment** only when the note contains everything you want in the PDF. The command that syncs all comments cannot approve a conflict for you.
+
 ## Delete or undo
 
 To remove an annotation and its linked highlight, use **More → Delete comment and highlight** and review the confirmation. Confirming deletion in the PDF++ highlight popup can also remove the linked note. If a file or highlight goes missing during sync, the library keeps its counterpart and saves available recovery information.

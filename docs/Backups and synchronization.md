@@ -15,11 +15,20 @@ For a missing comment or highlight, run **Review annotation recovery** first. A 
 Local backups are off by default. To enable them, open Settings → Research Library Workflow → Open setup and turn on Local backups. Choose **Home → More → Back up library** or run **Create a local library backup** from the command palette. The plugin saves a ZIP and hash manifest outside the vault. Daily backups can also run while enabled. Keep these files private. Each backup is extracted and checked against the snapshot before the ZIP is published.
 
 - Windows uses the system tar.exe and saves to `%LOCALAPPDATA%\Research Library Workflow\Backups`. Paste the path into File Explorer. If tar.exe is missing, backup and upgrade will stop.
-- macOS uses ditto and saves to `~/Documents/Research Library Backups`.
+- macOS creates ZIPs with the built-in `tar` and verifies them with `ditto`. It saves them to `~/Documents/Research Library Backups`. Backups preserve file contents and names. Keep separate copies if you need Finder tags or other macOS metadata.
 
 To restore a dedicated vault, close the vault, extract a backup into a separate folder, and open that folder as a vault. Check PDFs and notes before using it as your working copy. Plugin credentials are not included: cloud AI is not connected in this alpha.
 
 Synchronization is supplied by your chosen external service. Research Library does not upload a vault or certify synchronization completion. Keep files locally available, close and finish syncing before switching devices, and avoid simultaneous editing of a shared PDF. Do not put a vault inside a web download ZIP and expect it to synchronize automatically.
+
+## Restore a regular folder backup
+
+1. Keep your working vault intact. Extract a copy of your own folder backup ZIP outside sync. Keep the matching `.zip.manifest.json` file beside the ZIP.
+2. Create a separate empty vault and enable the same plugin version that made the backup. In setup, choose **Restore folder backup…** before creating a library.
+3. Select the manifest, then the extracted folder containing `library.json`. Choose **Check backup**. Review the library path and file count before choosing **Restore into empty vault**.
+4. Run **Library Health** and check a PDF, a linked note and your recovery history. Reconcile any edits made since the backup. Local backups start off in the restored copy.
+
+This restores the library at its original path and reconnects its recovery history. The rest of the original vault and its settings stay separate. For an upgrade snapshot, follow the rollback steps below.
 
 ## Roll back a plugin update
 

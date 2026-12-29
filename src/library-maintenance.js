@@ -13,6 +13,61 @@ function contains(parent,child){
  const rel=path.relative(parent,child);
  return rel===''||(!path.isAbsolute(rel)&&rel!=='..'&&!rel.startsWith('..'+path.sep));
 }
+async function backupDirectory(destination){
+ const parent=path.dirname(destination);
+ // The OS may redirect Documents or local application data. Check the
+ // plugin-owned directories underneath that location before writing a ZIP.
+ const dirs=path.basename(parent)==='Research Library Workflow'?[parent,destination]:[destination];
+ const identities=new Map();
+ for(const dir of dirs){
+  await fs.mkdir(dir,{recursive:true,mode:0o700});
+  const stat=await fs.lstat(dir,{bigint:true});
+  if(!stat.isDirectory()||stat.isSymbolicLink())
+   throw Error('Backup paused. Choose unlinked backup and vault folders outside each other.');
+  identities.set(dir,stat);
+ }
+ const output=await fs.realpath(destination);
+ const check=async()=>{
+  for(const [dir,prior] of identities){
+   const now=await fs.lstat(dir,{bigint:true});
+   if(!now.isDirectory()||now.isSymbolicLink()||now.dev!==prior.dev||now.ino!==prior.ino)
+    throw Error('The backup folder changed. Check its location and retry.');
+  }
+  if(await fs.realpath(destination)!==output)throw Error('The backup folder changed. Check its location and retry.');
+ };
+ return {output,check};
+}
+// Keep the identity and write time of each completed file. A restore check can
+// take minutes, during which a sync client can replace even an identical copy.
+async function backupFile(file,prior,links=1n){
+ const now=await fs.lstat(file,{bigint:true});
+ if(!now.isFile()||now.nlink!==links||prior&&(now.dev!==prior.dev||now.ino!==prior.ino||
+    now.mtimeNs!==prior.mtimeNs||now.size!==prior.size))
+  throw Error('A backup file changed during verification. Check the backup folder and retry.');
+ return now;
+}
+// A writer can claim the destination between lstat and rename. A link
+// publishes the verified bytes atomically and refuses an occupied name.
+async function publishBackup(staged,target,identity,checkFolder){
+ await checkFolder();await backupFile(staged,identity);
+ let published=identity;
+ try{
+  await fs.link(staged,target);
+ }catch(error){
+  if(error.code==='EEXIST')throw Error('A backup already exists at this location. Retry to choose a new name.');
+  if(!['ENOSYS','ENOTSUP','EOPNOTSUPP'].includes(error.code))throw error;
+  // Some removable filesystems only support an exclusive copy.
+  await checkFolder();await backupFile(staged,identity);
+  await fs.copyFile(staged,target,require('fs').constants.COPYFILE_EXCL);
+  await checkFolder();published=await backupFile(target);
+  if(await hashFile(target)!==await hashFile(staged))throw Error('Backup verification failed after copying.');
+ }
+ const links=published===identity?2n:1n;
+ await checkFolder();await backupFile(target,published,links);
+ await backupFile(staged,identity,links);
+ await fs.unlink(staged);
+ return backupFile(target,published);
+}
 const sameFiles=(a,b)=>Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>a[k]===b[k]);
 
 module.exports=class LibraryMaintenance {
@@ -33,7 +88,12 @@ module.exports=class LibraryMaintenance {
    const rel=prefix?prefix+'/'+item.name:item.name,absolute=path.join(dir,item.name);
    if(!exact&&this.skipBackupPath(rel))continue;
    if(item.isSymbolicLink())throw new Error('Backup paused: the library contains a symbolic link ('+rel+').');
-   if(item.isDirectory())await visit(absolute,rel);else if(item.isFile())result[rel]=await hashFile(absolute);
+   if(item.isDirectory())await visit(absolute,rel);
+   else if(item.isFile()){
+    const stat=await fs.lstat(absolute);
+    if(!stat.isFile()||stat.nlink!==1)throw Error('Backup paused: a file changed or has a hard link ('+rel+').');
+    result[rel]=await hashFile(absolute);
+   }else throw Error('Backup paused: unsupported file ('+rel+').');
   }};await visit(root);return result;
  }
  async backup({quiet=false}={}){
@@ -69,8 +129,7 @@ module.exports=class LibraryMaintenance {
   const destination=upgradeTo?this.upgradeFolder():Desktop.backupFolder(os.homedir(),process.env?.LOCALAPPDATA,false);
   const overlap='Choose a backup location and vault outside each other.';
   if(contains(base,destination)||contains(destination,base))throw Error(overlap);
-  await fs.mkdir(destination,{recursive:true,mode:0o700});
-  const root=await fs.realpath(base),output=await fs.realpath(destination);
+  const root=await fs.realpath(base),{output,check:checkFolder}=await backupDirectory(destination);
   const collect=snapshot=>Folder.collect(this.plugin,scope,root,snapshot,!!folderRevision);
   if(contains(root,output)||contains(output,root)||contains(root,await fs.realpath(os.tmpdir())))throw Error(overlap);
   if(!upgradeTo){
@@ -82,8 +141,21 @@ module.exports=class LibraryMaintenance {
    if(typeof leaf.view.save==='function')await leaf.view.save();
   }
   if(!upgradeTo){await this.plugin.pdfAnnotations.deletions.ready;await this.plugin.pdfAnnotations.deletions.idle();}
-  const stamp=new Date().toISOString().replace(/[:.]/g,'-'),name=scope.root?'Library-'+Folder.digest(JSON.stringify([root,scope.root])).slice(0,16):path.basename(base),zip=path.join(destination,name+(upgradeTo?' - before '+upgradeTo+' - ':' - ')+stamp+'.zip'),temporary=await fs.mkdtemp(path.join(os.tmpdir(),'research-library-backup-')),snapshot=path.join(temporary,name);
-  const partial=zip+'.'+crypto.randomUUID()+'.partial',metadata=zip+'.manifest.json';
+  // Concurrent or repeated clock ticks must never publish over an earlier backup.
+  const stamp=new Date().toISOString().replace(/[:.]/g,'-'),id=crypto.randomUUID();
+  const name=scope.root?'Library-'+Folder.digest(JSON.stringify([root,scope.root])).slice(0,16):path.basename(base);
+  const suffix=(upgradeTo?' - before '+upgradeTo+' - ':' - ')+stamp+'-'+id.slice(0,8)+'.zip';
+  const temporarySuffix='.'+id.slice(9)+'.partial';
+  const label=Desktop.backupLabel(name,destination,suffix+temporarySuffix+'.json');
+  const zip=path.join(destination,label+suffix);
+  const temporary=await fs.mkdtemp(path.join(os.tmpdir(),'research-library-backup-')),snapshot=path.join(temporary,name);
+  const partial=zip+temporarySuffix,metadata=zip+'.manifest.json';
+  let archive,sidecar;
+  const cleanup=async(file,identity)=>{
+   if(!identity)return;
+   try{await checkFolder();await backupFile(file,identity);await fs.unlink(file);}
+   catch{/* Keep anything that cannot be identified as our own staging file. */}
+  };
   try{
    let inventory,stable=false;
    for(let attempt=0;attempt<3;attempt++){
@@ -99,6 +171,7 @@ module.exports=class LibraryMaintenance {
       if(this.skipBackupPath(rel))return false;
       const stat=await fs.lstat(src);
       if(stat.isSymbolicLink())throw Error('Backup paused: the library contains a symbolic link ('+rel+').');
+      if(stat.isFile()&&stat.nlink!==1)throw Error('Backup paused: the library contains a hard link ('+rel+').');
       if(!stat.isDirectory()&&!stat.isFile())throw Error('Backup paused: unsupported file ('+rel+').');
       return true;
      }});
@@ -109,10 +182,15 @@ module.exports=class LibraryMaintenance {
    }
    if(!stable)throw new Error('The library changed during backup. Try again after your edits finish saving.');
    if(settingsPath&&!Object.hasOwn(inventory,settingsPath))throw Error('Backup is missing the plugin settings. Check the plugin folder.');
-   const restore=await Archive.create(snapshot,partial,!!scope.root);
+   await checkFolder();
+   const restore=await Archive.create(snapshot,partial);
+   await checkFolder();
+   archive=await backupFile(partial);
    const archiveSha256=await hashFile(partial);
    await fs.rm(snapshot,{recursive:true});
+   await checkFolder();await backupFile(partial,archive);
    await restore();
+   await checkFolder();await backupFile(partial,archive);
    if(!sameFiles(inventory,await this.inventory(snapshot,true))||await hashFile(partial)!==archiveSha256)
     throw Error('Backup verification failed. The restored files differ from the snapshot.');
    if(upgradeTo&&!sameFiles(inventory,scope.root?await collect():await this.inventory(base)))
@@ -121,16 +199,33 @@ module.exports=class LibraryMaintenance {
    const manifest={created:new Date().toISOString(),vault:name,files:inventory,archiveSha256,
     ...(scope.root?{format:folderRevision?'folder-upgrade-v1':'library-folder-v1'}:{excludedVolatileFiles:this.excludedFiles()})};
    const text=JSON.stringify(manifest,null,2)+'\n';
+   await checkFolder();await backupFile(partial,archive);
    await fs.writeFile(partial+'.json',text,{flag:'wx',mode:0o600});
+   sidecar=await backupFile(partial+'.json');
    if(await fs.readFile(partial+'.json','utf8')!==text)throw Error('Backup manifest could not be verified.');
    // Publish the archive last. A failed manifest write must never expose a finished ZIP.
+   await checkFolder();
+   const requireFree=async target=>{
+    try{await fs.lstat(target);}catch(error){if(error.code==='ENOENT')return;throw error;}
+    throw Error('A backup already exists at this location. Retry to choose a new name.');
+   };
+   await requireFree(zip);await requireFree(metadata);
+   await backupFile(partial+'.json',sidecar);
    Folder.check(this.plugin,scope);
-   await fs.rename(partial+'.json',metadata);
-   try{await fs.rename(partial,zip);}catch(error){await fs.rm(metadata,{force:true});throw error;}
+   sidecar=await publishBackup(partial+'.json',metadata,sidecar,checkFolder);
+   try{
+    await checkFolder();await backupFile(metadata,sidecar);await backupFile(partial,archive);
+    await requireFree(zip);
+    Folder.check(this.plugin,scope);
+    archive=await publishBackup(partial,zip,archive,checkFolder);
+    // An upgrade can proceed only after the verified pair reaches its final paths.
+    await checkFolder();await backupFile(metadata,sidecar);await backupFile(zip,archive);
+   }catch(error){await cleanup(metadata,sidecar);throw error;}
+   archive=sidecar=null;
    if(upgradeTo)return {zip,revision:folderRevision||inventory[settingsPath]};
    this.lastBackup={at:Date.now(),zip};try{localStorage.setItem(this.backupKey(false),JSON.stringify(this.lastBackup));}catch{new Notice('Backup saved. The next automatic backup time could not be stored.');}if(!quiet)new Notice('Backup saved in '+destination);return {zip,manifest:zip+'.manifest.json',fileCount:Object.keys(inventory).length};
   }finally{
-   for(const file of [partial,partial+'.json'])await fs.rm(file,{force:true}).catch(()=>{});
+   await cleanup(partial,archive);await cleanup(partial+'.json',sidecar);
    await fs.rm(temporary,{recursive:true,force:true});
   }
  }

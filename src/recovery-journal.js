@@ -1,7 +1,10 @@
 // Immutable per-change files allow two machines to add events independently.
 // Never import a pending delete, a write queue or an instruction to restore.
 const hash=text=>require('crypto').createHash('sha256').update(text).digest('hex');
+const {checkJournalPath,readJournal,writeJournal}=require('./protected-data');
 const digest=/^[a-f0-9]{64}$/;
+// A null baseline means the retained highlight had an independent popup.
+const validBaseline=value=>value===null||typeof value==='string'&&digest.test(value);
 const rank={prepared:0,'missing-note':1,'missing-highlight':1,deleted:2,restoring:3,restored:4};
 function identity(link){
   return JSON.stringify([link.pdf,link.version,link.page,link.nm||[link.id,link.rect]]);
@@ -21,6 +24,9 @@ function merge(history,records){
     }
     if(r.keptDeletedAt&&r.at===prior.at&&(identity(r.link)===identity(prior.link)||r.link.version===prior.link.version&&r.link.nm&&r.link.nm===prior.link.nm)
       &&(!prior.keptDeletedAt||r.keptDeletedAt>prior.keptDeletedAt))prior.keptDeletedAt=r.keptDeletedAt;
+    if(prior.commentBaseline===undefined&&validBaseline(r.commentBaseline)&&
+       prior.at===r.at&&prior.reason===r.reason&&identity(prior.link)===identity(r.link))
+      prior.commentBaseline=r.commentBaseline;
     prior.body??=r.body;prior.snapshot??=r.snapshot;
   }
   history.sort((a,b)=>a.at.localeCompare(b.at)||a.key.localeCompare(b.key));
@@ -61,32 +67,49 @@ function select(obj,keys){
 function scopedRecord(scope,r){
  if(!scope.root)return r;
  const l=r?.link;
- if(!scope.under(l?.note,'annotations')||!l.note.endsWith('.md')||!scope.paperPDF(l.pdf))return null;
+ if(!scope.under(l?.note,'annotations')||!/[.]md$/i.test(l.note)||!scope.paperPDF(l.pdf))return null;
  if(typeof r.key!=='string'||typeof r.at!=='string'||!Object.hasOwn(rank,r.status))return null;
  const record=select(r,['key','at','status','reason','body','snapshot','pathRevision','restoredAt','keptDeletedAt']);
+ if(validBaseline(r.commentBaseline))record.commentBaseline=r.commentBaseline;
  record.link=select(l,['note','pdf','version','page','id','nm','rect','status']);
  return record;
 }
-function batchFor(scope,data,journal){
+function batchFor(scope,data,...journals){
  const records=(data.annotationDeletionHistory||[]).map(r=>scopedRecord(scope,r)).filter(Boolean);
  const editions=[];
  for(const [pdf,s] of Object.entries(data.pdfStates||{})){
   if(scope.paperPDF(pdf)&&digest.test(s?.contentHash)&&digest.test(s?.version))editions.push([pdf,s.contentHash,s.version]);
  }
  // A previous edition may be known only to the journal after a cache rebuild.
- if(journal){
+ const seen=new Set(editions.map(row=>JSON.stringify(row)));
+ for(const journal of journals){
+  if(!journal)continue;
   if(journal.scope.root!==scope.root)throw Error('Recovery history belongs to another library.');
-  const seen=new Set(editions.map(row=>JSON.stringify(row)));
   for(const [key,versions] of journal.editions){
    const [pdf,content]=JSON.parse(key);
    if(!scope.paperPDF(pdf))continue;
    for(const version of versions){
-    const row=[pdf,content,version];
-    if(!seen.has(JSON.stringify(row)))editions.push(row);
+    const row=[pdf,content,version],id=JSON.stringify(row);
+    if(!seen.has(id)){editions.push(row);seen.add(id);}
    }
   }
  }
  return {schema:1,libraryRoot:scope.root,records,editions};
+}
+function decode(raw,id){
+ if(hash(raw)!==id)throw Error('Incomplete recovery file. Wait for sync to finish and reload.');
+ const batch=JSON.parse(raw);
+ if(batch.schema!==1||!Array.isArray(batch.records)||!Array.isArray(batch.editions)||
+    batch.editions.some(e=>!Array.isArray(e))||batch.records.some(r=>!r?.link||typeof r.key!=='string'||!r.key||
+      typeof r.at!=='string'||!Object.hasOwn(rank,r.status)||typeof r.link.note!=='string'||typeof r.link.pdf!=='string'))throw Error('Unknown recovery format.');
+ return batch;
+}
+function verifyBackup(scope,raw,id){
+ const batch=decode(raw,id);
+ if(batch.libraryRoot!==scope.root||batch.records.some(r=>!scopedRecord(scope,r))||
+    batch.editions.some(([pdf,content,version])=>!scope.paperPDF(pdf)||!digest.test(content)||!digest.test(version)))
+  throw Error('The recovery history does not match this library folder.');
+ return batch.records.length;
 }
 class Journal {
   constructor(plugin){
@@ -120,6 +143,7 @@ class Journal {
   async read(data,{skipDamaged=false}={}){
     const pending=[],a=this.adapter;
     this.check(data);
+    await checkJournalPath(a,this.dir,true);
     if(!await a.exists(this.dir)){this.damaged.clear();return [];}
     const damaged=[];
     const history=data.annotationDeletionHistory;
@@ -127,14 +151,10 @@ class Journal {
     for(const p of (await a.list(this.dir)).files.sort()){
       const id=p.split('/').pop().match(/^([a-f0-9]{64})\.json$/)?.[1];
       if(!id||p!==this.dir+'/'+id+'.json'||this.seen.has(p))continue;
-      const raw=await a.read(p);
+      const raw=await readJournal(a,p);
       let batch;
       try{
-       if(hash(raw)!==id)throw Error('Incomplete recovery file. Wait for sync to finish and reload.');
-       batch=JSON.parse(raw);
-       if(batch.schema!==1||!Array.isArray(batch.records)||!Array.isArray(batch.editions)||
-          batch.editions.some(e=>!Array.isArray(e))||batch.records.some(r=>!r?.link||typeof r.key!=='string'||!r.key||
-            typeof r.at!=='string'||!Object.hasOwn(rank,r.status)||typeof r.link.note!=='string'||typeof r.link.pdf!=='string'))throw Error('Unknown recovery format.');
+       batch=decode(raw,id);
       }catch(error){if(!skipDamaged)throw error;damaged.push(p);continue;}
       this.check(data);
       if((batch.libraryRoot??'')!==this.scope.root)throw Error('Recovery file belongs to another library.');
@@ -191,11 +211,12 @@ class Journal {
       raw=JSON.stringify({...batch,replacesDigest:hash(raw)});
       p=this.dir+'/'+hash(raw)+'.json';
     }
+    await checkJournalPath(a,this.dir,true);
     if(!await a.exists(this.dir))await a.mkdir(this.dir);
-    if(!await a.exists(p))await require('./protected-data').writeJournal(a,p,raw,null);
-    if(await a.read(p)!==raw)throw Error('Recovery copy could not be verified. Try again after sync finishes.');
+    if(!await a.exists(p))await writeJournal(a,p,raw,null);
+    if(await readJournal(a,p)!==raw)throw Error('Recovery copy could not be verified. Try again after sync finishes.');
     this.seen.add(p);this.index(editions);
     for(const [key,id] of known)this.known.set(key,id);
   }
 }
-module.exports={namespace,batchFor,Journal,merge,replacement,identity,rectangles};
+module.exports={namespace,batchFor,verifyBackup,Journal,merge,replacement,identity,rectangles};

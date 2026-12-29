@@ -135,6 +135,8 @@ module.exports=class Previews {
    if(e.file)p.button(nav,'Open in new tab',async()=>{
     check();const leaf=await p.openReadingTab(e.file);close?.(leaf);
    });
+   if(e.file&&e.type==='result'&&e.m?.selection==='accepted'&&p.notebook)
+    p.button(nav,'Linked note',()=>{check();p.notebook.quick({file:e.file});});
    const pdf=e.mark?.sourceLink||e.m?.source_link||(['paper','draft'].includes(e.type)&&e.m.source_pdf);
    if(pdf&&discover(p).annotationPDF(String(pdf).split('#')[0])&&!options?.unavailable)p.button(nav,'View PDF',async()=>{check();const leaf=await p.openPdf(pdf,e.path);close?.(leaf);});
    if(e.file)p.button(nav,'Copy link',async()=>{

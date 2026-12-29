@@ -1,3 +1,4 @@
+const yamlHeader=require('./front-matter');
 const libraryWrites=require('./library-writes');
 const discover=require('./library-discovery');
 const Desktop=require('./desktop');
@@ -8,33 +9,43 @@ const ResultStatus=require('./result-status');
 const Names=require('./tex-names');
 const eligible=e=>e&&!e.dismissed&&(e.m.type==='research-note'||e.type==='result'&&e.m.selection==='accepted'||e.type==='annotation'&&['definition','lemma','theorem','corollary','proposition','proof'].includes(e.kind));
 async function prepare(p,selected,work){
- const {scope}=discover(p),v=p.app.vault,cache=p.app.metadataCache,s=p.searchReview;
+ const lib=discover(p),{scope}=lib,v=p.app.vault,cache=p.app.metadataCache,s=p.searchReview;
  const keys=new Set(),images=[],titles=[],blocks=[],warnings=new Set(),catalog=p.citations.catalog();
+ const inputs=new Map(selected.map(file=>[file,file.path]));
+ const references=new Map(catalog.papers.map(row=>[row.file,row.file.path]));
+ function check(file,name){
+  if(p.disposed||discover(p)!==lib||!name||!lib.current(file,name))throw Error('A source moved or changed. Reopen export.');
+ }
  function cite(file){
   const ref=file&&p.referenceFor(file.path);
   if(!ref)return '';
   const paper=catalog.papers.find(x=>x.file===ref);
   if(!paper){warnings.add('Private source omitted from bibliography.');return '';}
+  check(ref,references.get(ref));
+  inputs.set(ref,references.get(ref));
   const m=p.fields(ref),key=m.citekey||m.id;
   if(!/^[A-Za-z0-9.:+_/-]+$/.test(key))throw Error('Check the citation key for '+paper.title);
   keys.add(paper.key);return key;
  }
  for(const file of selected){
-  if(!scope.contains(file.path)||v.getAbstractFileByPath(file.path)!==file)throw Error('A note moved. Reopen export.');
+  const name=inputs.get(file);
+  check(file,name);
   const view=p.app.workspace.getLeavesOfType('markdown').find(l=>l.view.file===file&&l.view.getMode()==='source')?.view;
   const raw=view?.editor?.getValue()??await v.read(file);
+  check(file,name);
   await s.indexFile(file);
-  const e=s.entry(file.path);
-  if(!eligible(e))throw Error('An item changed. Reopen export.');
-  const m=e.m,body=raw.replace(/^\uFEFF?---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/,'');
+  check(file,name);
+  const e=s.entry(name);
+  if(!eligible(e)||e.file&&e.file!==file)throw Error('An item changed. Reopen export.');
+  const m=e.m,body=raw.replace(yamlHeader,'');
   const render=t=>Format.latex(t,path=>{
    const f=cache.getFirstLinkpathDest(path,file.path);
    if(!scope.contains(f?.path))return '';
-   if(f?.extension==='pdf'){
+   if(f?.extension?.toLowerCase()==='pdf'){
     const refs=p.references().filter(r=>p.fields(r).source_pdf===f.path);
     if(refs.length===1)return cite(refs[0]);
    }
-   return f?.extension==='md'?cite(f):'';
+   return f?.extension?.toLowerCase()==='md'?cite(f):'';
   },key=>{
    const matches=catalog.papers.filter(r=>{const m=p.fields(r.file);return (m.citekey||m.id)===key;});
    if(matches.length!==1)throw Error('Check missing or duplicate citation key '+key);
@@ -61,9 +72,13 @@ async function prepare(p,selected,work){
     parts.push(render(statement));
    }else{
     const image=scope.under(m.excerpt_image,'assets')&&v.getAbstractFileByPath(m.excerpt_image);
-    if(image&&['png','jpg','jpeg'].includes(image.extension)){
-     const name='excerpt-'+(images.length+1)+'.'+image.extension;
-     images.push({name,bytes:await v.readBinary(image)});
+    if(image&&['png','jpg','jpeg'].includes(image.extension?.toLowerCase())){
+     const name='excerpt-'+(images.length+1)+'.'+image.extension.toLowerCase();
+     const path=m.excerpt_image;
+     check(image,path);
+     const bytes=await v.readBinary(image);
+     check(image,path);
+     inputs.set(image,path);images.push({name,bytes});
      parts.push('\\noindent\\includegraphics[width=\\linewidth,height=.75\\textheight,keepaspectratio]{'+name+'}');
     }else if(e.passage){
      warnings.add('Extracted PDF text may lose notation.');
@@ -81,10 +96,12 @@ async function prepare(p,selected,work){
   titles.push(e.title);
   blocks.push(parts.join('\n\n'));
  }
- const defs=v.getAbstractFileByPath(scope.paths.help+'/Math commands.md');
+ const macros=scope.paths.help+'/Math commands.md';
  for(const key of keys){
   const file=catalog.byKey.get(key).file;
+  check(file,inputs.get(file));
   if(p.fields(file).bibliography_version!==1&&!(/\x60{3}bibtex/i.test(await v.read(file))))throw Error('Save BibTeX in the reference first: '+file.basename);
+  check(file,inputs.get(file));
  }
  const bundle=keys.size?await p.citations.build([...keys]):{text:'',sources:[]},bib=bundle.text;
  const refs=bundle.sources.map(paper=>{
@@ -94,7 +111,10 @@ async function prepare(p,selected,work){
   const detail=[names,paper.title,m['container-title']||m.journal,m.issued?.['date-parts']?.[0]?.[0]||m.year,m.DOI||m.doi||(arxiv?'arXiv:'+arxiv:m.pdf_version)].filter(Boolean).join('. ');
   return '\\bibitem{'+key+'} '+Format.inlineText(detail.replace(/\s+/g,' ').replace(/\$\$[^$]*\$\$|\$[^$]*\$|\\\([\s\S]*?\\\)|\\\[[\s\S]*?\\\]|\b(SL|GL|PSL|PGL|Sp)_([a-zA-Z]|\d+)\((Z|R|C|Q)\)/g,(_,g,n,k)=>!g?_:'$\\mathrm{'+g+'}_{'+n+'}(\\mathbb{'+k+'})$'));
  }).join('\n');
+ const defs=v.getAbstractFileByPath(macros);
+ if(defs){check(defs,macros);inputs.set(defs,macros);}
  const text=Format.document(blocks.join('\n\n'),defs?await v.read(defs):'',refs);
+ for(const [file,name] of inputs)check(file,name);
  return {text,bib,images,name:Names.suggest(titles),warnings:[...warnings],count:keys.size};
 }
 class ExportModal extends Modal{
@@ -329,7 +349,7 @@ module.exports.install=function install(p){
     const prev=items.get(path);
     const info=prev&&stat.mtime===prev.mtime&&stat.size===prev.size?prev.info:Names.describe(folder.name,await v.adapter.read(source))||prev?.info||Names.edited(folder.name);
     if(!info)continue;
-    const pdf=['main.pdf','print.pdf'].map(name=>path+'/'+name).find(f=>v.getAbstractFileByPath(f)?.extension==='pdf');
+    const pdf=['main.pdf','print.pdf'].map(name=>path+'/'+name).find(f=>v.getAbstractFileByPath(f)?.extension?.toLowerCase()==='pdf');
     let label=info.label;
     for(let i=2;labels.has(label);i++)label=info.label+' ('+i+')';
     labels.add(label);

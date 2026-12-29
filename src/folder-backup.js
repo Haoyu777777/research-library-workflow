@@ -65,7 +65,7 @@ async function collect(plugin,scope,base,snapshot,upgrade=false){
  }
  const allowed=new Set(Object.values(scope.paths).map(p=>scope.relative(p).split('/')[0]));
  const inventory=Object.create(null);
- const pluginFolder=upgrade?require('./desktop').pluginDir(plugin):null;
+ const pluginFolder=require('./desktop').pluginDir(plugin);
  const outputRoot=upgrade?scope.root:'files';
  inventory[outputRoot+'/Home.md']=await transfer(path.join(source,'Home.md'),snapshot&&path.join(snapshot,outputRoot,'Home.md'),plugin.pdfAnnotations.data.distributionSetup.libraryId??true);
  async function visit(dir,prefix=''){
@@ -87,15 +87,13 @@ async function collect(plugin,scope,base,snapshot,upgrade=false){
  await visit(source);
  check(plugin,scope);
  const data=plugin.pdfAnnotations.data;
- let journalState=plugin.pdfAnnotations.deletions?.journal,history=data;
- if(upgrade){
-  // Re-read passive history on every verification pass, without mutating live settings.
-  journalState=new Recovery.Journal({...plugin,manifest:{...plugin.manifest,dir:pluginFolder}});
-  history={...data,annotationDeletionHistory:structuredClone(data.annotationDeletionHistory||[])};
-  await journalState.read(history);
- }
+ // Always re-read the journal. Sync may add or truncate an event between
+ // startup and a backup, or between the snapshot and its verification.
+ const journalState=new Recovery.Journal({...plugin,manifest:{...plugin.manifest,dir:pluginFolder}});
+ const history={...data,annotationDeletionHistory:structuredClone(data.annotationDeletionHistory||[])};
+ await journalState.read(history);
  check(plugin,scope);
- const batch=Recovery.batchFor(scope,history,journalState);
+ const batch=Recovery.batchFor(scope,history,journalState,upgrade?null:plugin.pdfAnnotations.deletions?.journal);
  const raw=JSON.stringify(batch),journal=Recovery.namespace(scope)+'/'+digest(raw)+'.json';
  // Regular backups remain passive. Upgrade copies get only a minimal setup record.
  const settings=JSON.stringify({format:1,libraryRoot:scope.root,pluginVersion:plugin.manifest.version,recovery:journal});

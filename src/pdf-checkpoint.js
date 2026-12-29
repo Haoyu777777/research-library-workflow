@@ -8,7 +8,8 @@ const hasCopies=files=>files.some(name=>/\.(pdf|partial)$/i.test(name));
 async function directory(base,root,create){
  const local=process.platform==='win32'?(process.env.LOCALAPPDATA||path.join(os.homedir(),'AppData','Local')):
   process.platform==='darwin'?path.join(os.homedir(),'Library','Application Support'):path.join(os.homedir(),'.local','share');
- if(!base||!path.isAbsolute(base)||!path.isAbsolute(local))throw Error(unsafe);
+ const absolute=process.platform==='win32'?Desktop.windowsAbsolute:path.isAbsolute;
+ if(!base||!absolute(base)||!absolute(local))throw Error(unsafe);
  const vault=await fs.realpath(base);
  const key=digest(JSON.stringify([vault,root])).slice(0,24);
  let dir=local;
@@ -28,22 +29,58 @@ async function stage(dir,file,bytes){
  const stem=Desktop.portable(Desktop.fit(path.basename(file).replace(/\.pdf$/i,''),34))||'Paper';
  const id=crypto.randomUUID();
  const tmp=path.join(dir,id+'.partial'),target=path.join(dir,stem+' - '+id+'.pdf');
- const original=Buffer.from(bytes);
- const discard=async()=>{
-  const entry=await fs.lstat(target);
-  if(!entry.isFile()||entry.isSymbolicLink()||entry.nlink!==1||!(await fs.readFile(target)).equals(original))
+ const original=Buffer.from(ArrayBuffer.isView(bytes)?bytes:new Uint8Array(bytes));
+ let staged,published;
+ const ours=(entry,expected=published,links=1n)=>entry.isFile()&&entry.nlink===links&&entry.dev===expected.dev&&entry.ino===expected.ino;
+ const verify=async()=>{
+  const entry=await fs.lstat(target,{bigint:true});
+  if(!ours(entry)||!(await fs.readFile(target)).equals(original))
    throw Error('The PDF recovery copy changed and was kept.');
+  // A file can be replaced during a long read, including by an identical copy.
+  const after=await fs.lstat(target,{bigint:true});
+  if(!ours(after)||after.ctimeNs!==entry.ctimeNs||after.mtimeNs!==entry.mtimeNs)
+   throw Error('The PDF recovery copy changed and was kept.');
+ };
+ const discard=async()=>{
+  await verify();
   await fs.unlink(target);
  };
- const handle=await fs.open(tmp,'wx',0o600);
+ const removeOwned=async(name,identity)=>{
+  const entry=await fs.lstat(name,{bigint:true}).catch(()=>null);
+  if(identity&&entry&&ours(entry,identity))await fs.unlink(name).catch(()=>{});
+ };
+ const write=async name=>{
+  const handle=await fs.open(name,'wx',0o600);
+  let identity;
+  try{
+   try{
+    identity=await handle.stat({bigint:true});
+    await handle.writeFile(original);await handle.sync();
+   }finally{await handle.close();}
+   return identity;
+  }catch(error){await removeOwned(name,identity);throw error;}
+ };
+ const staging=()=>fs.lstat(tmp,{bigint:true});
  try{
-  try{await handle.writeFile(original);await handle.sync();}finally{await handle.close();}
-  if(!(await fs.readFile(tmp)).equals(original))throw Error('PDF recovery verification failed.');
-  await fs.rename(tmp,target);
+  staged=await write(tmp);
+  if(!ours(await staging(),staged))throw Error('PDF recovery staging file changed.');
+  // Never let a late collision replace a prior recovery copy. Hard links
+  // publish the fully synced file in one operation on APFS and NTFS.
+  try{await fs.link(tmp,target);published=staged;}
+  catch(error){
+   if(!['ENOSYS','ENOTSUP','EOPNOTSUPP'].includes(error.code))throw error;
+   published=await write(target);
+  }
+  const links=published===staged?2n:1n;
+  if(!ours(await staging(),staged,links)||!ours(await fs.lstat(target,{bigint:true}),published,links))
+   throw Error('The PDF recovery copy changed and was kept.');
+  await fs.unlink(tmp);
  }catch(error){
-  await fs.unlink(tmp).catch(()=>{});
+  if(staged)await removeOwned(tmp,staged);
   throw error;
  }
+ // Verify the file at its final recovery location before allowing any PDF edit.
+ await verify();
  if(process.platform!=='win32'){
   try{
    const folder=await fs.open(dir,'r');

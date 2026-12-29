@@ -6,12 +6,24 @@
 
 Try **Explore example** in the command palette for a fictional paper. Select a highlighted statement, follow its comment, then explore the proof map and notebook. Close the example to clear it. It never changes your files or counts toward your checklist.
 
+To use the keyboard, press **Tab** until a section button has focus. Use **Left** and **Right** to move between sections, or **Home** and **End** to jump to the first or last. These shortcuts work in the example and on Home.
+
 **Home → More → Getting started** shows four steps across all projects. **Dismiss** hides the panel on this computer. To complete the last step, link to a saved result in a notebook note using **Insert research link** or **Dependencies**.
 
-1. On **Home → Papers**, choose **Add paper**, pick a PDF and confirm its details. Choose **Read PDF** on its card.
+1. On **Home → Papers**, choose **Add paper**, pick a PDF and confirm its details. Choose **Save and read** to open it now or **Read PDF** on its card later.
 2. Select a passage. For an editable PDF, right-click and choose **Highlight** to mark it or **Add comment** to write beside it.
 3. If marking is unavailable, check native PDF editing in PDF++ and open an editable copy.
 4. Write under **My thoughts**. Choose **Open original passage** to check the source.
+
+## Capture an idea while reading
+
+Run **Quick note** from the command palette while reading, or use **Home → Quick note** for a standalone note. For a specific passage, select it in the PDF and right-click **Quick note**. To remember just the page, right-click on the page without selecting text. Check the link and project before saving. You can turn the link off.
+
+Write the idea first. A title is optional. Choose **Open question** to find it again in **Review → Open questions**. Press **⌘ Enter** on Mac or **Ctrl Enter** on Windows to save. Assign a shortcut for **Quick note** in **Settings → Hotkeys** if you use it often.
+
+Closing the dialog keeps one unfinished note in memory. Open **Quick note** again to resume, or choose **Discard** to clear it. Save before reloading the plugin or closing Obsidian.
+
+For a saved result, choose **Linked note** to see the statement while writing. A proposed statement is labeled as a draft. Leave the link checked to return to the result later.
 
 ## What would you like to do?
 

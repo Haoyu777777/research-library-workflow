@@ -51,7 +51,9 @@ function titlePage(items){
  let year=dateLine?.text.match(/\b\d{4}\b/)[0];
  const authorLines=[];
  for(const l of rest){
-  if(dateLine===l)continue;
+  // A standalone date after the authors ends the byline. A date printed
+  // above the authors still leaves their names available for review.
+  if(dateLine===l){if(authorLines.length)break;continue;}
   // A byline can share one PDF text run with a printed date and affiliation.
   const dated=datedColumns(l.text);
   if(dated){

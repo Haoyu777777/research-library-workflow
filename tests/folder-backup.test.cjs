@@ -5,6 +5,20 @@ const {inFolder}=require('../src/library-scope'),Desktop=require('../src/desktop
 const Folder=require('../src/folder-backup'),{Journal,namespace}=require('../src/recovery-journal');
 const scope=inFolder('Work/Library'),other=inFolder('Work/Library Two');
 const pdf=scope.path('Papers/Tree.pdf'),note=scope.path('Annotations/Leaf.md');
+test('folder backup and journal merge retain only a valid popup baseline for the same deletion',()=>{
+ const {batchFor,merge}=require('../src/recovery-journal');
+ const old={key:'orbit',status:'deleted',reason:'comment-only',at:'2026-01-01',link:{note,pdf,version,page:1,id:'9R'}};
+ for(const value of [null,'c'.repeat(64),'not a digest',{foreign:'text'},['d'.repeat(64)]]){
+  const valid=value===null||typeof value==='string'&&value.length===64;
+  const [stored]=batchFor(scope,{annotationDeletionHistory:[{...old,commentBaseline:value}]}).records;
+  assert.equal(Object.hasOwn(stored,'commentBaseline'),valid);
+  const copy={...old};merge([copy],[stored]);
+  assert.equal(copy.commentBaseline,valid?value:undefined);
+  const unrelated={...old,link:{...old.link,id:'12R'}};
+  merge([unrelated],[stored]);
+  assert(!Object.hasOwn(unrelated,'commentBaseline'));
+ }
+});
 const version='a'.repeat(64),contentHash='b'.repeat(64);
 function fixture(t){
  const home=fs.mkdtempSync(path.join(os.tmpdir(),'rl-scope-')),base=path.join(home,'PrivateVault');
@@ -53,6 +67,72 @@ test('folder inventory includes research and private drafts, excluding foreign n
  const recovery=JSON.parse(fs.readFileSync(path.join(out,info.recovery)));
  assert.deepEqual(recovery.records.map(r=>r.key),['one']);
  assert.deepEqual(recovery.editions,[[pdf,contentHash,version]]);
+});
+test('shared recovery keeps mixed-case Markdown after restart and in folder backups',async t=>{
+ const {plugin,base,home,data}=fixture(t);
+ const saved=scope.path('Annotations/Leaf.MD');
+ data.annotationDeletionHistory[0].link.note=saved;
+ await new Journal(plugin).persist(data);
+ const fresh={annotationDeletionHistory:[]};
+ await new Journal(plugin).read(fresh);
+ assert.deepEqual(fresh.annotationDeletionHistory.map(r=>r.link.note),[saved]);
+ const out=path.join(home,'copy');
+ await Folder.collect(plugin,scope,base,out);
+ const {recovery}=JSON.parse(fs.readFileSync(path.join(out,'library.json')));
+ assert.deepEqual(JSON.parse(fs.readFileSync(path.join(out,recovery))).records.map(r=>r.link.note),[saved]);
+});
+test('regular snapshots include recently arrived journal events without changing active recovery',async t=>{
+ const {plugin,base,home,data}=fixture(t),out=path.join(home,'snapshot');
+ const live=plugin.pdfAnnotations.deletions.journal=new Journal(plugin);
+ live.index([[pdf,'c'.repeat(64),'d'.repeat(64)]]);
+ const original=structuredClone(data);
+ const incoming={...data.annotationDeletionHistory[0],key:'late',body:'Silver orbit'};
+ const sibling=new Journal(plugin);
+ await sibling.persist({annotationDeletionHistory:[incoming],pdfStates:{[pdf]:{version,contentHash:'f'.repeat(64)}}});
+ await Folder.collect(plugin,scope,base,out);
+ const info=JSON.parse(fs.readFileSync(path.join(out,'library.json')));
+ const batch=JSON.parse(fs.readFileSync(path.join(out,info.recovery)));
+ assert.deepEqual(batch.records.map(r=>r.key).sort(),['late','one']);
+ assert.equal(batch.editions.length,3);
+ assert.doesNotMatch(JSON.stringify(batch),/FOREIGN|pendingCommentSync/);
+ assert.deepEqual(data,original);
+ assert.equal(live.version(pdf,'f'.repeat(64)),null);
+});
+test('recovery reads and backups reject linked journal files and folders before reading outside the plugin',async t=>{
+ const {plugin,data,base,home,disk}=fixture(t);
+ const journal=new Journal(plugin);
+ await journal.persist(data);
+ const folder=disk(journal.dir),event=path.join(folder,fs.readdirSync(folder)[0]),outside=path.join(home,'control.json');
+ fs.linkSync(event,outside);
+ let reads=0,lists=0;
+ const adapter=plugin.app.vault.adapter,read=adapter.read,list=adapter.list;
+ adapter.read=name=>{reads++;return read(name);};
+ adapter.list=name=>{lists++;return list(name);};
+ await assert.rejects(new Journal(plugin).read({annotationDeletionHistory:[]}),/linked/i);
+ await assert.rejects(Folder.collect(plugin,scope,base),/linked/i);
+ assert.equal(reads,0);
+ fs.unlinkSync(outside);
+ const other=path.join(home,'elsewhere');
+ fs.renameSync(folder,other);fs.symlinkSync(other,folder,process.platform==='win32'?'junction':'dir');
+ lists=0;
+ await assert.rejects(new Journal(plugin).read({annotationDeletionHistory:[]}),/linked/i);
+ await assert.rejects(new Journal(plugin).persist(data),/linked/i);
+ assert.equal(lists,0);assert.equal(reads,0);assert.equal(fs.readdirSync(other).length,1);
+});
+test('a redirected backup directory cannot receive library files',async t=>{
+ const {service,home,destination}=fixture(t),other=path.join(home,'Other files');
+ fs.mkdirSync(other);fs.symlinkSync(other,destination,'junction');
+ await assert.rejects(service.createBackup(true),/linked|redirect/i);
+ assert.deepEqual(fs.readdirSync(other),[]);
+});
+test('a damaged journal after startup prevents publishing an incomplete backup',async t=>{
+ const {plugin,data,put,service,destination}=fixture(t);
+ const journal=plugin.pdfAnnotations.deletions.journal=new Journal(plugin);
+ await journal.persist(data);
+ const [file]=journal.seen;
+ put(file,'{');
+ await assert.rejects(service.createBackup(true),/Incomplete recovery/);
+ assert.deepEqual(fs.readdirSync(destination),[]);
 });
 test('backup status is isolated and a mismatched or missing scope cannot select a whole-vault backup',async t=>{
  const {service,plugin,data,destination}=fixture(t);

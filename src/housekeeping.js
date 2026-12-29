@@ -1,3 +1,4 @@
+const yamlHeader=require('./front-matter');
 const discover=require('./library-discovery');
 const writes=require('./library-writes');
 const {Modal,Notice,parseYaml}=require('obsidian');
@@ -48,7 +49,7 @@ async function scan(p,stale){
         const raw=opened.get(path)??await v.read(f);
         notes.set(path,raw);hashes.set(path,Scan.digest(raw));
         if(scope.isReference(path)){
-          const fields=parseYaml(raw.match(/^\uFEFF?---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/)?.[1]||'');
+          const fields=parseYaml(raw.match(yamlHeader)?.[1]||'');
           if(scope.importablePDF(fields?.source_pdf))registered.add(fields.source_pdf);
         }
         for(const ref of Scan.linkTargets(raw)){

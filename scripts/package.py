@@ -1,7 +1,10 @@
-"""Build two deterministic archives from an explicit source list. No Git or network access."""
+"""Verify the desktop candidate locally and optionally build its archives."""
+import argparse
+from contextlib import ExitStack, contextmanager
 from pathlib import Path
 import hashlib
 import json
+import os
 import re
 import stat
 import subprocess
@@ -22,6 +25,7 @@ SOURCES = (
     'tests/windows.test.cjs',
     '.github/workflows/test.yml',
     '.gitignore',
+    'BETA_CHECKLIST.md',
     'CHANGELOG.md',
     'CONTRIBUTING.md',
     'GUIDE.md',
@@ -48,6 +52,7 @@ SOURCES = (
     'manifest.json',
     'package.json',
     'scripts/build.cjs',
+    'scripts/desktop_lab.py',
     'scripts/public-content.cjs',
     'scripts/package.py',
     'scripts/sync-guides.cjs',
@@ -89,6 +94,7 @@ SOURCES = (
     'src/pdf-annotations.js',
     'src/pdf-checkpoint.js',
     'src/pdf-content-stream.js',
+    'src/pdf-document.js',
     'src/pdf-metadata.js',
     'src/preview.js',
     'src/project-review.js',
@@ -113,6 +119,7 @@ SOURCES = (
     'src/search-review.js',
     'src/setup-policy.js',
     'src/library-discovery.js',
+    'src/front-matter.js',
     'src/library-scope.js',
     'src/library-writes.js',
     'src/similarity.js',
@@ -123,6 +130,13 @@ SOURCES = (
     'src/tex-names.js',
     'src/transcription.js',
     'src/upgrade.js',
+    'src/workspace-events.js',
+    'src/quick-note.js',
+    'src/quick-note.css',
+    'src/cited-result.js',
+    'src/folder-restore.js',
+    'tests/folder-restore.test.cjs',
+    'tests/quick-note.test.cjs',
     'tests/action-menus.test.cjs',
     'tests/advanced-compare-compare.test.cjs',
     'tests/advanced-compare-result-layout.test.cjs',
@@ -221,33 +235,98 @@ def verify_archive(target, expected):
                 raise ValueError('Release differs from reviewed file ' + name)
 
 
-def write_output(target, data, expected=None):
-    """Stage beside the target so failed writes leave the previous file intact."""
+@contextmanager
+def stage_output(target, data, expected=None):
+    """Keep the staging name until all outputs have been placed."""
     staged = None
     try:
         with tempfile.NamedTemporaryFile(dir=target.parent, delete=False) as f:
             staged = Path(f.name)
             if f.write(data) != len(data):
                 raise OSError('Incomplete package write')
+        if staged.read_bytes() != data:
+            raise ValueError('Package verification failed for ' + target.name)
         if expected is not None:
             verify_archive(staged, expected)
         staged.chmod(0o644)
-        staged.replace(target)
+        yield staged
     finally:
         if staged is not None:
             staged.unlink(missing_ok=True)
 
 
-def prepare():
-    source = checked_files(ROOT, SOURCES)
+def write_output(target, data, expected=None):
+    with stage_output(target, data, expected) as staged:
+        os.link(staged, target)
+
+
+def publish_outputs(outputs):
+    pending = []
+    for target, data, expected in outputs:
+        try:
+            info = target.lstat()
+        except FileNotFoundError:
+            pending.append((target, data, expected))
+            continue
+        if (not stat.S_ISREG(info.st_mode) or info.st_nlink != 1
+                or info.st_size != len(data) or target.read_bytes() != data):
+            raise ValueError('Refusing to replace existing release file ' + target.name)
+    # A late collision must not leave a partial set or remove a replacement.
+    # The staging link pins each file identity until rollback has finished.
+    with ExitStack() as stack:
+        staged = [(stack.enter_context(stage_output(*item)), item[0], item[1]) for item in pending]
+        created = []
+        try:
+            for source, target, data in staged:
+                os.link(source, target)
+                created.append((source, target, data))
+        except OSError:
+            for source, target, data in reversed(created):
+                try:
+                    info = target.lstat()
+                    if (stat.S_ISREG(info.st_mode) and info.st_nlink == 2
+                            and os.path.samestat(info, source.lstat()) and target.read_bytes() == data
+                            and os.path.samestat(info, target.lstat())):
+                        target.unlink()
+                except OSError:
+                    # Leave files with unverifiable identity for manual inspection.
+                    continue
+            raise
+
+
+def validate_metadata(source):
     meta = json.loads(source['manifest.json'])
-    version = meta['version']
-    if meta['id'] != ID or not re.fullmatch(r'\d+\.\d+\.\d+', version):
+    version = meta.get('version')
+    semver = re.compile(r'(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2}')
+    if meta.get('id') != ID or not all(isinstance(v, str) and semver.fullmatch(v)
+                                       for v in (version, meta.get('minAppVersion'))):
         raise ValueError('Invalid release identity')
-    if (json.loads(source['package.json'])['version'] != version or
+    for field in ('name', 'author', 'description'):
+        if not isinstance(meta.get(field), str) or not meta[field].strip():
+            raise ValueError('Missing manifest field ' + field)
+    if len(meta['description']) > 250 or not meta['description'].endswith('.'):
+        raise ValueError('Use a description of at most 250 characters ending with a period.')
+    for name in ('README.md', 'LICENSE'):
+        if not source.get(name, b'').strip():
+            raise ValueError('Missing ' + name)
+    if (json.loads(source['package.json']).get('version') != version or
             json.loads(source['versions.json']).get(version) != meta['minAppVersion'] or
-            not meta.get('isDesktopOnly')):
+            meta.get('isDesktopOnly') is not True):
         raise ValueError('Inconsistent desktop release metadata')
+    return version
+
+
+def verify_distribution(folder, assets):
+    if (folder.resolve() != folder or not folder.is_dir()
+            or {f.name for f in folder.iterdir()} != set(ASSETS)):
+        raise ValueError('Expected only main.js, manifest.json and styles.css in dist.')
+    if assets != checked_files(folder, ASSETS):
+        raise ValueError('Release build differs from dist. Check inputs and rebuild.')
+
+
+def check():
+    source = checked_files(ROOT, SOURCES)
+    version = validate_metadata(source)
     with tempfile.TemporaryDirectory() as tmp:
         clean = Path(tmp).resolve()
         for name, data in source.items():
@@ -256,22 +335,38 @@ def prepare():
             path.write_bytes(data)
         subprocess.run(['node', 'scripts/build.cjs'], cwd=clean, check=True)
         assets = checked_files(clean/'dist', ASSETS)
-        if assets != checked_files(ROOT/'dist', ASSETS):
-            raise ValueError('Release build differs from dist. Check inputs and rebuild.')
+        verify_distribution(ROOT/'dist', assets)
+    return version, source, assets
+
+
+def prepare():
+    version, source, assets = check()
     dest = ROOT/'packages'
-    if dest.is_symlink():
+    if dest.is_symlink() or dest.resolve() != dest:
         raise ValueError('Unexpected output link')
     dest.mkdir(exist_ok=True)
-    checksums = []
+    checksums, outputs = [], []
     for suffix, files in [('desktop-alpha', assets), ('source', source)]:
         target = dest / f'{ID}-{version}-{suffix}.zip'
-        write_output(target, archive(files), files)
-        checksum = hashlib.sha256(target.read_bytes()).hexdigest()
+        data = archive(files)
+        outputs.append((target, data, files))
+        checksum = hashlib.sha256(data).hexdigest()
         checksums.append(checksum + '  ' + target.name)
-        print(checksum, target.name)
     data = ('\n'.join(checksums) + '\n').encode('ascii')
-    write_output(dest / f'{ID}-{version}-SHA256SUMS.txt', data)
+    outputs.append((dest / f'{ID}-{version}-SHA256SUMS.txt', data, None))
+    publish_outputs(outputs)
+    print(*checksums, sep='\n')
 
 
 if __name__ == '__main__':
-    prepare()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--check', action='store_true',
+                        help='check local inputs and list install files without creating packages')
+    if parser.parse_args().check:
+        version, source, assets = check()
+        print(f'Local checks passed for manifest {version} and {len(source)} source files.')
+        for name in ASSETS:
+            print(hashlib.sha256(assets[name]).hexdigest(), name)
+        print('No packages written. Remote tags and submission status were not checked.')
+    else:
+        prepare()

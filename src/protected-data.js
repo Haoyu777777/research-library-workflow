@@ -32,27 +32,32 @@ async function replace(file,bytes,prior){
   }finally{await fs.unlink(tmp).catch(()=>{});}
 }
 module.exports=class ProtectedData{
-  constructor(dir,notify){
+  constructor(dir,notify,base=path.dirname(dir)){
+    this.checkFolder=()=>checkPath(base,path.relative(base,dir).split(path.sep).join('/'),true,'settings');
     this.file=path.join(dir,'data.json');
     this.copy=path.join(dir,'data-recovery.gz');
     this.notify=notify;
   }
   async mirror(bytes){
+    await this.checkFolder();
     const previous=await read(this.copy);
     if(previous){
       try{if((await unpack(previous)).equals(bytes))return;}catch{}
     }
     const encoded=await pack(bytes,{level:1});
     if(!(await unpack(encoded)).equals(bytes))throw Error('Recovery verification failed');
+    await this.checkFolder();
     if(!(await read(this.file))?.equals(bytes))throw Error(changed);
     await replace(this.copy,encoded,previous);
   }
   async inspect(){
+    await this.checkFolder();
     let bytes=await read(this.file);
     if(!bytes&&!(await read(this.copy)))return {value:null,revision:null};
     let value;
     try{value=parse(bytes);}catch{
       await new Promise(resolve=>setTimeout(resolve,500));
+      await this.checkFolder();
       const retry=await read(this.file);
       if(!bytes&&!retry)throw Error('Library settings are missing. Wait for sync or restore data.json from a verified backup before reopening.');
       if(!bytes||!retry?.equals(bytes))throw Error(changed);
@@ -71,6 +76,7 @@ module.exports=class ProtectedData{
     validate?.(value);
     if(!bytes){this.expected=null;return null;}
     if(recovering){
+      await this.checkFolder();
       if(!(await read(this.copy))?.equals(backup))throw Error(changed);
       await replace(this.file,bytes,prior);
       this.notify('Research Library recovered an interrupted save.');
@@ -87,6 +93,7 @@ module.exports=class ProtectedData{
   }
   async writeBytes(bytes,expected=this.expected){
     parse(bytes);
+    await this.checkFolder();
     const before=await read(this.file);
     if((before?hash(before):null)!==expected)throw Error(changed);
     if(!before?.equals(bytes)){
@@ -97,21 +104,48 @@ module.exports=class ProtectedData{
   }
 };
 
+// Settings and journals share a plugin configuration folder. Check every
+// component beneath the vault root, including changes since the last save.
+async function checkPath(base,name,folder,kind){
+ if(!base)return;
+ const parts=name.split('/');
+ if(parts.some(n=>!n||n==='.'||n==='..'||/[\\:]/.test(n)))throw Error('Invalid '+kind+' path.');
+ let target=base;
+ for(let i=0;i<parts.length;i++){
+  target=path.join(target,parts[i]);
+  let stat;
+  try{stat=await fs.lstat(target);}
+  catch(e){if(e.code==='ENOENT')return;throw e;}
+  if(folder||i<parts.length-1){
+   if(!stat.isDirectory()||stat.isSymbolicLink())throw Error('Linked '+kind+' folder.');
+  }else if(!stat.isFile()||stat.nlink!==1)throw Error('Linked '+kind+' file.');
+ }
+}
+function checkJournalPath(adapter,name,folder=false){
+ return checkPath(adapter.getBasePath?.()||adapter.basePath,name,folder,'journal');
+}
+async function readJournal(adapter,name){
+ await checkJournalPath(adapter,name);
+ return adapter.read(name);
+}
+module.exports.checkJournalPath=checkJournalPath;
+module.exports.readJournal=readJournal;
+
 // Keep journals on the same filesystem as their destination. Test adapters
 // without a filesystem use their own write/readback implementation.
 module.exports.writeJournal=async function(adapter,name,text,expected){
  const base=adapter.getBasePath?.();
+ await checkJournalPath(adapter,name);
  if(base&&typeof adapter.rename==='function'){
-  const parts=name.split('/');
-  if(parts.some(n=>!n||n==='.'||n==='..'||/[\\:]/.test(n)))throw Error('Invalid journal path.');
-  let dir=base;
-  for(const part of parts.slice(0,-1)){
-   dir=path.join(dir,part);
-   if(!(await fs.lstat(dir)).isDirectory())throw Error('Linked journal folder.');
-  }
-  const file=path.join(base,...parts),prior=await read(file);
+  const file=path.join(base,name),prior=await read(file);
   if(expected!==undefined&&(prior?.toString()??null)!==expected)throw Error(changed);
   await replace(file,Buffer.from(text),prior);
- }else await adapter.write(name,text);
- if(await adapter.read(name)!==text)throw Error('Could not verify the journal. Check sync.');
+ }else{
+  if(expected!==undefined){
+   const prior=await adapter.exists(name)?await adapter.read(name):null;
+   if(prior!==expected)throw Error(changed);
+  }
+  await adapter.write(name,text);
+ }
+ if(await readJournal(adapter,name)!==text)throw Error('Could not verify the journal. Check sync.');
 };

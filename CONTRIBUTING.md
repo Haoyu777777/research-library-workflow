@@ -13,18 +13,26 @@ Use Node.js 20 or later and Python 3.10 or later. On Windows, use Node.js 22 or 
 ```sh
 npm test
 npm run build
-python3 -B scripts/package.py
+python3 -B scripts/package.py --check
 ```
 
-The build produces `main.js`, `manifest.json` and `styles.css` under `dist/`. Packaging rebuilds from an explicit source list, checks that build against `dist/` and creates separate installation and source archives under `packages/`. GitHub presentation images stay outside both archives.
+The build produces `main.js`, `manifest.json` and `styles.css` under `dist/`. The check rebuilds from the explicit source list in a temporary directory, verifies the three files byte for byte and prints their SHA-256 digests. See the [beta checklist](BETA_CHECKLIST.md) for live checks and submission steps.
 
 ### Check the candidate packages
+
+For a release candidate, run `python3 -B scripts/package.py` in a clean copy on a filesystem that supports hard links. This creates separate installation and source archives under `packages/`. Identical files are reused. A differing file with the same name stops packaging. Preserve earlier archives. GitHub presentation images and local test vaults stay outside both archives.
 
 Use the version from `manifest.json`. Packaging writes a matching `SHA256SUMS.txt` file beside the two ZIPs under `packages/`. On macOS, run `shasum -a 256 -c research-library-workflow-0.5.1-SHA256SUMS.txt` in that directory. On Windows, compare the output of `Get-FileHash -Algorithm SHA256 -Path .\research-library-workflow-0.5.1-*.zip` with the two entries. Stop if either digest differs.
 
 Install the desktop ZIP in a disposable vault. For an upgrade, preserve the plugin directory and replace only its three distribution files. Keep development vaults, recovery archives and local settings out of release assets.
 
 To test the interface, follow the [installation guide](README.md#install) with the three files from `dist/` in a disposable desktop vault. Install PDF++ separately. Never point a development build at your only research collection.
+
+## Local desktop test kit
+
+From the repository root, run `python3 -B scripts/desktop_lab.py create` with Node.js available. Creating the PDFs needs Python 3.10 or later with ReportLab 4 and pypdf 6. These are optional development dependencies. On Windows use `python` instead of `python3`. The script builds the current source in memory, creates a new ignored `desktop-lab/` directory and refuses to reuse an existing one. It leaves release archives alone.
+
+In an isolated local account, follow `desktop-lab/START HERE.md`. The two disposable vaults contain the candidate files. Install PDF++ separately. No plugin is enabled by the script. Verify the original inputs, both plugin copies and the three shared-vault controls with `python3 desktop-lab/verify.py` before and after testing. Verification requires only the Python standard library. Record manual outcomes and the exact build hash in the checklist. Keep the lab out of sync and out of release assets.
 
 ## Shared vault smoke test
 

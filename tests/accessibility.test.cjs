@@ -4,7 +4,7 @@ const {submitOnEnter}=require('../src/accessibility');
 let focused;
 class Element {
  constructor(tag,options={}){
-  this.tag=tag;this.attrs=options.attr||{};this.children=[];this.listeners={};this.dataset={};this.style={};
+  this.tag=tag;this.text=options.text;this.attrs=options.attr||{};this.children=[];this.listeners={};this.dataset={};this.style={};
   this.ownerDocument={defaultView:{Event,getComputedStyle:b=>({direction:b.direction||'ltr'})}};
  }
  addClass(){}
@@ -16,6 +16,7 @@ class Element {
  all(){return [this,...this.children.flatMap(e=>e.all())];}
  querySelectorAll(){return this.all().filter(e=>e.tag==='input');}
  focus(){focused=this;}
+ select(){}
  addEventListener(key,fn){this.listeners[key]=fn;}
  dispatchEvent(e){this.listeners[e.type]?.(e);}
  key(key,extra={}){
@@ -46,6 +47,7 @@ class Setting {
 }
 class Modal {
  constructor(app){this.app=app;this.contentEl=new Element();this.modalEl=new Element();this.titleEl=new Element();}
+ setTitle(value){this.titleEl.setText(value);}
  close(){this.closed=true;}
 }
 class SuggestModal extends Modal {
@@ -55,11 +57,112 @@ class SuggestModal extends Modal {
 function load(source,name,{Notice,navigator}={}){
  const file=require.resolve('../src/'+source),native=createRequire(file),module={exports:{}};
  vm.runInNewContext(fs.readFileSync(file,'utf8')+'\nmodule.exports='+name+';',{
-  module,AbortController,navigator,setTimeout:fn=>fn(),
+  module,AbortController,navigator,setTimeout:fn=>fn(),clearTimeout(){},
   require:id=>id==='obsidian'?{Notice,Setting,Modal,ButtonComponent:Control,FileView:class{},SuggestModal}:id==='./highlight-editing'?class{}:native(id)
  });
  return module.exports;
 }
+test('Home search preserves input while Escape belongs to the IME or another shortcut',()=>{
+ const root=new Element(),homeState={tab:'Papers',q:'研究'};
+ const p={homeState,projects:{active:()=>'*',all:()=>[]},maintenance:{healthButton(){}},actionMenu(){},run(){},button:()=>new Element('button')};
+ require('../src/home').render(p,root,root.createDiv(),[],{menu:[]});
+ const input=root.all().find(e=>e.attrs['aria-label']==='Search library');
+ for(const extra of [{isComposing:true},{keyCode:229},{defaultPrevented:true},{ctrlKey:true},{shiftKey:true}]){
+  input.onkeydown({key:'Escape',preventDefault:assert.fail,stopPropagation:assert.fail,...extra});
+  assert.equal(input.value,'研究');assert.equal(homeState.q,'研究');
+ }
+ input.onkeydown({key:'Escape',preventDefault(){},stopPropagation(){}});
+ assert.equal(input.value,'');assert.equal(homeState.q,'');
+});
+function mathFixture(){
+ const MathPanel=load('search-review','MathSearchModal');
+ const item={title:'Orbit notes',m:{},type:'note'},ref={title:'Orbit paper',m:{source_pdf:'Papers/Orbit.pdf'}};
+ const service={app:{vault:{getAbstractFileByPath:path=>({path})}},library:{scope:{isPrivate:()=>false}},
+  references:()=>[ref],records:new Map([['Note.md',item]]),entry:()=>item,failures:new Set(),
+  plugin:{previews:{bind:()=>()=>{}},annotationWorkflow:{paperNoteLookup:()=>()=>[],highlightRows:async()=>[]},
+   button(host,label,fn){const button=host.createEl('button');button.setText(label);button.onclick=fn;return button;}}};
+ const modal=new MathPanel(service,'orbit');
+ return {modal,service,all:()=>modal.contentEl.all()};
+}
+test('Mathematical search offers a retry when the index fails and keeps the query',async()=>{
+ const {service,modal,all}=mathFixture();let attempts=0;
+ service.ready=Promise.reject(Error('offline'));
+ service.startIndex=()=>{attempts++;return service.ready=Promise.resolve();};
+ await modal.onOpen();
+ assert(all().some(el=>el.attrs.role==='alert'&&/index/i.test(el.text)));
+ await all().find(el=>el.text==='Retry indexing').onclick();
+ assert.equal(attempts,1);assert(all().some(el=>el.text==='Orbit notes'));
+ assert.equal(all().find(el=>el.tag==='input').value,'orbit');
+ assert(all().some(el=>el.attrs.role==='status'&&/^1 match\b/.test(el.text)));
+});
+test('Review settings can recover from an unavailable index without editing the note',async()=>{
+ const {service}=mathFixture(),Review=load('search-review','ReviewModal');
+ service.ready=Promise.reject(Error('index failed'));
+ service.startIndex=()=>Promise.resolve();
+ let reads=0;
+ service.indexFile=()=>{reads++;};
+ const dialog=new Review(service,{path:'Note.md'});
+ await dialog.onOpen();
+ const all=()=>dialog.contentEl.all();
+ assert.equal(reads,0);assert(all().some(el=>el.attrs.role==='alert'));
+ await all().find(el=>el.text==='Retry indexing').onclick();
+ assert.equal(reads,1);assert.equal(dialog.titleEl.text,'Review settings');
+ assert.equal(focused,dialog.titleEl);
+ assert(!all().some(el=>el.attrs.role==='alert'));
+});
+test('Closing a search during index startup prevents late PDF reads',async()=>{
+ const {service,modal}=mathFixture();let resume,called=false;
+ service.ready=new Promise(resolve=>{resume=resolve;});
+ service.references=()=>{called=true;return [];};
+ const opening=modal.onOpen();modal.onClose();resume();await opening;
+ assert.equal(called,false);assert.equal(service.mathPanel,null);
+});
+test('Late PDF matches preserve a focused note and an expanded preview in mathematical search',async()=>{
+ const {service,modal,all}=mathFixture();let finish;
+ service.plugin.annotationWorkflow.highlightRows=()=>new Promise(resolve=>{finish=resolve;});
+ const opened=modal.onOpen();await new Promise(resolve=>setImmediate(resolve));
+ const button=all().find(el=>el.text==='Orbit notes');button.focus();
+ const preview=button.createDiv();
+ finish([{page:2,text:'Orbit diagram'}]);await opened;
+ assert.equal(focused,button);assert(all().includes(button));assert(all().includes(preview));
+ assert(all().some(el=>el.text==='Orbit paper · p2'));
+ assert(all().some(el=>el.attrs.role==='status'&&el.text==='2 matches'));
+});
+test('Home section buttons follow arrow, Home and End keys and keep the pressed button focused',()=>{
+ const Home=require('../src/home'),root=new Element(),controls=[];
+ const p={projects:{active:()=>'*',all:()=>[]},maintenance:{healthButton(){}},actionMenu(){},run(){},
+  button(host,text,onclick){
+   const el=host.createEl('button');el.onclick=onclick;
+   if(host.attrs['aria-label']==='Library sections')controls.push(el);
+   return el;
+  }};
+ Home.render(p,root,root.createDiv(),[],{menu:[]});
+ assert.equal(controls.length,Home.tabs.length);
+ function check(from,key,to){
+  assert(controls[from].key(key));assert.equal(focused,controls[to]);
+  assert.equal(p.homeState.tab,Home.tabs[to]);
+  assert.deepEqual(controls.filter(el=>el.attrs['aria-pressed']==='true'),[controls[to]]);
+ }
+ check(0,'ArrowRight',1);check(1,'End',4);check(4,'Home',0);check(0,'ArrowLeft',4);
+ assert(!controls[4].key('ArrowLeft',{altKey:true}));
+ assert(!controls[4].key('ArrowLeft',{keyCode:229}));
+ assert.equal(p.homeState.tab,'Review');
+});
+test('New research note creates only on fresh, unmodified Enter outside IME composition',()=>{
+ const NewNote=load('notebook','NewNote');
+ let attempts=0;
+ const modal=new NewNote({p:{projects:{all:()=>[]},button(host,label){
+  const el=host.createEl('button');el.onclick=()=>{if(label==='Create and write')attempts++;};return el;
+ }}},'');
+ modal.onOpen();
+ const title=focused;
+ assert.equal(title.attrs['aria-label'],'Note title');
+ for(const extra of [{repeat:true},{isComposing:true},{keyCode:229},{ctrlKey:true},{metaKey:true},{shiftKey:true},{altKey:true},{defaultPrevented:true}]){
+  title.key('Enter',extra);
+ }
+ assert.equal(attempts,0);
+ assert(title.key('Enter'));assert.equal(attempts,1);
+});
 function citations(){
  const Dialog=load('citations','CitationModal');
  const papers=['Cloud','Rain'].map(title=>({title,key:title,kind:'paper',detail:'Fictional'}));

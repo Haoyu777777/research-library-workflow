@@ -16,6 +16,15 @@ Use one library per vault. Keep its path, Home properties and plugin settings to
 
 Enable PDF++ and Research Library Workflow as above. Move any default Welcome note outside the vault. In **Set up research library**, turn on **Set up this empty vault**, then choose **Create my research library**. If you want to keep existing notes in the vault, use **Preview folder** instead.
 
+## From reading to writing in the unreleased build
+
+1. **Open a paper.** Drop one PDF onto Home or use **Papers → Add paper**. Check the proposed details and choose **Save and read**.
+2. **Capture the question in context.** Select a passage, right-click **Quick note** and type a question such as “Where does the proof use the even length assumption?” Choose **Open question**, check the source link and project, then press **⌘ Enter** or **Ctrl Enter**. You can also right-click a page without selecting text.
+3. **Pick up where you stopped.** Open **Home → Review → Open questions**. Follow the source link to check the argument. Pin a question to see it first. For faster capture, assign **Quick note** in **Settings → Hotkeys**.
+4. **Write from a result.** Choose **Linked note** on a saved result to see the statement as you write. For a quotation, check the published wording against the original, then use **More → Cite → Copy statement with citation…**. Enter the printed page or theorem number if needed and copy the matching BibTeX entry separately.
+
+Save before closing Obsidian. Closing Quick note keeps one unfinished note in memory until the plugin unloads. Reopen it to resume or choose **Discard** to clear it.
+
 ## Troubleshooting
 
 | Symptom | What to check |
@@ -45,7 +54,11 @@ In **Settings → Research Library Workflow → Open setup**, enable **Local bac
 
 **Folder backups since 0.5.0.** The folder backup format stores research in `files/`, a folder descriptor in `library.json` and a separate recovery journal. It includes private draft PDFs, Markdown in the designated research folders, supported excerpts, templates, Help, protected originals and recognized exports. Keep unrelated material outside those folders. Inbox files, unrelated vault settings and pending operations are excluded. Back up unimported files separately.
 
-For a recovery check, extract the ZIP into a new empty location outside sync. Keep the whole extracted directory together. Use the folder path in `library.json` when reconstructing links from `files/`. The journal preserves deleted comments and PDF editions for recovery review. There is no automatic restore into an existing vault.
+For a recovery check, keep the ZIP and its hash manifest. Extract a copy into a new empty location outside sync. Compare the paths and file hashes with the manifest before opening any files. A dedicated backup contains the vault, including its settings. Review the plugin settings and backup schedule before enabling plugins in the copy.
+
+For a **folder backup**, keep the entire extracted directory together. The folder ZIP leaves out the rest of the vault and its plugin settings. Keep a separate protected copy of your vault configuration. Copying just the notes loses the connection to the recovery history.
+
+**Unreleased guided restore.** In a new empty vault, enable the same plugin version that made the backup. Before creating a library, choose **Restore folder backup…** in setup. Select the matching `.zip.manifest.json` beside the ZIP and the extracted folder containing `library.json`. Choose **Check backup**, review the path and count, then **Restore into empty vault**. This restores the original library ID, folder path and recovery journal. Run **Library Health** and check links and recovery history before resuming work. Local backups start off in the copy.
 
 Research Library does not provide synchronization. Keep files available offline on both computers, use the same plugin release and finish syncing before switching. Avoid editing a shared PDF on both devices at once. To share a reading position, focus the PDF and run **Save reading place for all devices** (called **Save reading place for both Macs** in 0.2.0).
 
