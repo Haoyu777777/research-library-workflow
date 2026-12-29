@@ -56,6 +56,8 @@ In **Settings → Research Library Workflow → Open setup**, enable **Local bac
 
 For a recovery check, keep the ZIP and its hash manifest. Extract a copy into a new empty location outside sync. Compare the paths and file hashes with the manifest before opening any files. A dedicated backup contains the vault, including its settings. Review the plugin settings and backup schedule before enabling plugins in the copy.
 
+If Windows reports an unreadable filename or skips a file, leave the partial copy alone. Follow [If Windows skips a filename](docs/Backups%20and%20synchronization.md#if-windows-skips-a-filename) to extract a fresh copy and check it against the manifest.
+
 For a **folder backup**, keep the entire extracted directory together. The folder ZIP leaves out the rest of the vault and its plugin settings. Keep a separate protected copy of your vault configuration. Copying just the notes loses the connection to the recovery history.
 
 **Unreleased guided restore.** In a new empty vault, enable the same plugin version that made the backup. Before creating a library, choose **Restore folder backup…** in setup. Select the matching `.zip.manifest.json` beside the ZIP and the extracted folder containing `library.json`. Choose **Check backup**, review the path and count, then **Restore into empty vault**. This restores the original library ID, folder path and recovery journal. Run **Library Health** and check links and recovery history before resuming work. Local backups start off in the copy.

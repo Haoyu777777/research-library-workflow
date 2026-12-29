@@ -7,6 +7,7 @@
 - Capture an idea or open question with Quick note. Link it to a PDF passage, page or result, choose a project and resume an unfinished note during the session.
 - Open an imported PDF directly with Save and read. Keep a result visible while writing a linked note and copy its checked source statement with a LaTeX citation.
 - Check an extracted folder backup against its manifest and restore its files and recovery history into an empty vault from setup.
+- Document a Windows recovery option for ZIPs with filenames that the system `tar.exe` cannot read.
 
 ### Comments, recovery and backups
 

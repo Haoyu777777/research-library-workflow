@@ -92,14 +92,17 @@ test('ZIP restore preserves hidden settings and Unicode in an isolated workspace
  t.after(()=>fs.rmSync(tmp,{recursive:true,force:true}));
  const folder=path.join(tmp,'-A & B'),zip=path.join(tmp,'verify.partial');
  const input=path.join(folder,'.obsidian','notes δ.md');
+ const mixed=path.join(folder,'Café 日月.MD');
  fs.mkdirSync(path.dirname(input),{recursive:true});
  fs.writeFileSync(input,'∆\r\n');
+ fs.writeFileSync(mixed,'Orbit\r\n日月\r\n');
  const tool=process.platform==='darwin'?'/usr/bin/tar':D.archiveTool(process.env.SystemRoot);
  const restore=await require('../src/backup-archive').roundTrip(folder,zip,tool);
  assert.equal(fs.readFileSync(zip).subarray(0,2).toString(),'PK');
  fs.rmSync(folder,{recursive:true});
  await restore();
  assert.equal(fs.readFileSync(input,'utf8'),'∆\r\n');
+ assert.equal(fs.readFileSync(mixed,'utf8'),'Orbit\r\n日月\r\n');
 });
 test('macOS backups mark UTF-8 names in both ZIP headers and restore with an independent reader',
  {skip:process.platform!=='darwin'},async t=>{
@@ -133,21 +136,50 @@ with open(sys.argv[1], 'rb') as stream, zipfile.ZipFile(sys.argv[1]) as archive:
   for(const name of names)assert.equal(fs.readFileSync(path.join(folder,name),'utf8'),'Orbit '+name+'\r\n');
  }
 });
-test('the native system reader preserves a small ZIP64 entry with Unicode and CRLF',
+test('the documented recovery method preserves external ZIP64 entries with Unicode and CRLF',
  {skip:!['win32','darwin'].includes(process.platform)},t=>{
  const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'rl-orbit-zip64-'));
  t.after(()=>fs.rmSync(tmp,{recursive:true,force:true}));
- const zip=path.join(tmp,'orbit.zip'),name='Orbit/Café 日月.MD';
- const {execFileSync}=require('node:child_process');
+ const zip=path.join(tmp,'Library.zip'),name='Orbit/Café 日月.MD',control='Orbit/.obsidian/app.json';
+ const {execFileSync,spawnSync}=require('node:child_process');
  execFileSync(process.platform==='win32'?'python':'python3',['-B','-c',String.raw`
 import sys, zipfile
 with zipfile.ZipFile(sys.argv[1],'w') as archive:
+ with archive.open(sys.argv[3],'w',force_zip64=True) as stream:
+  stream.write(b'{}\r\n')
  with archive.open(sys.argv[2],'w',force_zip64=True) as stream:
   stream.write('Orbit\r\n日月\r\n'.encode('utf-8'))
-`,zip,name]);
- if(process.platform==='darwin')execFileSync('/usr/bin/ditto',['-x','-k',zip,tmp]);
- else execFileSync(D.archiveTool(process.env.SystemRoot),['-xf',zip],{cwd:tmp});
- assert.equal(fs.readFileSync(path.join(tmp,name),'utf8'),'Orbit\r\n日月\r\n');
+`,zip,name,control]);
+ const restored=path.join(tmp,'Restored');
+ const bytes=Buffer.from('Orbit\r\n日月\r\n');
+ const command=String.raw`Expand-Archive -LiteralPath '.\Library.zip' -DestinationPath '.\Restored' -ErrorAction Stop`;
+ const guide=fs.readFileSync(path.join(__dirname,'../docs/Backups and synchronization.md'),'utf8');
+ assert(guide.split(/\r?\n/).includes(command));
+ if(process.platform==='darwin')execFileSync('/usr/bin/ditto',['-x','-k',zip,restored]);
+ else{
+  // Always verify the documented Windows reader independently of tar.exe.
+  const ps=path.join(process.env.SystemRoot,'System32','WindowsPowerShell','v1.0','powershell.exe');
+  execFileSync(ps,['-NoLogo','-NoProfile','-NonInteractive','-Command',command],{cwd:tmp,timeout:60000});
+  assert.deepEqual(fs.readdirSync(path.join(restored,'Orbit')).sort(),['.obsidian','Café 日月.MD']);
+  // Keep the system tar probe separate. Some Windows builds reject UTF-8
+  // names in external ZIPs (libarchive #3063). Own backups must always pass.
+  const probe=path.join(tmp,'tar');
+  fs.mkdirSync(probe);
+  const tar=spawnSync(D.archiveTool(process.env.SystemRoot),['-xf',zip],{cwd:probe,encoding:'utf8',timeout:30000});
+  if(tar.error)throw tar.error;
+  assert.equal(fs.readFileSync(path.join(probe,control),'utf8'),'{}\r\n');
+  if(tar.status===0)assert.deepEqual(fs.readFileSync(path.join(probe,name)),bytes);
+  else{
+   assert.equal(tar.status,1,tar.stderr);
+   assert.deepEqual(tar.stderr.trim().split(/\r?\n/),[
+    'tar.exe: Archive entry has empty or unreadable filename ... skipping',
+    'tar.exe: Error exit delayed from previous errors'
+   ]);
+   t.diagnostic('Windows tar.exe rejected the UTF-8 filename in an external ZIP. Use the documented PowerShell extraction method.');
+  }
+ }
+ assert.equal(fs.readFileSync(path.join(restored,control),'utf8'),'{}\r\n');
+ assert.deepEqual(fs.readFileSync(path.join(restored,name)),bytes);
 });
 test('Windows exports and edits LaTeX without exposing or running a compiler',async()=>{
  const buttons={},saved=new Map(),source={path:'Exports/Example/main.tex',name:'main.tex'};

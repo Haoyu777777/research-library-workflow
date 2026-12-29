@@ -21,6 +21,18 @@ To restore a dedicated vault, close the vault, extract a backup into a separate 
 
 Synchronization is supplied by your chosen external service. Research Library does not upload a vault or certify synchronization completion. Keep files locally available, close and finish syncing before switching devices, and avoid simultaneous editing of a shared PDF. Do not put a vault inside a web download ZIP and expect it to synchronize automatically.
 
+## If Windows skips a filename
+
+Some versions of Windows `tar.exe` can skip a ZIP entry with an accented or Chinese filename. If you see an unreadable filename error or a file is missing, stop. Keep the original ZIP and matching manifest together. Leave any partial copy separate.
+
+For your own backup with individual files under 2 GB, copy the ZIP to a new empty folder outside sync. Name only that copy `Library.zip`. In File Explorer, open that folder, type `powershell` in the address bar and press Enter. Run this once in the new folder.
+
+```powershell
+Expand-Archive -LiteralPath '.\Library.zip' -DestinationPath '.\Restored' -ErrorAction Stop
+```
+
+Check the names and file hashes in `Restored` against the original manifest before using the copy. For a regular folder backup, use **Check backup** below. If any file is 2 GB or larger, or extraction fails, use a reader that supports UTF-8 filenames and large ZIP64 files in another empty folder. Never continue with a mismatched hash.
+
 ## Restore a regular folder backup
 
 1. Keep your working vault intact. Extract a copy of your own folder backup ZIP outside sync. Keep the matching `.zip.manifest.json` file beside the ZIP.
