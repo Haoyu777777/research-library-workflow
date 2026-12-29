@@ -89,7 +89,10 @@ test('Use the system archive tool with literal arguments and stop on failure',as
 });
 test('Windows uses fixed .NET calls and literal paths for Unicode snapshots, files and destinations',async()=>{
  const calls=[];
- const archive=win('backup-archive',{path:path.win32,child_process:{execFile:(...a)=>{calls.push(a);a[3]();}}});
+ const archive=win('backup-archive',{path:path.win32,child_process:{execFile:(...a)=>{
+  calls.push(a);
+  return {stdin:{end:()=>a[3]()}};
+ }}},'\nObject.assign(process.env,{LOCALAPPDATA:"D:/Orbit/Local",Path:"D:/Orbit/bin",PSModulePath:"D:/Orbit/modules",EXTRA:"unused"});');
  for(const [snapshot,zip,files] of [
   ["D:\\Temp\\-A & B's [日月] $(test)",'D:\\Output\\vault.partial',{}],
   ['D:\\Temp\\Orbit','D:\\备份\\vault.partial',{}],
@@ -108,6 +111,10 @@ test('Windows uses fixed .NET calls and literal paths for Unicode snapshots, fil
    assert.equal(opts.env.RLW_SNAPSHOT,snapshot);
    assert.equal(opts.env.RLW_ARCHIVE,zip);
    assert.equal(opts.env.RLW_DESTINATION,path.win32.dirname(snapshot));
+   assert.equal(opts.env.LOCALAPPDATA,'D:/Orbit/Local');
+   assert(!Object.hasOwn(opts.env,'EXTRA'));
+   assert.equal(opts.env.PSModulePath,path.win32.join(opts.cwd,'Modules'));
+   assert.equal(opts.env.Path,'C:\\Windows\\System32;'+opts.cwd);
    assert(!args.join(' ').includes(snapshot)&&!args.join(' ').includes(zip));
    assert.doesNotMatch(args.join(' '),/日月|Café|ExecutionPolicy|Expand-Archive/i);
   }

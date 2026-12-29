@@ -4,7 +4,7 @@ const {archiveTool}=require('./desktop');
 function command(file,args,cwd,windowsZipEnv){
  return new Promise((resolve,reject)=>{
   const env=windowsZipEnv||(process.platform==='darwin'?{...process.env,LC_ALL:'en_US.UTF-8'}:process.env);
-  execFile(file,args,{cwd,env,windowsHide:true,timeout:300000,maxBuffer:1024*1024},error=>{
+  const child=execFile(file,args,{cwd,env,windowsHide:true,timeout:300000,maxBuffer:1024*1024},error=>{
    if(!error)return resolve();
    if(windowsZipEnv&&!error.killed){
     reject(Error('Could not finish the Unicode ZIP backup. Check Windows PowerShell and .NET availability, file access, free space and path lengths.',{cause:error}));
@@ -14,6 +14,8 @@ function command(file,args,cwd,windowsZipEnv){
     error.killed?'The backup took too long.':'Check available space, file access and the vault path length.';
    reject(Error('Could not finish the ZIP backup. '+reason,{cause:error}));
   });
+  // The fixed PowerShell commands never consume a pipeline or prompt.
+  if(windowsZipEnv)child?.stdin?.end();
  });
 }
 // Some Windows tar builds skip UTF-8 names. Use only the system .NET ZIP
@@ -27,6 +29,10 @@ async function windowsUnicode(snapshot,partial,system){
   PSModulePath:path.join(home,'Modules'),
   RLW_SNAPSHOT:snapshot,RLW_ARCHIVE:partial,RLW_DESTINATION:path.dirname(snapshot)
  };
+ // Keep Windows' normal directory and cache locations without inheriting
+ // arbitrary application variables, module paths or a user-controlled PATH.
+ for(const key of ['USERPROFILE','APPDATA','LOCALAPPDATA','ProgramData','ProgramFiles','ProgramFiles(x86)','SystemDrive'])
+  if(process.env[key])env[key]=process.env[key];
  const start="$ErrorActionPreference='Stop'; "+
   "[AppContext]::SetSwitch('Switch.System.IO.Compression.ZipFile.UseBackslash',$false); "+
   'Add-Type -AssemblyName System.IO.Compression; Add-Type -AssemblyName System.IO.Compression.FileSystem; ';
