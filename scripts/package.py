@@ -346,7 +346,7 @@ def prepare():
         raise ValueError('Unexpected output link')
     dest.mkdir(exist_ok=True)
     checksums, outputs = [], []
-    for suffix, files in [('desktop-alpha', assets), ('source', source)]:
+    for suffix, files in [('macos-beta', assets), ('source', source)]:
         target = dest / f'{ID}-{version}-{suffix}.zip'
         data = archive(files)
         outputs.append((target, data, files))

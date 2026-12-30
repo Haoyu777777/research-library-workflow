@@ -1,6 +1,6 @@
 # Public beta and Community Plugins checklist
 
-The public download is the **0.5.1 macOS alpha**. A local build can have the same manifest version and different code. Identify each candidate by its three SHA-256 digests. Keep the published archives unchanged.
+The public download is the **0.6.0 macOS beta**. Windows support remains in preview. A local build can have the same manifest version and different code. Identify each candidate by its three SHA-256 digests. Keep the published archives unchanged.
 
 ## What can be checked locally
 
@@ -10,7 +10,7 @@ Automated coverage includes upgrade and rollback, comment conflicts, PDF recover
 
 On one Mac with Obsidian 1.12.7 and PDF++ 0.40.31, scripted checks covered fresh setup and restart in both layouts, restoration into isolated profiles, a ZIP64 member larger than 4 GiB, UTF-8 properties with Windows line endings and an existing PDF pop-out across plugin reload. The new setup flow restored a folder library and its journal into an empty vault. All 55 files still matched the backup after restart. The script supplied the file selections, PDF drops and clipboard. Native pickers and an independent first-time walkthrough remain unverified. The service checks used simulated replies and local loopback only.
 
-## 1. Protect library data before inviting beta testers
+## 1. Verify library data on additional desktops
 
 Use the [fictional desktop lab](CONTRIBUTING.md#local-desktop-test-kit) in a disposable profile on a second Mac and on Windows 11. Record the OS build, Obsidian and PDF++ versions, plugin hashes, test date and outcome. Run both dedicated and shared setups. Start with Obsidian 1.12.7 and PDF++ 0.40.31, then check the latest compatible versions.
 
@@ -41,7 +41,7 @@ On macOS with PDF++ 0.40.31, watch for a page-following error during a rapid PDF
 - [ ] Separately test live citation queries and redirects with public test identifiers. Check timeouts, compressed responses, proxies and IPv6-only connections. With cloud features disabled, test Ollama discovery, cancellation, model changes and manual fallback. Use no personal material.
 - [ ] Review remaining workspace focus handling, PDF++ integration points and Obsidian API compatibility against the minimum and current desktop versions. Repeat [release checks in Obsidian](CONTRIBUTING.md#release-checks-in-obsidian) on the exact candidate.
 
-## 3. Prepare a separately authorized release and submission
+## 3. Release and Community Plugins submission
 
 - [ ] Review the diff and public source list. Assign a new version in the manifest, package and version map. Update release notes, the changelog, download links and checksums. Run clean tests, build and preflight again.
 - [ ] Build the install and source archives in a clean copy. Rebuild from the source ZIP, compare all three files and repeat desktop smoke tests. Verify hosted CI on the reviewed commit.

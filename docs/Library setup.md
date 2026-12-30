@@ -1,6 +1,6 @@
 # Set up your research library
 
-**Existing vault · Alpha** Use a test copy on macOS or Windows. Enable PDF++ and choose **Set up research library → Preview folder**. Enter a new folder path under an existing parent, choose **Check folder**, then **Create library**. Start at Home inside that folder. Other notes stay in place. Keep the folder path and Home properties unchanged.
+**Existing vault** Use a backed-up copy on macOS. Windows support is in preview. Enable PDF++ and choose **Set up research library → Preview folder**. Enter a new folder path under an existing parent, choose **Check folder**, then **Create library**. Start at Home inside that folder. Other notes stay in place. Keep the folder path and Home properties unchanged.
 
 **Dedicated vault** Follow the steps below for an empty vault.
 
@@ -24,7 +24,7 @@ In a shared vault, keep reading papers and drafts in their own areas. A move pau
 
 Setup creates the core research folders. **Drafts**, **Citation lists** and **Exports** folders appear when you first use those workflows. You can create **Notes** or **Proofs** folders for your own organization. Existing folders and notes are left in place.
 
-Import/download metadata may contact arXiv, Crossref and other source services when requested. Private drafts stay local. Cloud AI is disabled in this alpha.
+Import/download metadata may contact arXiv, Crossref and other source services when requested. Private drafts stay local. Cloud AI is disabled in this beta.
 
 A PDF placed in the vault waits for metadata confirmation; it does not silently create a paper note. Exact duplicate imports reuse the existing source. New versions must be kept separate when their mathematical content changes.
 
@@ -36,7 +36,7 @@ A PDF placed in the vault waits for metadata confirmation; it does not silently 
 
 ## Open a configured vault
 
-Open this complete research vault in Obsidian and use Home. Enable Research Library Workflow and PDF++. A copied alpha plugin alone does not contain papers or a configured library.
+Open this complete research vault in Obsidian and use Home. Enable Research Library Workflow and PDF++. A copy of the plugin alone does not contain papers or a configured library.
 
 ## Correct metadata or incomplete BibTeX
 

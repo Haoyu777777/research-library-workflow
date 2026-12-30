@@ -137,11 +137,12 @@ test('An empty project links to all papers without silently switching projects o
  assert.deepEqual(calls,['*','research-home-filter']);assert.equal(p.libraryFolder,'*');assert.equal(p.libraryKind,'*');
 });
 test('Current public download is consistent across the README and troubleshooting',()=>{
- for(const file of ['README.md','GUIDE.md']){
+ const {version,id}=require('../manifest.json');
+ for(const file of ['README.md','GUIDE.md','RELEASE_NOTES.md']){
   const body=fs.readFileSync(require('node:path').join(__dirname,'..',file),'utf8');
   const downloads=body.match(/releases\/download\/[^)]+/g);
   assert(downloads?.length);
-  for(const name of downloads)assert.equal(name,'releases/download/0.5.1/research-library-workflow-0.5.1-desktop-alpha.zip');
+  for(const name of downloads)assert.equal(name,'releases/download/'+version+'/'+id+'-'+version+'-macos-beta.zip');
  }
 });
 test('Setup allows the demo but keeps the default welcome file and waits for explicit consent',async()=>{

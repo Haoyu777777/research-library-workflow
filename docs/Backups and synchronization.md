@@ -17,7 +17,7 @@ Local backups are off by default. To enable them, open Settings → Research Lib
 - Windows saves to `%LOCALAPPDATA%\Research Library Workflow\Backups`. Paste the path into File Explorer. The plugin uses the system `tar.exe` for ASCII paths. For paths with characters such as é or 日, it runs built-in Windows PowerShell without a profile and uses the .NET ZIP library to create and verify the backup. If the required tool is blocked or verification fails, the backup or upgrade stops. Keep your system restrictions in place.
 - macOS creates ZIPs with the built-in `tar` and verifies them with `ditto`. It saves them to `~/Documents/Research Library Backups`. Backups preserve file contents and names. Keep separate copies if you need Finder tags or other macOS metadata.
 
-To restore a dedicated vault, close the vault, extract a backup into a separate folder, and open that folder as a vault. Check PDFs and notes before using it as your working copy. Plugin credentials are not included: cloud AI is not connected in this alpha.
+To restore a dedicated vault, close the vault, extract a backup into a separate folder, and open that folder as a vault. Check PDFs and notes before using it as your working copy. The backup excludes plugin credentials. Cloud AI is disabled in this beta.
 
 Synchronization is supplied by your chosen external service. Research Library does not upload a vault or certify synchronization completion. Keep files locally available, close and finish syncing before switching devices, and avoid simultaneous editing of a shared PDF. Do not put a vault inside a web download ZIP and expect it to synchronize automatically.
 

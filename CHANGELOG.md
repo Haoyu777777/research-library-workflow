@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.6.0 — Reading and writing · macOS beta
 
 ### Reading, writing and restoring a library
 

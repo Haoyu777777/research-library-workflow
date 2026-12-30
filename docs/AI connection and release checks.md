@@ -1,6 +1,6 @@
 # Offline use and privacy
 
-Reading, annotation, search and manual transcription work offline. This alpha has no cloud AI, sign-in or usage credits.
+Reading, annotation, search and manual transcription work offline. This beta has no cloud AI, sign-in or usage credits.
 
 Optional [[Help/AI transcription|AI transcription]] contacts Ollama at `127.0.0.1:11434` on this computer. Choose a trusted local installation and disable its cloud features. Finding models sends no paper content. Only **Generate locally** can send a selected image and its extracted text.
 

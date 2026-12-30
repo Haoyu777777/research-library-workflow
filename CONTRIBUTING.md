@@ -22,7 +22,7 @@ The build produces `main.js`, `manifest.json` and `styles.css` under `dist/`. Th
 
 For a release candidate, run `python3 -B scripts/package.py` in a clean copy on a filesystem that supports hard links. This creates separate installation and source archives under `packages/`. Identical files are reused. A differing file with the same name stops packaging. Preserve earlier archives. GitHub presentation images and local test vaults stay outside both archives.
 
-Use the version from `manifest.json`. Packaging writes a matching `SHA256SUMS.txt` file beside the two ZIPs under `packages/`. On macOS, run `shasum -a 256 -c research-library-workflow-0.5.1-SHA256SUMS.txt` in that directory. On Windows, compare the output of `Get-FileHash -Algorithm SHA256 -Path .\research-library-workflow-0.5.1-*.zip` with the two entries. Stop if either digest differs.
+Use the version from `manifest.json`. Packaging writes a matching `SHA256SUMS.txt` file beside the two ZIPs under `packages/`. On macOS, run `shasum -a 256 -c research-library-workflow-0.6.0-SHA256SUMS.txt` in that directory. On Windows, compare the output of `Get-FileHash -Algorithm SHA256 -Path .\research-library-workflow-0.6.0-*.zip` with the two entries. Stop if either digest differs.
 
 Install the desktop ZIP in a disposable vault. For an upgrade, preserve the plugin directory and replace only its three distribution files. Keep development vaults, recovery archives and local settings out of release assets.
 

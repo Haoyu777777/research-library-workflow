@@ -22,7 +22,7 @@ class SetupModal extends Modal {
   const el=this.contentEl;
   el.empty();
   this.titleEl.setText('Preview a library folder');
-  el.createEl('p',{text:'Check a new folder before creating one library in this vault. Existing notes stay in place. This alpha works best in a test copy.'});
+  el.createEl('p',{text:'Check a new folder before creating one library in this vault. Existing notes stay in place. Use a backed-up copy when trying the beta.'});
   if(status.pdfCheck)el.createEl('p',{cls:'research-meta',text:status.pdfCheck});
   const input=el.createEl('input',{cls:'rl-folder-input',attr:{type:'text','aria-label':'New library folder',spellcheck:'false',autocomplete:'off'}});
   input.value=this.location??'Research Library';
@@ -107,7 +107,7 @@ class SetupModal extends Modal {
    return;
   }
   this.titleEl.setText(status.upgrade?'Upgrade Research Library':'Welcome to Research Library');
-  el.createEl('p',{text:(Desktop.windows?'Windows preview':'macOS alpha')+' · Obsidian '+(apiVersion||'desktop')+' · PDF++ '+(status.pdfVersion||'not enabled'),cls:'research-meta'});
+  el.createEl('p',{text:(Desktop.windows?'Windows preview':'macOS beta')+' · Obsidian '+(apiVersion||'desktop')+' · PDF++ '+(status.pdfVersion||'not enabled'),cls:'research-meta'});
   if(status.upgrade&&status.ok){
    const {target,from}=status.upgrade;
    el.createEl('p',{text:(from==='legacy'?'Earlier installation':from)+' → '+target});
@@ -134,7 +134,7 @@ class SetupModal extends Modal {
   }
   if(!status.ready&&!status.upgrade){
    el.createEl('p',{text:'Read PDFs, keep comments beside the source and reuse mathematical results in your notes.'});
-   if(status.canPreview)new Setting(el).setName('Use an existing vault · Alpha')
+   if(status.canPreview)new Setting(el).setName('Use an existing vault')
     .setDesc('Keep your notes and add a separate research folder.')
     .addButton(c=>c.setButtonText('Preview folder').onClick(()=>this.showFolder(status)));
    new Setting(el).setName('Try a fictional paper').setDesc('No files are added.').addButton(c=>c.setButtonText('Explore example').onClick(()=>Start.example(this.plugin)));

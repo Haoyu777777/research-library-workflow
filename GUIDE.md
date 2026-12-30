@@ -1,10 +1,10 @@
 # Setup and privacy guide
 
-[Install the public alpha](README.md#install) · [Troubleshooting](#troubleshooting) · [Files and network access](#files-and-network-access) · [Upgrade](#upgrading-a-public-installation)
+[Install the macOS beta](README.md#install) · [Troubleshooting](#troubleshooting) · [Files and network access](#files-and-network-access) · [Upgrade](#upgrading-a-public-installation)
 
 ## Create a folder in an existing vault
 
-Use a test copy on macOS. Hands-on Windows validation is pending. The [0.5.1 macOS alpha ZIP](https://github.com/Haoyu777777/research-library-workflow/releases/download/0.5.1/research-library-workflow-0.5.1-desktop-alpha.zip) supports one library folder per vault.
+Use a test copy on macOS. Hands-on Windows validation is pending. The [0.6.0 macOS beta ZIP](https://github.com/Haoyu777777/research-library-workflow/releases/download/0.6.0/research-library-workflow-0.6.0-macos-beta.zip) supports one library folder per vault.
 
 1. Enable PDF++. Extract the desktop ZIP and copy the included `research-library-workflow` folder into the vault’s `.obsidian/plugins/` directory. Restart Obsidian and enable Research Library Workflow. Open **Set up research library → Preview folder**.
 2. Enter a new folder name or a path such as `Work/Research Library` under an existing parent. Choose **Check folder** and review the proposed files. **Back** leaves everything unchanged.
@@ -16,7 +16,7 @@ Use one library per vault. Keep its path, Home properties and plugin settings to
 
 Enable PDF++ and Research Library Workflow as above. Move any default Welcome note outside the vault. In **Set up research library**, turn on **Set up this empty vault**, then choose **Create my research library**. If you want to keep existing notes in the vault, use **Preview folder** instead.
 
-## From reading to writing in the unreleased build
+## From reading to writing
 
 1. **Open a paper.** Drop one PDF onto Home or use **Papers → Add paper**. Check the proposed details and choose **Save and read**.
 2. **Capture the question in context.** Select a passage, right-click **Quick note** and type a question such as “Where does the proof use the even length assumption?” Choose **Open question**, check the source link and project, then press **⌘ Enter** or **Ctrl Enter**. You can also right-click a page without selecting text.
@@ -29,7 +29,7 @@ Save before closing Obsidian. Closing Quick note keeps one unfinished note in me
 
 | Symptom | What to check |
 | --- | --- |
-| I cannot find the plugin in Browse. | Download the [0.5.1 macOS alpha ZIP](https://github.com/Haoyu777777/research-library-workflow/releases/download/0.5.1/research-library-workflow-0.5.1-desktop-alpha.zip). The source ZIP is for developers. |
+| I cannot find the plugin in Browse. | Download the [0.6.0 macOS beta ZIP](https://github.com/Haoyu777777/research-library-workflow/releases/download/0.6.0/research-library-workflow-0.6.0-macos-beta.zip). The source ZIP is for developers. |
 | The plugin does not appear after I copy it. | Check that `.obsidian/plugins/research-library-workflow/main.js` exists beside `manifest.json` and `styles.css`. Remove an extra level of nesting if needed. If you changed the vault configuration folder, use its `plugins` directory. Reload Obsidian. |
 | Setup does not offer a new library. | Enable PDF++ and choose **Check again**. In an existing vault, choose **Preview folder**. Keep unrelated notes in place. |
 | I cannot highlight selected text. | Check that PDF++ is enabled and allows native PDF editing. Open an editable local copy of the PDF. Right-click the selected passage and choose **Why can’t I mark this PDF?** for details. |
@@ -56,13 +56,13 @@ In **Settings → Research Library Workflow → Open setup**, enable **Local bac
 
 For a recovery check, keep the ZIP and its hash manifest. Extract a copy into a new empty location outside sync. Compare the paths and file hashes with the manifest before opening any files. A dedicated backup contains the vault, including its settings. Review the plugin settings and backup schedule before enabling plugins in the copy.
 
-**Windows in the unreleased build.** For backups with non-ASCII paths, the plugin uses Windows PowerShell and the built-in .NET ZIP library. This also applies to the backup before an upgrade. The commands are fixed, the paths are passed separately and your PowerShell profile is skipped. If the tool is unavailable or blocked, the backup stops. Keep your system restrictions in place.
+**Windows preview.** For backups with non-ASCII paths, the plugin uses Windows PowerShell and the built-in .NET ZIP library. This also applies to the backup before an upgrade. The commands are fixed, the paths are passed separately and your PowerShell profile is skipped. If the tool is unavailable or blocked, the backup stops. Keep your system restrictions in place.
 
 If Windows reports an unreadable filename or skips a file, leave the partial copy alone. Follow [If Windows skips a filename](docs/Backups%20and%20synchronization.md#if-windows-skips-a-filename) to extract a fresh copy and check it against the manifest.
 
 For a **folder backup**, keep the entire extracted directory together. The folder ZIP leaves out the rest of the vault and its plugin settings. Keep a separate protected copy of your vault configuration. Copying just the notes loses the connection to the recovery history.
 
-**Unreleased guided restore.** In a new empty vault, enable the same plugin version that made the backup. Before creating a library, choose **Restore folder backup…** in setup. Select the matching `.zip.manifest.json` beside the ZIP and the extracted folder containing `library.json`. Choose **Check backup**, review the path and count, then **Restore into empty vault**. This restores the original library ID, folder path and recovery journal. Run **Library Health** and check links and recovery history before resuming work. Local backups start off in the copy.
+**Guided restore.** In a new empty vault, enable the same plugin version that made the backup. Before creating a library, choose **Restore folder backup…** in setup. Select the matching `.zip.manifest.json` beside the ZIP and the extracted folder containing `library.json`. Choose **Check backup**, review the path and count, then **Restore into empty vault**. This restores the original library ID, folder path and recovery journal. Run **Library Health** and check links and recovery history before resuming work. Local backups start off in the copy.
 
 Research Library does not provide synchronization. Keep files available offline on both computers, use the same plugin release and finish syncing before switching. Avoid editing a shared PDF on both devices at once. To share a reading position, focus the PDF and run **Save reading place for all devices** (called **Save reading place for both Macs** in 0.2.0).
 
