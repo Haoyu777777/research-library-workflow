@@ -17,6 +17,9 @@ ASSETS = ('main.js', 'manifest.json', 'styles.css')
 SOURCES = (
     '.gitattributes',
     'src/backup-archive.js',
+    'src/backup-history.js',
+    'src/backup-retention.js',
+    'tests/backup-retention.test.cjs',
     'src/folder-backup.js',
     'src/desktop.js',
     'tests/accessibility.test.cjs',

@@ -156,6 +156,10 @@ test('Setup allows the demo but keeps the default welcome file and waits for exp
    b.setButtonText=t=>{b.text=t;return b;};b.onClick=f=>{b.onclick=f;return b;};
    b.setCta=()=>b;b.setDisabled=v=>{b.disabled=v;return b;};init(b);return this;
   }
+  addDropdown(init){
+   const c={selectEl:this.host.createEl('select'),addOption:()=>c,setValue:()=>c,onChange:f=>{toggles[this.name]=f;return c;},setDisabled:()=>c};
+   init(c);return this;
+  }
   addToggle(init){
    const t={toggleEl:this.host.createEl('div'),setValue:()=>t,onChange:f=>{toggles[this.name]=f;return t;}};
    init(t);return this;
@@ -208,6 +212,9 @@ test('Setup allows the demo but keeps the default welcome file and waits for exp
  p.setupStatus=async()=>({ok:true,ready:false,canPreview:true});
  await el.click('Check again');
  assert(p.setupModal.startButton.disabled);
+ await toggles['Local backups']('automatic');assert.equal(p.setupModal.backups,'automatic');
+ await toggles['Local backups']('all');assert.equal(p.setupModal.backups,true);
+ await toggles['Local backups']('off');assert.equal(p.setupModal.backups,false);
  const hint=el.all().find(x=>x.attrs.id===p.setupModal.startButton.attrs['aria-describedby']);
  assert.match(hint.text,/Turn on.*Set up this empty vault/);
  assert.equal(hint.attrs.role,'status');

@@ -311,6 +311,18 @@ test('a truncated batch at the intended hash cannot block saving local evidence'
  await new Journal(plugin).read(fresh,{skipDamaged:true});
  assert.equal(fresh.annotationDeletionHistory[0].body,'saved thoughts');
 });
+test('a folder library skips unchanged snapshots and unrelated edits but catches a changed note',
+ {skip:!['darwin','win32'].includes(process.platform)},async t=>{
+ const {service,put}=fixture(t);
+ const first=await service.createBackup(true);
+ const previous=service.lastBackup;
+ put('Notes/Personal.md','Unrelated fictional edits');
+ const next=await service.createBackup(true,null,null,{previous});
+ assert.equal(next.skipped,true);
+ put(note,'Edited fictional result');
+ const changed=await service.createBackup(true,null,null,{previous});
+ assert(changed.zip&&changed.zip!==first.zip);
+});
 test('daily backup ignores invalid and future timestamps but honors the latest successful save',async t=>{
  const {service,storage}=fixture(t),key=service.backupKey(false);
  let count=0;

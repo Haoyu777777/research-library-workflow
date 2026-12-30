@@ -13,6 +13,8 @@ const Upgrade=require('./upgrade');
 const Maintenance=require('./library-maintenance');
 const fm=raw=>parseYaml(raw.match(yamlHeader)?.[1]||'')||{};
 let setupId=0;
+const backupChoice=(value)=>value==='automatic'?'automatic':value?'all':'off';
+const backupSettings=value=>({backupsEnabled:!!value,backupRetention:value==='automatic'?'automatic':'all'});
 class SetupModal extends Modal {
  constructor(plugin){super(plugin.app);this.plugin=plugin;this.accepted=false;this.backups=false;}
  async onOpen(){this.modalEl.addClass('research-dialog');this.titleEl.setText('Welcome to Research Library');await this.draw();}
@@ -168,11 +170,29 @@ class SetupModal extends Modal {
     c.setValue(this.accepted).onChange(v=>{this.accepted=v;updateSetup();});
    });
  }
- if(status.ok&&(!status.ready||this.plugin.activeCore))new Setting(el).setName('Local backups').setDesc('Save verified ZIPs outside this vault. Backups may contain private files.').addToggle(c=>nameToggle(c,'Local backups').setValue(status.ready?status.backupsEnabled:this.backups).onChange(async v=>{if(!status.ready){this.backups=v;return;}
-   c.setDisabled(true);
-   try{await this.plugin.setBackups(v);status.backupsEnabled=v;}
-   catch(error){c.setValue(status.backupsEnabled);new Notice(error.message,8000);}
-   finally{c.setDisabled(false);}}));
+ if(status.ok&&(!status.ready||this.plugin.activeCore)){
+  let choice=backupChoice(status.ready?status.backupsEnabled&&(status.retention?'automatic':true):this.backups);
+  const row=new Setting(el).setName('Local backups');
+  const describe=()=>row.setDesc(choice==='off'
+   ?'Regular backups are off. Existing files, upgrade backups and PDF safeguards stay in place.'
+   :'Save private ZIPs outside the vault when content changes, at most once per 24 hours while open. '+
+    (choice==='all'?'Keep every backup.':'Keep 7 daily, 4 weekly and 3 monthly ZIPs. Older automatic copies move to compact local history. Manual backups stay separate.'));
+  describe();
+  row.addDropdown(c=>{
+   c.selectEl.setAttribute('aria-label','Local backups');
+   c.addOption('off','Off').addOption('all','Keep all backups').addOption('automatic','Automatic retention')
+    .setValue(choice).onChange(async next=>{
+     const value=next==='automatic'?'automatic':next==='all';
+     c.setDisabled(true);
+     try{
+      if(status.ready)await this.plugin.setBackups(value);
+      else this.backups=value;
+      choice=next;describe();
+     }catch(error){c.setValue(choice);new Notice(error.message,8000);}
+     finally{c.setDisabled(false);}
+    });
+  });
+ }
  new Setting(el).addButton(c=>c.setButtonText('Close').onClick(()=>this.close())).addButton(c=>c.setButtonText('Check again').onClick(()=>this.draw()));
  if(status.ok&&!status.ready){
   const id='rl-setup-hint-'+(++setupId);
@@ -208,6 +228,9 @@ class Settings extends PluginSettingTab {
   el.createEl('h2',{text:'Research Library'});
   new Setting(el).setName('Research vault setup').setDesc('Check compatibility, open Home and choose whether to enable local backups.')
    .addButton(c=>c.setButtonText('Open setup').onClick(()=>this.plugin.showSetup()));
+  if(['darwin','win32'].includes(process.platform))new Setting(el).setName('Backup history')
+   .setDesc('Recreate an older automatic ZIP and its manifest in a new local folder. Your open vault stays unchanged.')
+   .addButton(c=>c.setButtonText('Browse history').onClick(()=>new Maintenance(this.plugin).browseHistory()));
   if(['darwin','win32'].includes(process.platform))new Setting(el).setName('Upgrade backups')
    .setDesc('To roll back, restore a ZIP into a separate folder. Install the previous plugin in that copy before opening it.')
    .addButton(c=>c.setButtonText('Show in '+Desktop.fileManager).onClick(async()=>{
@@ -273,7 +296,7 @@ module.exports=class ResearchLibraryDistribution extends Core {
    return {ok:false,canPreview,canCreateFolder,pdfCheck,pdfVersion:plus?.manifest?.version||null,reason:'Choose Preview folder to add a library here.'};
   if(canCreateFolder&&!status.ok)status.reason='Choose Preview folder to add a library here, or open a separate empty vault for dedicated setup.';
   if(folder&&status.ok&&ready)status.reason='Your library is in '+folder.scope.root+'.';
-  return {...status,folder,canPreview,canCreateFolder,pdfCheck,ready,upgrade,revision,pdfVersion:plus?.manifest?.version||null,backupsEnabled:!!data?.distributionSetup?.backupsEnabled};
+  return {...status,folder,canPreview,canCreateFolder,pdfCheck,ready,upgrade,revision,pdfVersion:plus?.manifest?.version||null,retention:data?.distributionSetup?.backupRetention==='automatic',backupsEnabled:!!data?.distributionSetup?.backupsEnabled};
  }
  async upgradeLibrary(status){
   const maintenance=new Maintenance(this);
@@ -284,11 +307,12 @@ module.exports=class ResearchLibraryDistribution extends Core {
   const data=this.pdfAnnotations?.data;
   if(!data||!this.activeCore)throw Error('Open the library before changing backups.');
   const previous=data.distributionSetup;
-  const next=data.distributionSetup={...previous,backupsEnabled:enabled};
-  try{await this.pdfAnnotations.deletions.save();}
+  if(typeof enabled!=='boolean'&&enabled!=='automatic')throw Error('Choose a local backup option.');
+  const next=data.distributionSetup={...previous,...backupSettings(enabled)};
+  try{await this.pdfAnnotations.deletions.save();if(this.maintenance)this.maintenance.idleUntil=0;}
   catch(error){if(data.distributionSetup===next)data.distributionSetup=previous;throw error;}
  }
- async initializeCollection(backupsEnabled=false){if(this.libraryScope?.root||typeof backupsEnabled!=='boolean'||arguments.length>1)throw Error('Use Preview folder to create a folder library.');if(this.initializing)throw Error('Setup is already running.');this.initializing=true;const created=[],folders=[];let saved=false;try{const status=await this.setupStatus();if(status.upgrade)throw Error('Use Back up and upgrade for this library.');if(status.ready){if(!status.ok)throw Error(status.reason);await this.activate();return;}if(!status.ok)throw Error(status.reason);const files={...guides,[Scope.paths.home]:'---\ntype: research-home\nresearch_library_distribution: '+MARKER+'\n---\n\n# Research library\n\n```research-library\nhome\n```\n',[Scope.paths.review]:'---\ntype: research-search\n---\n\n# Search and review\n\n```research-library\nsearch-review\n```\n'};
+ async initializeCollection(backupsEnabled=false){if(this.libraryScope?.root||(typeof backupsEnabled!=='boolean'&&backupsEnabled!=='automatic')||arguments.length>1)throw Error('Use Preview folder to create a folder library.');if(this.initializing)throw Error('Setup is already running.');this.initializing=true;const created=[],folders=[];let saved=false;try{const status=await this.setupStatus();if(status.upgrade)throw Error('Use Back up and upgrade for this library.');if(status.ready){if(!status.ok)throw Error(status.reason);await this.activate();return;}if(!status.ok)throw Error(status.reason);const files={...guides,[Scope.paths.home]:'---\ntype: research-home\nresearch_library_distribution: '+MARKER+'\n---\n\n# Research library\n\n```research-library\nhome\n```\n',[Scope.paths.review]:'---\ntype: research-search\n---\n\n# Search and review\n\n```research-library\nsearch-review\n```\n'};
  // Preflight every destination before writing. Never overwrite existing files.
  for(const path of Object.keys(files))if(await this.app.vault.adapter.exists(path))throw Error('Setup stopped: '+path+' already exists. Use an empty vault.');
   const vault=this.app.vault;
@@ -303,7 +327,7 @@ module.exports=class ResearchLibraryDistribution extends Core {
   }
   for(const folder of Scope.initialFolders)if(!vault.getAbstractFileByPath(folder))folders.push(await libraryWrites(this).createFolder(folder));
   if(await this.loadData())throw Error('Library settings appeared during setup. Finish syncing and reopen the vault.');
-  await this.saveData({distributionSetup:{version:1,pluginVersion:this.manifest.version,backupsEnabled:!!backupsEnabled}});
+  await this.saveData({distributionSetup:{version:1,pluginVersion:this.manifest.version,...backupSettings(backupsEnabled)}});
   saved=true;
   await this.activate();
   }catch(error){

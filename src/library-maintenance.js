@@ -1,5 +1,6 @@
 const discover=require('./library-discovery');
 const Folder=require('./folder-backup');
+const Retention=require('./backup-retention'),History=require('./backup-history');
 const Health=require('./library-health');
 const {Notice,Modal,Setting}=require('obsidian');
 const fs=require('fs').promises,path=require('path'),os=require('os'),crypto=require('crypto');
@@ -96,10 +97,60 @@ module.exports=class LibraryMaintenance {
    }else throw Error('Backup paused: unsupported file ('+rel+').');
   }};await visit(root);return result;
  }
- async backup({quiet=false}={}){
+ async backup({quiet=false,daily=null}={}){
   if(!this.plugin.pdfAnnotations?.data?.distributionSetup?.backupsEnabled)throw Error('Enable local backups in Research Library setup first.');
-  if(this.backupTask)return this.backupTask;
-  this.backupTask=this.createBackup(quiet).then(result=>{this.recordBackupFailure(false);return result;},error=>{this.recordBackupFailure(true);throw error;}).finally(()=>this.backupTask=null);return this.backupTask;
+  if(this.backupTask){
+   // A manual request must never be satisfied by a skipped or rotating daily job.
+   if(!daily&&this.runningDaily){
+    await this.backupTask;
+    return this.backup({quiet});
+   }
+   return this.backupTask;
+  }
+  this.runningDaily=!!daily;
+  this.backupTask=this.createBackup(quiet,null,null,daily).then(result=>{
+   if(!result.skipped)this.recordBackupFailure(false);
+   return result;
+  },error=>{this.recordBackupFailure(true);throw error;}).finally(()=>{
+   this.runningDaily=false;this.backupTask=null;
+  });
+  return this.backupTask;
+ }
+ async browseHistory(){
+  try{
+   const destination=Desktop.backupFolder(os.homedir(),process.env?.LOCALAPPDATA,false);
+   const adapter=this.app.vault.adapter,base=adapter.getBasePath?.()||adapter.basePath;
+   if(!base||contains(base,destination)||contains(destination,base))throw Error();
+   const root=await fs.realpath(base);
+   try{await fs.lstat(destination);}catch(e){if(e.code==='ENOENT'){new Notice('No compact backup history on this computer.');return;}throw e;}
+   const {output,check}=await backupDirectory(destination);
+   if(contains(root,output)||contains(output,root))throw Error();
+   const all=await History.list(destination,check);
+   const choices=all.filter(r=>!r.damaged);
+   if(!all.length){new Notice('No compact backup history on this computer.');return;}
+   const modal=new Modal(this.app),el=modal.contentEl;
+   modal.titleEl.setText('Recover an older backup');
+   if(all.length!==choices.length)el.createEl('p',{text:'Some history records could not be verified. Keep the History folder intact.'});
+   if(choices.length){
+    let selected=choices[0].name;
+    new Setting(el).setName('Automatic backup').addDropdown(c=>{
+     c.selectEl.setAttribute('aria-label','Automatic backup');
+     for(const item of choices)c.addOption(item.name,item.vault+' · '+new Date(item.created).toLocaleString());
+     c.setValue(selected).onChange(value=>{selected=value;});
+    });
+    const message=el.createEl('p',{attr:{role:'status'},text:'Create a verified copy in a new folder outside the vault.'});
+    new Setting(el).addButton(b=>b.setButtonText('Recover ZIP').setCta().onClick(async()=>{
+     b.setDisabled(true);message.setText('Checking and copying the backup…');
+     try{
+      const zip=await History.recover(destination,check,selected);
+      message.setText('Recovered ZIP and manifest in '+path.dirname(zip));
+      require('electron').shell.showItemInFolder(zip);
+     }catch{message.setText('Recovery incomplete. Check free space and keep the entire History folder together.');}
+     finally{b.setDisabled(false);}
+    }));
+   }
+   modal.open();
+  }catch{new Notice('Cannot access backup history. Check the local backup folder.');}
  }
  upgradeFolder(){
   return Desktop.backupFolder(os.homedir(),process.env?.LOCALAPPDATA,true);
@@ -118,7 +169,7 @@ module.exports=class LibraryMaintenance {
   service.upgradeFolder=()=>this.upgradeFolder();
   return service.createBackup(true,upgrade.target,revision);
  }
- async createBackup(quiet,upgradeTo=null,folderRevision=null){
+ async createBackup(quiet,upgradeTo=null,folderRevision=null,daily=null){
   const lib=discover(this.plugin),{scope}=lib;
   Folder.check(this.plugin,scope);
   if(scope.root&&upgradeTo&&!folderRevision)throw Error('Folder upgrade is not enabled without reviewed settings.');
@@ -142,12 +193,29 @@ module.exports=class LibraryMaintenance {
   }
   if(!upgradeTo){await this.plugin.pdfAnnotations.deletions.ready;await this.plugin.pdfAnnotations.deletions.idle();}
   // Concurrent or repeated clock ticks must never publish over an earlier backup.
-  const stamp=new Date().toISOString().replace(/[:.]/g,'-'),id=crypto.randomUUID();
+  const started=Date.now(),stamp=new Date(started).toISOString().replace(/[:.]/g,'-'),id=crypto.randomUUID();
   const name=scope.root?'Library-'+Folder.digest(JSON.stringify([root,scope.root])).slice(0,16):path.basename(base);
   const suffix=(upgradeTo?' - before '+upgradeTo+' - ':' - ')+stamp+'-'+id.slice(0,8)+'.zip';
   const temporarySuffix='.'+id.slice(9)+'.partial';
   const label=Desktop.backupLabel(name,destination,suffix+temporarySuffix+'.json');
   const zip=path.join(destination,label+suffix);
+  const setup=()=>this.plugin.pdfAnnotations?.data?.distributionSetup;
+  const enabled=()=>!this.closed&&!this.plugin.disposed&&Retention.mode(setup())==='automatic';
+  let owner=null;
+  if(daily&&!upgradeTo&&enabled()){
+   const identity=await fs.stat(root,{bigint:true});
+   owner=History.hash(JSON.stringify([root,String(identity.dev),String(identity.ino),scope.root||'',setup().libraryId||'']));
+  }
+  if(daily&&!upgradeTo){
+   const revision=this.changeCount;
+   const unchanged=await this.unchanged(daily.previous,name,destination,checkFolder,
+    ()=>scope.root?collect():this.inventory(root));
+   if(unchanged&&revision===this.changeCount){
+    this.idleUntil=Date.now()+86400000;
+    return {skipped:true};
+   }
+   if(this.closed||this.plugin.disposed||!setup()?.backupsEnabled)return {skipped:true};
+  }
   const temporary=await fs.mkdtemp(path.join(os.tmpdir(),'research-library-backup-')),snapshot=path.join(temporary,name);
   const partial=zip+temporarySuffix,metadata=zip+'.manifest.json';
   let archive,sidecar;
@@ -197,6 +265,7 @@ module.exports=class LibraryMaintenance {
     throw Error('The library changed during backup. Finish syncing and retry the upgrade.');
    Folder.check(this.plugin,scope);
    const manifest={created:new Date().toISOString(),vault:name,files:inventory,archiveSha256,
+    ...(owner?{automaticFor:owner,automaticFile:path.basename(zip)}:{}),
     ...(scope.root?{format:folderRevision?'folder-upgrade-v1':'library-folder-v1'}:{excludedVolatileFiles:this.excludedFiles()})};
    const text=JSON.stringify(manifest,null,2)+'\n';
    await checkFolder();await backupFile(partial,archive);
@@ -221,20 +290,60 @@ module.exports=class LibraryMaintenance {
     // An upgrade can proceed only after the verified pair reaches its final paths.
     await checkFolder();await backupFile(metadata,sidecar);await backupFile(zip,archive);
    }catch(error){await cleanup(metadata,sidecar);throw error;}
+   const currentArchive=archive,currentSidecar=sidecar;
    archive=sidecar=null;
    if(upgradeTo)return {zip,revision:folderRevision||inventory[settingsPath]};
-   this.lastBackup={at:Date.now(),zip};try{localStorage.setItem(this.backupKey(false),JSON.stringify(this.lastBackup));}catch{new Notice('Backup saved. The next automatic backup time could not be stored.');}if(!quiet)new Notice('Backup saved in '+destination);return {zip,manifest:zip+'.manifest.json',fileCount:Object.keys(inventory).length};
+   const manifestHash=History.hash(text);
+   this.idleUntil=0;
+   this.lastBackup={at:Date.now(),zip,manifestHash};
+   try{localStorage.setItem(this.backupKey(false),JSON.stringify(this.lastBackup));}
+   catch{new Notice('Backup saved. The next automatic backup time could not be stored.');}
+   if(owner&&enabled()){
+    try{
+     const guard=async()=>{
+      if(!enabled())throw Error('Backup retention was disabled.');
+      await checkFolder();await backupFile(zip,currentArchive);await backupFile(metadata,currentSidecar);
+     };
+     await Retention.rotate({storage:localStorage,owner,base:destination,guard,enabled,
+      current:{created:started,file:path.basename(zip),vault:name,owner,zipHash:archiveSha256,manifestHash}});
+    }catch{new Notice('Backup saved. Could not finish organizing older backups. Keep the History folder and check free space.',10000);}
+   }
+   if(!quiet)new Notice('Backup saved in '+destination);
+   return {zip,manifest:metadata,fileCount:Object.keys(inventory).length};
   }finally{
    await cleanup(partial,archive);await cleanup(partial+'.json',sidecar);
    await fs.rm(temporary,{recursive:true,force:true});
   }
  }
+ async unchanged(previous,name,destination,guard,inventory){
+  const zip=previous?.zip;
+  if(typeof zip!=='string'||path.dirname(zip)!==destination||!zip.endsWith('.zip'))return false;
+  const file=zip+'.manifest.json';
+  let m,z,data;
+  try{
+   await guard();
+   m=await backupFile(file);z=await backupFile(zip);
+   if(m.size>64n*1024n*1024n)return false;
+   const bytes=await fs.readFile(file);
+   if(previous.manifestHash&&History.hash(bytes)!==previous.manifestHash)return false;
+   data=JSON.parse(bytes);
+   if(data.vault!==name||!data.files||typeof data.files!=='object'||Array.isArray(data.files))return false;
+  }catch{return false;}
+  if(!sameFiles(await inventory(),data.files))return false;
+  try{
+   await guard();await backupFile(zip,z);
+   if(await hashFile(zip)!==data.archiveSha256)return false;
+   await guard();await backupFile(zip,z);await backupFile(file,m);
+   return true;
+  }catch{return false;}
+ }
  async dailyBackup(){
-  if(!this.plugin.pdfAnnotations?.data?.distributionSetup?.backupsEnabled)return;
+  if(this.closed||this.plugin.disposed||!this.plugin.pdfAnnotations?.data?.distributionSetup?.backupsEnabled)return;
   let previous;try{previous=JSON.parse(localStorage.getItem(this.backupKey(false)));}catch{}
   if(!Number.isFinite(previous?.at)||previous.at>Date.now())previous=null;
   if(Number.isFinite(this.lastBackup?.at)&&this.lastBackup.at<=Date.now()&&(!previous||this.lastBackup.at>previous.at))previous=this.lastBackup;
-  if(!previous||Date.now()-previous.at>24*60*60*1000)await this.backup({quiet:true});
+  if(previous&&this.idleUntil>Date.now()&&this.idleUntil-Date.now()<=86400000)return;
+  if(!previous||Date.now()-previous.at>=86400000)await this.backup({quiet:true,daily:{previous}});
  }
  async status(){
   const base=this.app.vault.adapter.getBasePath?.() || this.app.vault.adapter.basePath,files=discover(this.plugin).files(),conflicts=files.filter(f=>/conflicted copy|sync conflict|conflict(ed)? \d{4}[-/]/i.test(f.name)).map(f=>f.path);
@@ -248,6 +357,9 @@ module.exports=class LibraryMaintenance {
   plugin.register(()=>{this.closed=true;clearTimeout(this.healthTimer);this.alerts.clear();this.modal?.close();});
   workspace.onLayoutReady(()=>{
    if(this.closed)return;
+   for(const event of ['delete','create','rename','modify'])plugin.registerEvent(vault.on(event,()=>{
+    this.changeCount=(this.changeCount||0)+1;this.idleUntil=0;
+   }));
    for(const event of ['delete','create','rename'])plugin.registerEvent(vault.on(event,discover(plugin).watch(schedule)));
    plugin.registerEvent(vault.on('modify',f=>{if(discover(plugin).pdf(f))schedule();}));
    plugin.registerEvent(metadataCache.on('changed',discover(plugin).watch(schedule)));

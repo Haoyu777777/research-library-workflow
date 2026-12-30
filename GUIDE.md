@@ -50,7 +50,11 @@ Save before closing Obsidian. Closing Quick note keeps one unfinished note in me
 
 ## Backups and sync
 
-In **Settings → Research Library Workflow → Open setup**, enable **Local backups** to allow the backup command and daily backups. They are off by default. Dedicated-vault backups include the vault and plugin settings. ZIP archives and hash manifests go to `~/Documents/Research Library Backups` on macOS or `%LOCALAPPDATA%\Research Library Workflow\Backups` on Windows. Treat them as private. Check whether another service syncs your Documents folder.
+In **Settings → Research Library Workflow → Open setup → Local backups**, choose **Off**, **Keep all backups** or **Automatic retention**. New libraries start off. Existing enabled libraries keep all backups until you opt in. With backups enabled, you can always back up manually. The automatic check runs only while the library is open, waits at least 24 hours since the last backup and skips unchanged content when the previous copy verifies.
+
+Automatic retention leaves seven daily, four weekly and three monthly snapshots as ZIPs when available. It stores older automatic snapshots in compact local history. Keep the entire `History` folder together. Use **Settings → Research Library Workflow → Backup history → Browse history** to recover a ZIP and manifest. Manual, earlier and upgrade backups stay separate. [Backup and restore details](docs/Backups%20and%20synchronization.md#library-backups).
+
+Dedicated-vault backups include the vault and plugin settings. ZIP archives and hash manifests go to `~/Documents/Research Library Backups` on macOS or `%LOCALAPPDATA%\Research Library Workflow\Backups` on Windows. Treat them as private. Check whether another service syncs your Documents folder.
 
 **Folder backups since 0.5.0.** The folder backup format stores research in `files/`, a folder descriptor in `library.json` and a separate recovery journal. It includes private draft PDFs, Markdown in the designated research folders, supported excerpts, templates, Help, protected originals and recognized exports. Keep unrelated material outside those folders. Inbox files, unrelated vault settings and pending operations are excluded. Back up unimported files separately.
 

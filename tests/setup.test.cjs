@@ -121,6 +121,27 @@ test('Fresh setup records the installed version once and keeps the daily backup 
   assert.equal(written.distributionSetup.backupsEnabled,true);
   assert.equal(require('../src/upgrade').plan(written,true,plugin.manifest.version).kind,'current');
 });
+test('backup choices preserve existing settings, default to keep all and roll back a failed save',async()=>{
+ const {plugin}=distribution();
+ const {mode}=require('../src/backup-retention');
+ const setup={version:1,backupsEnabled:true,preference:'keep'};
+ assert.equal(mode(setup),'all');
+ assert.equal(mode({}),'off');
+ const data={distributionSetup:setup};
+ plugin.activeCore=true;
+ plugin.pdfAnnotations={data,deletions:{async save(){}}};
+ await plugin.setBackups('automatic');
+ assert.equal(mode(data.distributionSetup),'automatic');
+ assert.equal(data.distributionSetup.preference,'keep');
+ await plugin.setBackups(false);
+ assert.equal(mode(data.distributionSetup),'off');
+ await plugin.setBackups(true);
+ assert.equal(mode(data.distributionSetup),'all');
+ plugin.pdfAnnotations.deletions.save=async()=>{throw Error('full');};
+ await assert.rejects(plugin.setBackups('automatic'),/full/);
+ assert.equal(mode(data.distributionSetup),'all');
+ await assert.rejects(plugin.setBackups('invalid'),/option/);
+});
 test('Settings appearing during fresh setup abort it without overwriting synced state',async()=>{
   const {plugin,files}=distribution();
   plugin.loadData=async()=>({distributionSetup:{version:1,pluginVersion:'99.0.0'}});
