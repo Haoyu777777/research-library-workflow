@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.6.1 — Local backup history · macOS beta
+
+- Skip automatic backups when the saved files still match a verified copy, including after a restart. Replace a missing or damaged copy at the next eligible check.
+- Choose **Off**, **Keep all backups** or **Automatic retention** in setup. Previously enabled libraries keep all backups until you opt in.
+- Keep seven daily, four additional weekly and three additional monthly ZIPs when available. Store older automatic pairs in compact local history after verifying that both the ZIP and manifest can be recovered byte for byte.
+- Recover a selected date into a new folder from **Settings → Research Library Workflow → Backup history**. Manual saves, earlier ZIPs and upgrade backups stay separate.
+- Preserve a manual request that arrives during an automatic check. Keep original files when a history write or verification fails.
+
 ## 0.6.0 — Reading and writing · macOS beta
 
 ### Reading, writing and restoring a library

@@ -1,6 +1,6 @@
 # Public beta and Community Plugins checklist
 
-The public download is the **0.6.0 macOS beta**. Windows support remains in preview. A local build can have the same manifest version and different code. Identify each candidate by its three SHA-256 digests. Keep the published archives unchanged.
+The public download is the **0.6.1 macOS beta**. Windows support remains in preview. A local build can have the same manifest version and different code. Identify each candidate by its three SHA-256 digests. Keep the published archives unchanged.
 
 ## What can be checked locally
 
