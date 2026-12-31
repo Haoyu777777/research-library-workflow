@@ -5,12 +5,12 @@ const scripts=new RegExp('['+sub+']+|['+sup+']+','gu');
 const script=t=>(sub.includes(t[0])?'_':'^')+'{'+t.normalize('NFKC').replaceAll('−','-')+'}';
 const blackboard=c=>'\\mathbb{'+({'ℤ':'Z','ℚ':'Q','ℝ':'R','ℂ':'C','ℕ':'N','𝔽':'F'})[c]+'}';
 function prose(text){
- const groups=new RegExp('\\b(SL|GL|PSL|PGL|SO|Sp)(['+sub+']+)\\(([ℤℚℝℂℕ𝔽])\\)','gu');
+ const groups=new RegExp('(?<![\\p{L}\\p{N}_])(PSL|PGL|SL|GL|SO|Sp)(['+sub+']+)\\(([ℤℚℝℂℕ𝔽])(['+sub+']*)\\)(?![\\p{L}\\p{N}_])','gu');
  const symbols=new RegExp('([ℤℚℝℂℕ𝔽])(['+sub+sup+']*)|([a-zA-Z]?)(['+sub+sup+']+)','gu');
  const ordinary=t=>esc(t).replace(symbols,(_,symbol,powers,base,t)=>'$'+(symbol?blackboard(symbol):base||'{}')+(powers??t).replace(scripts,script)+'$');
  let out='',start=0;
  for(const m of text.matchAll(groups)){
-  out+=ordinary(text.slice(start,m.index))+'$\\mathrm{'+m[1]+'}'+script(m[2])+'('+blackboard(m[3])+')$';
+  out+=ordinary(text.slice(start,m.index))+'$\\mathrm{'+m[1]+'}'+script(m[2])+'('+blackboard(m[3])+(m[4]?script(m[4]):'')+')$';
   start=m.index+m[0].length;
  }
  return out+ordinary(text.slice(start));
@@ -18,12 +18,57 @@ function prose(text){
 function inlineText(text){
  return latex(text.replace(/\s+/g,' '),null,null,true);
 }
+const mathBlocks=new Set(['align','align*','equation','equation*','gather','gather*','multline','multline*']);
+const mathNested=new Set(['cases','pmatrix']);
+function holdMathEnvironments(text,tokens){
+ // Scan once, including unsupported outer blocks, so an inner display cannot
+ // make part of a literal example active. Only exact, standalone openers qualify.
+ const stack=[];
+ let out='',last=0,offset=0,start=0,eligible=false,fence='';
+ for(const line of text.split('\n')){
+  const lineStart=offset;
+  offset+=line.length+1;
+  const mark=line.match(/^[ \t]*(\x60{3,}|~{3,})(.*)$/);
+  if(fence){
+   if(mark&&mark[1][0]===fence[0]&&mark[1].length>=fence.length&&!mark[2].trim())fence='';
+   continue;
+  }
+  if(mark){fence=mark[1];stack.length=0;continue;}
+  if(!stack.length&&!/^[ \t]*\\begin\b/.test(line))continue;
+  // Skip escaped characters before interpreting comments or delimiters.
+  for(const match of line.matchAll(/\\(begin|end)(?![A-Za-z])(?:[ \t]*\{([^{}]*)\})?|\\.|%/g)){
+   const [command,kind,name]=match;
+   if(command==='%')break;
+   if(!kind)continue;
+   const exact=command==='\\'+kind+'{'+name+'}';
+   if(kind==='begin'){
+    if(!stack.length){
+     start=lineStart;
+     eligible=exact&&mathBlocks.has(name)&&line.trim()===command;
+    }else if(!exact||!mathNested.has(name))eligible=false;
+    stack.push(name);
+   }else if(stack.length){
+    if(stack.pop()!==name||!exact)eligible=false;
+    if(!stack.length){
+     if(eligible){
+      const end=lineStart+match.index+command.length;
+      const body=text.slice(start,end).replace(/\0(\d+)\0/g,(_,i)=>tokens[Number(i)]);
+      out+=text.slice(last,start)+'\0'+(tokens.push(body)-1)+'\0';
+      last=end;
+     }
+     break;
+    }
+   }
+  }
+ }
+ return out+text.slice(last);
+}
 function latex(raw,link=()=>null,citation=null,single=false){
  const text=raw.replace(/\r\n?/g,'\n').replace(/^\x60{3}(?:research-library|bibtex)[^\n]*\n[\s\S]*?^\x60{3}[ \t]*$/gm,'')
   .replace(/!\[\[.*?\]\]/g,'').replace(/\u0000/g,'');
  const tokens=[];
  // Hold math, links and citations intact while parsing headings and list markers.
- const plain=text.replace(/\\\\|\\\$|\$\$(?:\\[\s\S]|[^\\$]|\$(?!\$))*\$\$|\$(?!\$)(?:\\[^\n]|[^\\\n$])*\$|\\\[[\s\S]*?\\\]|\\\([\s\S]*?\\\)|\[\[[^\]\n]+\]\]|\\cite(?:\[(?:[^\[\]\n]|\[[^\]\n]*\])*\])?\{[a-zA-Z0-9:+_./, -]*\}/g,part=>{
+ const held=text.replace(/\\\\|\\\$|\$\$(?:\\[\s\S]|[^\\$]|\$(?!\$))*\$\$|\$(?!\$)(?:\\[^\n]|[^\\\n$])*\$|\\\[[\s\S]*?\\\]|\\\([\s\S]*?\\\)|\[\[[^\]\n]+\]\]|\\cite(?:\[(?:[^\[\]\n]|\[[^\]\n]*\])*\])?\{[a-zA-Z0-9:+_./, -]*\}/g,part=>{
   let value=part;
   if(part.startsWith('\\cite')){
    const keys=part.match(/\{([^{}]*)\}$/)[1];
@@ -41,6 +86,7 @@ function latex(raw,link=()=>null,citation=null,single=false){
   if(single&&(value.startsWith('$$')||value.startsWith('\\[')))value='$'+value.slice(2,-2).trim()+'$';
   return '\0'+(tokens.push(value)-1)+'\0';
  });
+ const plain=holdMathEnvironments(held,tokens);
  const inline=t=>prose(t).replace(/\*\*([^*\n]+)\*\*/g,'\\textbf{$1}').replace(/\0(\d+)\0/g,(_,i)=>tokens[Number(i)]);
  if(single)return inline(plain).trim();
  const out=[];let list='';

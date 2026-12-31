@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.6.2 — Unreleased
+
+- Keep nested personal sections out of LaTeX unless explicitly included. Label included drafts, preserve hypotheses and avoid repeated proof text.
+- Include assumptions stored under Source in search and dependency review. Existing reviews of these results may need a one-time recheck.
+- Preserve pending PDF comment updates when a note is temporarily unavailable and retry when it returns.
+
 ## 0.6.1 — Local backup history · macOS beta
 
 - Skip automatic backups when the saved files still match a verified copy, including after a restart. Replace a missing or damaged copy at the next eligible check.

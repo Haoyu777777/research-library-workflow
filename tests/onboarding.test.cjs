@@ -137,7 +137,12 @@ test('An empty project links to all papers without silently switching projects o
  assert.deepEqual(calls,['*','research-home-filter']);assert.equal(p.libraryFolder,'*');assert.equal(p.libraryKind,'*');
 });
 test('Current public download is consistent across the README and troubleshooting',()=>{
- const {version,id}=require('../manifest.json');
+ const {version:build,id}=require('../manifest.json');
+ // A local candidate must keep pointing readers at the last published installer.
+ const log=fs.readFileSync(require('node:path').join(__dirname,'..','CHANGELOG.md'),'utf8');
+ const releases=[...log.matchAll(/^## (\d+\.\d+\.\d+) — (.+)$/gm)];
+ assert.equal(releases[0][1],build);
+ const version=releases[0][2]==='Unreleased'?releases[1][1]:build;
  for(const file of ['README.md','GUIDE.md','RELEASE_NOTES.md']){
   const body=fs.readFileSync(require('node:path').join(__dirname,'..',file),'utf8');
   const downloads=body.match(/releases\/download\/[^)]+/g);

@@ -27,11 +27,14 @@ function fromCSL(c, source) {
  return {title,author:c.author||[],year:String(date[0]||''),journal:first(c['container-title']),volume:c.volume,issue:c.issue,pages:c.page,publisher:c.publisher,isbn:first(c.ISBN),issn:first(c.ISSN),doi:c.DOI,url:c.URL||(c.DOI?'https://doi.org/'+c.DOI:undefined),metadataSource:source,yearKind:'publication',bibliographyDates};
 }
 function fromRecord(m) {
- return {title:m.title,author:m.author||[],year:String(m.issued?.['date-parts']?.[0]?.[0]||m.year||''),edition:m.pdf_version,yearKind:m.year_kind||'unknown',recordKind:m.record_kind||'reading',journal:m['container-title'],volume:m.volume,issue:m.issue,pages:m.page,publisher:m.publisher,isbn:m.ISBN,issn:m.ISSN,doi:m.DOI,url:m.URL,arxivId:m.arxiv_id,metadataSource:m.metadata_source,bibliographyEvidence:m.bibliography_evidence,bibtexType:m.bibtex_type,bibtexExtras:m.bibtex_extras,bibliographyDates:m.bibliography_dates};
+ const extraPrimaryClass=Object.entries(m.bibtex_extras||{}).find(([key])=>key.toLowerCase()==='primaryclass')?.[1];
+ const recordPrimaryClass=Object.hasOwn(m,'primary_class')?primaryClass(m.primary_class):primaryClass(extraPrimaryClass);
+ return {title:m.title,author:m.author||[],year:String(m.issued?.['date-parts']?.[0]?.[0]||m.year||''),edition:m.pdf_version,yearKind:m.year_kind||'unknown',recordKind:m.record_kind||'reading',journal:m['container-title'],volume:m.volume,issue:m.issue,pages:m.page,publisher:m.publisher,isbn:m.ISBN,issn:m.ISSN,doi:m.DOI,url:m.URL,arxivId:m.arxiv_id,primaryClass:recordPrimaryClass,metadataSource:m.metadata_source,bibliographyEvidence:m.bibliography_evidence,bibtexType:m.bibtex_type,bibtexExtras:m.bibtex_extras,bibliographyDates:m.bibliography_dates};
 }
 function fields(meta) {
  const m={bibliography_version:1,bibliography_coverage:meta.title&&meta.author?.length&&meta.year&&(meta.doi||meta.arxivId||meta.url)?'source-linked':'partial'};
  for(const [a,b]of [['journal','container-title'],['volume','volume'],['issue','issue'],['pages','page'],['publisher','publisher'],['isbn','ISBN'],['issn','ISSN'],['doi','DOI'],['url','URL'],['arxivId','arxiv_id']])if(meta[a])m[b]=meta[a];
+ if(meta.primaryClass)m.primary_class=meta.primaryClass;
  if(meta.bibliographyEvidence)m.bibliography_evidence=meta.bibliographyEvidence;if(meta.bibliographyDates)m.bibliography_dates=meta.bibliographyDates;if(meta.bibtexType)m.bibtex_type=meta.bibtexType;if(meta.bibtexExtras)m.bibtex_extras=meta.bibtexExtras;
  return m;
 }
@@ -55,14 +58,34 @@ function pageInfo(html,url) {
  const pdf=httpsLink(meta('citation_pdf_url'),url);if(pdf)links.unshift(pdf);
  return {title:meta('citation_title')||article.headline||meta('og:title'),year,date:String(date),pdfLinks:[...new Set(links)]};
 }
-const owned=new Set(['title','author','year','journal','volume','number','pages','publisher','isbn','issn','doi','url','eprint','archiveprefix']);
+const owned=new Set(['title','author','year','journal','volume','number','pages','publisher','isbn','issn','doi','url','eprint','archiveprefix','primaryclass']);
+function primaryClass(value){
+ let text=clean(value);
+ if(text[0]==='{'&&text.at(-1)==='}'||text[0]==='"'&&text.at(-1)==='"')text=text.slice(1,-1).trim();
+ return /^[a-z][a-z0-9-]*(?:\.[a-z][a-z0-9-]*)?$/i.test(text)?text:undefined;
+}
+function resolvePrimaryClass(values,...extras){
+ const raw=values.concat(extras.flatMap(fields=>Object.entries(fields||{})
+  .filter(([key])=>key.toLowerCase()==='primaryclass').map(([,value])=>value)));
+ const classes=raw.filter(value=>value!=null&&value!=='').map(primaryClass);
+ if(classes.some(value=>!value))throw Error('Check the existing arXiv primary class before continuing.');
+ if(new Set(classes.map(value=>value.toLowerCase())).size>1)
+  throw Error('Conflicting arXiv primary class values need review before continuing.');
+ return classes[0];
+}
 function cached(bib) {
  const header=String(bib).match(/^\s*@(\w+)\s*\{[^,]+,/);if(!header)return {extras:{}};
- let i=header[0].length;const extras={};
+ let i=header[0].length;const extras={},primaryClasses=[];
  while(i<bib.length){while(/[\s,]/.test(bib[i]||'')&&i<bib.length)i++;const field=bib.slice(i).match(/^([A-Za-z][A-Za-z0-9_-]*)\s*=\s*/);if(!field)break;i+=field[0].length;const start=i;let depth=0,quoted=false,escaped=false;
   while(i<bib.length){const c=bib[i];if(escaped){escaped=false;i++;continue;}if(c==='\\'){escaped=true;i++;continue;}if(c==='"'&&depth===0)quoted=!quoted;if(!quoted){if(c==='{')depth++;if(c==='}'){if(depth===0)break;depth--;}if(c===','&&depth===0)break;}i++;}
-  const value=bib.slice(start,i).trim();if(!owned.has(field[1].toLowerCase())&&value)extras[field[1]]=value;if(bib[i]==='}')break;
+  const value=bib.slice(start,i).trim(),key=field[1].toLowerCase();
+  if(key==='primaryclass'&&value)primaryClasses.push({raw:value,value:primaryClass(value)});
+  else if(!owned.has(key)&&value)extras[field[1]]=value;
+  if(bib[i]==='}')break;
  }
- return {type:header[1].toLowerCase(),extras};
+ const unique=[...new Set(primaryClasses.filter(item=>item.value).map(item=>item.value.toLowerCase()))];
+ return {type:header[1].toLowerCase(),extras,primaryClass:primaryClasses.find(item=>item.value)?.value,
+  primaryClassValues:primaryClasses,primaryClassConflict:unique.length>1,
+  invalidPrimaryClass:primaryClasses.some(item=>!item.value)};
 }
-module.exports={owned,cached,clean,norm,names,sameWork,fromCSL,fromRecord,fields,pageInfo,httpsLink};
+module.exports={owned,cached,clean,norm,names,sameWork,fromCSL,fromRecord,fields,pageInfo,httpsLink,primaryClass,resolvePrimaryClass};

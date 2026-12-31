@@ -6,7 +6,28 @@ test('Ending editing syncs once and clears durable pending state',async()=>{cons
 test('Explicit sync flushes the current editor without closing it',async()=>{const {o,calls,view}=harness();await o.syncPending(true);assert.deepEqual(calls,['flush','write','save']);assert.equal(view.mode,'source');});
 test('An edit arriving during PDF write remains queued',async()=>{const {o,file}=harness();o.syncNote=async()=>{o.data.pendingCommentSync[file.path]=2;};await o.syncPending(true);assert.equal(o.data.pendingCommentSync[file.path],2);});
 test('Failed PDF sync retains queued work and reports a blocked outcome',async()=>{const {o,file}=harness();o.syncNote=async()=>{throw Error('version mismatch');};const result=await o.syncPending(true);assert.equal(result.blocked,1);assert.equal(result.remaining,1);assert.equal(o.data.pendingCommentSync[file.path],1);});
-test('Deleted notes clear pending work without writing a PDF',async()=>{const {o,calls,file}=harness();o.app.vault.getAbstractFileByPath=()=>null;await o.syncPending();assert.deepEqual(calls,['save']);assert.equal(o.data.pendingCommentSync[file.path],undefined);});
+test('Missing note stays queued across retries and restart, then syncs exactly once',async()=>{
+ const {o,file,calls}=harness(),path=file.path;
+ o.data.pendingCommentInputs={[path]:{popup:'baseline'}};
+ o.app.vault.getAbstractFileByPath=()=>null;
+ for(const force of [false,true]){
+  const r=await o.syncPending(force);
+  assert.equal(r.completed,0);assert.equal(r.deferred,1);assert.equal(r.remaining,1);
+  assert.equal(o.data.pendingCommentInputs[path].popup,'baseline');
+ }
+ assert.deepEqual(calls,[]);
+ const next=harness();next.o.app.vault.read=async()=>'';next.view.mode='preview';next.o.data=JSON.parse(JSON.stringify(o.data));
+ assert.equal((await next.o.syncPending()).completed,1);
+ assert.equal((await next.o.syncPending()).remaining,0);
+ assert.deepEqual(next.calls,['write','save']);
+});
+test('An unavailable note during a sync attempt retains its file binding and revision',async()=>{
+ const {o,file,view}=harness();view.mode='preview';
+ o.syncNote=async()=>{o.app.vault.getAbstractFileByPath=()=>null;throw Error('Unavailable');};
+ const r=await o.syncPending();
+ assert.equal(r.deferred,1);assert.equal(r.remaining,1);assert.equal(r.completed,0);
+ assert.equal(o.pendingFiles.get(file.path),file);assert.equal(o.data.pendingCommentSync[file.path],1);
+});
 function realSync(){
   const h=harness(),{o,file}=h,pdf={path:'Papers/p.pdf'};
   const m={type:'research-annotation',annotation_id:'5R',annotation_rect:[1,2,3,4],source_pdf:pdf.path,source_page:1,source_sha256:'v1'};

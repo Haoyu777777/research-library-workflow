@@ -8,7 +8,7 @@ const rules = require('../src/naming-rules');
 const importerPath = require.resolve('../src/paper-import');
 const localRequire = createRequire(importerPath);
 const pluginModule = { exports: {} };
-vm.runInNewContext(fs.readFileSync(importerPath, 'utf8')+'\nObject.assign(module.exports,{ImportModal,pageIdentifier});', {
+vm.runInNewContext(fs.readFileSync(importerPath, 'utf8')+'\nObject.assign(module.exports,{ImportModal,pageIdentifier,reviewedAuthors});', {
   // Node 20 Web Crypto requires ArrayBuffer to come from the same realm as crypto.
   module: pluginModule, Buffer, ArrayBuffer, crypto, URL, AbortController, setTimeout, clearTimeout,
   require: name => name === 'obsidian' ? { Modal: class {}, parseYaml: JSON.parse } : localRequire(name),
@@ -28,18 +28,20 @@ test('DOI lookup rejects a different record and malformed replies before metadat
  assert.equal(c.doi,id);assert.equal(c.identifier,id);assert.equal(c.title,'Blue orbit');
 });
 
-function arxivReply({record,title='Orbit lemma',history='',pdf='',landing}){
+function arxivReply({record,title='Orbit lemma',history='',pdf='',landing,authorNames=['Aster Vale'],primaryClass='math.AG'}){
  const module={exports:{}};
  const text=value=>({textContent:value,getAttribute:()=>value});
  class DOMParser{
   parseFromString(_raw,type){
    if(type==='text/html'){
-    const values={citation_arxiv_id:record,citation_title:title,citation_pdf_url:pdf};
+    const values={citation_arxiv_id:record,citation_title:title,citation_pdf_url:pdf,citation_arxiv_primary_category:primaryClass};
     return {querySelector:q=>text(q==='.submission-history'?history:values[q.match(/name="(.*?)"/)?.[1]]),
-     querySelectorAll:()=>[text('Aster Vale')]};
+     querySelectorAll:()=>authorNames.map(text)};
    }
-   const fields={id:'https://arxiv.org/abs/'+record,title,author:'Aster Vale'};
-   const entry={getElementsByTagName:k=>k==='author'?[{getElementsByTagName:()=>[text(fields.author)]}]:[text(fields[k])]};
+   const fields={id:'https://arxiv.org/abs/'+record,title,published:'2024-01-01T00:00:00Z'};
+   const primary={getAttribute:key=>key==='term'?primaryClass:null};
+   const entry={getElementsByTagNameNS:(_ns,k)=>k==='primary_category'&&primaryClass?[primary]:[],
+    getElementsByTagName:k=>k==='author'?authorNames.map(name=>({getElementsByTagName:()=>[text(name)]})):k==='arxiv:primary_category'&&primaryClass?[primary]:[text(fields[k])]};
    return {getElementsByTagName:k=>k==='entry'?[entry]:[]};
   }
  }
@@ -69,6 +71,82 @@ test('arXiv fallback refuses mismatched records, redirected editions and unrelat
  await assert.rejects(arxivReply({record:id+'v2'}).lookupArxivPage(id+'v1'),/different version/);
  const match=await arxivReply({record:id,history:'[v1] [v2]'}).lookupArxivPage(id);
  assert.equal(match.arxivId,id+'v2');
+});
+test('arXiv metadata preserves structured, institutional and ambiguous authors in both lookup paths',async()=>{
+ const names=['John Smith','Smith, John','Paul Erdős','Jean-Pierre Serre','Ludwig van Beethoven',
+  'María García López',  'The ATLAS Collaboration','World Health Organization','Orbit Lab','Orbit Labs','Cher',
+  'John Paul Smith','A. B. Chen','Institute of Mathematics, Example University'];
+ const expected=[
+  {given:'John',family:'Smith'},{given:'John',family:'Smith'},{given:'Paul',family:'Erdős'},
+  {given:'Jean-Pierre',family:'Serre'},{given:'Ludwig',family:'van Beethoven'},
+  {literal:'María García López'},{literal:'The ATLAS Collaboration'},{literal:'World Health Organization'},
+  {literal:'Orbit Lab'},{literal:'Orbit Labs'},
+  {literal:'Cher'},{literal:'John Paul Smith'},{literal:'A. B. Chen'},
+  {literal:'Institute of Mathematics, Example University'}
+ ];
+ const ambiguous=['María García López','John Paul Smith','A. B. Chen'];
+ for(const path of ['feed','page']){
+  const service=arxivReply({record:'2310.90001v2',authorNames:names});
+  const meta=path==='feed'?await service.lookup('2310.90001v2'):await service.lookupArxivPage('2310.90001v2');
+  assert.deepEqual(JSON.parse(JSON.stringify(meta.author)),expected,path);
+  assert.deepEqual(JSON.parse(JSON.stringify(meta.authorAmbiguities)),ambiguous,path);
+  const bib=PaperImport.bibtex({author:meta.author},'Authors');
+  assert.match(bib,/author = \{Smith, John and Smith, John/);
+  assert.match(bib,/\{María García López\}/);
+  assert.match(bib,/\{The ATLAS Collaboration\}/);
+  assert.match(bib,/\{Institute of Mathematics, Example University\}/);
+ }
+ const structured=[{given:'John',family:'Smith'}];
+ assert.strictEqual(PaperImport.reviewedAuthors('Smith, John',structured),structured);
+ assert.deepEqual(JSON.parse(JSON.stringify(PaperImport.authors('John Smith\nSmith, John'))),[
+  {literal:'John Smith'},{family:'Smith',given:'John'}
+ ]);
+ let message='';
+ const modal=Object.assign(Object.create(PaperImport.ImportModal.prototype),{
+  recordKind:'reading',bytes:new Uint8Array([1]),generation:1,identifierRevision:0,identifier:'2310.90001v2',
+  fields:{title:{value:'A Fictional Study of Graphs'},authors:{value:'John Paul Smith'}},localEvidence:{},
+  service:{enrich:async()=>({meta:{title:'A Fictional Study of Graphs',author:[{literal:'John Paul Smith'}],
+   authorAmbiguities:['John Paul Smith'],metadataSource:'fictional metadata'}})},
+  status:{setText:value=>message=value},drawButtons(){},draw(){},applyBibliography(){}
+ });
+ await modal.enrich(1);
+ assert.match(message,/kept literal for review/);
+});
+test('editing another author preserves the untouched institution and structured metadata',()=>{
+ const list=[{literal:'Institute of Mathematics, Example University'},{literal:'John Paul Smith'},
+  {family:'Green',given:'Rae',ORCID:'fictional'}];
+ const edited=PaperImport.reviewedAuthors('Institute of Mathematics, Example University\nSmith, John Paul\nGreen, Rae',list);
+ assert.deepEqual(JSON.parse(JSON.stringify(edited)),[list[0],{family:'Smith',given:'John Paul'},list[2]]);
+});
+test('direct identifier lookup warns about ambiguous authors and keeps them literal until edited',async()=>{
+ const metadata={title:'A Fictional Study of Graphs',author:[{given:'John',family:'Smith'}],year:'2024',edition:'arXiv v2'};
+ const found={title:metadata.title,author:[{literal:'John Paul Smith'}],authorAmbiguities:['John Paul Smith'],
+  year:'2024',edition:'arXiv v2',arxivId:'2310.90001v2',metadataSource:'fictional metadata'};
+ let message='';
+ const modal=Object.assign(Object.create(PaperImport.ImportModal.prototype),{
+  metadata,fields:Review.evidence(metadata,'Fictional PDF'),recordKind:'reading',bytes:new Uint8Array([1]),
+  generation:0,identifierRevision:0,identifier:'2310.90001v2',sourceMatched:false,yearKind:'preprint',
+  service:{lookup:async()=>found},pdfControl:{setValue(){}},yearKindControl:{setValue(){}},
+  status:{setText:value=>message=value},touch(){},draw(){},destination:()=>undefined
+ });
+ await modal.lookup();
+ assert.match(message,/kept literal for review/);
+ modal.showInspectionStatus(); // Loading a PDF after lookup redraws the status.
+ const submitted=modal.meta({confirm:true});
+ assert.deepEqual(JSON.parse(JSON.stringify(submitted.author)),[{literal:'John Paul Smith'}]);
+ modal.fields.authors.value='Smith, John';
+ assert.deepEqual(JSON.parse(JSON.stringify(modal.meta().author)),[{family:'Smith',given:'John'}]);
+ assert.match(message,/kept literal for review/);
+});
+test('arXiv lookup retains versioned IDs and primary classes only when supplied',async()=>{
+ for(const path of ['feed','page']){
+  for(const [id,primaryClass] of [['2310.90001v2','math.AG'],['2310.90001v1',null]]){
+   const service=arxivReply({record:id,primaryClass});
+   const meta=path==='feed'?await service.lookup(id):await service.lookupArxivPage(id);
+   assert.equal(meta.arxivId,id);
+   assert.equal(meta.primaryClass,primaryClass||undefined,path);
+  }
+ }
 });
 
 test('Capitalization normalizes uppercase prose around lowercase mathematical symbols', () => {
@@ -339,6 +417,115 @@ test('BibTeX protects terminal backslashes and unmatched math without altering p
  assert(out.includes('author = {{Orbits \\& Co\\textbackslash{}}}'));
  assert(out.includes('$x_1$ $$y_2$$ and \\$5\\_a'));
 });
+test('BibTeX math recognition keeps boundaries and requires a complete known notation',()=>{
+ const output=title=>PaperImport.bibtex({title},'Math');
+ assert.match(output('SL_12(Z)'),/title = \{\{\$SL_\{12\}\(Z\)\$\}\}/);
+ assert.match(output('GL_2(Q(√2))'),/title = \{\{\$GL_2\(Q\(√2\)\)\$\}\}/);
+ assert.match(output('SL_2($F_p$)'),/title = \{\{\$SL_2\(F_p\)\$\}\}/);
+ assert.match(output('A price of $5 and GL_2(R)'),/A price of \\\$5 and \{\$GL_2\(R\)\$\}/);
+ assert.match(output('ABC_2(version two)'),/ABC\\_2\(version two\)/);
+ assert.match(output(String.raw`SL_2(\Example)`),/SL\\_2\(\\textbackslash\{\}Example\)/);
+ assert.match(output('On $SL_2(\\mathbb{Z})$ and $GL_2(\\mathbb{Q})$'),/\{\$SL_2\(\\mathbb\{Z\}\)\$\} and \{\$GL_2\(\\mathbb\{Q\}\)\$\}/);
+ assert.match(output('A Survey of L-functions'),/L-functions/);
+ assert.match(output('The ABC Conjecture'),/The \{ABC\} Conjecture/);
+ assert.match(output('A theorem for {ABC} and {GL}'),/\{ABC\} and \{GL\}/);
+ assert.doesNotMatch(output('A theorem for {ABC}'),/\{\{ABC\}\}/);
+ assert.match(output('The $p$-adic and $q$-adic cases'),/\$p\$-adic and \$q\$-adic/);
+ assert(output('literal $$ marker').includes('literal \\$\\$ marker'));
+ const deep='SL_2('+'Q('.repeat(12)+'R'+')'.repeat(12)+')';
+ assert.match(output(deep),/SL\\_2/);
+ assert.doesNotMatch(output(deep),/\$SL_2/);
+});
+test('BibTeX math retains paired numeric formulas',()=>{
+ const output=PaperImport.bibtex({title:'On $2^n$ bounds'},'NumericMath');
+ assert.match(output,/title = \{On \$2\^n\$ bounds\}/);
+});
+test('numeric formulas allow variables, commands and grouped powers without crossing delimiters',()=>{
+ for(const expression of ['$2n+1$','$2^{n+1}$','$3\\times 3$','$2x + 1$']){
+  const title='On '+expression+' and $x_i$';
+  assert(PaperImport.bibtex({title},'Terms').includes('title = {'+title+'}'),title);
+ }
+ const title='Prices $5 and $10 with $$x_i$$ and $y_j$';
+ assert(PaperImport.bibtex({title},'Prices').includes('Prices \\$5 and \\$10 with $$x_i$$ and $y_j$'));
+});
+test('group notation never nests math delimiters or rewrites an explicit subscript',()=>{
+ for(const [title,expected] of [['SL_2( $F_p$ )','{$SL_2(F_p)$}'],['SL_2($F_pq$)','{$SL_2(F_pq)$}'],
+  ['GL_2(Q($F_p$))','GL\\_2(Q({$F_p$}))']]){
+  assert(PaperImport.bibtex({title},'Fields').includes('title = {'+expected+'}'),title);
+ }
+});
+test('BibTeX math does not pair a number with a later unrelated formula',()=>{
+ const output=PaperImport.bibtex({title:'On $3$-manifolds and $x_i$'},'SeparateMath');
+ assert.match(output,/title = \{On \$3\$-manifolds and \$x_i\$\}/);
+});
+test('BibTeX math does not pair a price with a later formula',()=>{
+ const output=PaperImport.bibtex({title:'A price of $5 and $x_i$'},'PriceAndMath');
+ assert.match(output,/A price of \\\$5 and \$x_i\$/);
+});
+test('price ranges stay literal next to numeric math',()=>{
+ for(const dash of ['-','–','—']){
+  const title='Prices $5.50'+dash+'$10 and $2x_i$';
+  assert(PaperImport.bibtex({title},'Range').includes('Prices \\$5.50'+dash+'\\$10 and $2x_i$'));
+ }
+});
+test('BibTeX math recognition does not split a prefixed group name',()=>{
+ const output=PaperImport.bibtex({title:'PSL_2(R)'},'WholeGroup');
+ assert.match(output,/title = \{(?:\$PSL_2\(R\)\$|PSL\\_2\(R\))\}/);
+});
+test('BibTeX math braces multi-character field subscripts',()=>{
+ const output=PaperImport.bibtex({title:'SL_2(F_12)'},'FieldSubscript');
+ assert.match(output,/title = \{\{\$SL_2\(F_\{12\}\)\$\}\}/);
+});
+test('BibTeX protects case at the start of a title exactly once',()=>{
+ for(const label of ['ABC','Property (T)','L-functions','$G_i$','$\\Gamma$']){
+  for(const input of [label,'{'+label+'}']){
+   const output=PaperImport.bibtex({title:input+' and graphs'},'Leading');
+   assert(output.includes('title = {{'+label+'} and graphs}'),input);
+  }
+ }
+});
+test('BibTeX protects the proper-name capitalization in Property (T)',()=>{
+ const output=PaperImport.bibtex({title:"Kazhdan's Property (T)"},'PropertyT');
+ assert.match(output,/Kazhdan's \{Property \(T\)\}/);
+});
+test('BibTeX protects capitalization in L-functions',()=>{
+ const output=PaperImport.bibtex({title:'A Survey of L-functions'},'LFunctions');
+ assert.match(output,/A Survey of \{L-functions\}/);
+});
+test('BibTeX leaves uppercase mathematical group names intact',()=>{
+ const output=PaperImport.bibtex({title:'The group SL_2(R) acts faithfully'},'UppercaseMath');
+ assert.match(output,/The group \{\$SL_2\(R\)\$\} acts faithfully/);
+});
+test('BibTeX preserves only allowlisted LaTeX accents and escapes ordinary control words',()=>{
+ const accents=[String.raw`Erd\H{o}s`,String.raw`Erd\H o`,String.raw`G\"{o}del`,String.raw`Poincar\'{e}`,String.raw`M\"uller`,
+  'Erdős','Gödel','Poincaré','François'];
+ for(const value of accents){
+  const title=PaperImport.bibtex({title:value},'Accent');
+  const author=PaperImport.bibtex({author:[{literal:value}]},'Accent');
+  assert(title.includes(value),value);
+  assert(author.includes(value),value);
+ }
+ const unsafe=PaperImport.bibtex({title:String.raw`\Hello{Graph} and C:\Home\Test`},'Unsafe');
+ assert(unsafe.includes(String.raw`\textbackslash{}Hello{Graph}`));
+ assert(unsafe.includes(String.raw`C:\textbackslash{}Home\textbackslash{}Test`));
+ const unsafeAuthor=PaperImport.bibtex({author:[{literal:String.raw`\Hello{Graph} and C:\Home\Test`}]},'UnsafeAuthor');
+ assert(unsafeAuthor.includes(String.raw`\textbackslash{}Hello{Graph}`));
+ assert(unsafeAuthor.includes(String.raw`C:\textbackslash{}Home\textbackslash{}Test`));
+ const punctuation=PaperImport.bibtex({title:'50% & x#1, a_b, $5, {unfinished'},'Punctuation');
+ for(const expected of ['50\\%','\\&','x\\#1','a\\_b','\\$5','\\{unfinished'])
+  assert(punctuation.includes(expected),expected);
+ assert.doesNotMatch(unsafe,/\\Hello\{Graph\}|\\Home|\\Test/);
+});
+test('BibTeX accent allowlist rejects longer H control words in titles',()=>{
+ const output=PaperImport.bibtex({title:String.raw`\Ha{Graph} and C:\Hi`},'AccentBoundaries');
+ assert.match(output,/\\textbackslash\{\}Ha\{Graph\} and C:\\textbackslash\{\}Hi/);
+ assert.doesNotMatch(output,/\\Ha\{Graph\}|C:\\Hi/);
+});
+test('BibTeX accent allowlist rejects longer H control words in authors',()=>{
+ const output=PaperImport.bibtex({author:[{literal:String.raw`\Ha{Graph} and C:\Hi`}]},'AccentAuthorBoundaries');
+ assert.match(output,/\\textbackslash\{\}Ha\{Graph\} and C:\\textbackslash\{\}Hi/);
+ assert.doesNotMatch(output,/\\Ha\{Graph\}|C:\\Hi/);
+});
 test('BibTeX extras accept a single value and reject directives, quotes and injected fields',()=>{
  const extra=note=>PaperImport.bibtex({bibtexExtras:{note}},'tree');
  for(const v of ['123\nauthor = {Other}','"ok\\" = 123"','bare=injected','"a" "b"','{one}\n','{'+String.fromCharCode(96).repeat(3)+'}'])
@@ -435,6 +622,129 @@ test('citation summary renders links only for valid HTTPS sources',()=>{
   PaperImport.ImportModal.prototype.drawSummary.call({summaryEl,bytes:true,metadata:{url},fields:Review.evidence({},'PDF')});
  }
  assert.deepEqual(hrefs,['https://example.invalid/paper']);
+});
+test('bibliography updates reconcile primary classes from frontmatter, extras and legacy BibTeX',async()=>{
+ async function update({oldFields={},bibFields=[],newArxivId='2301.99998v2',freshClass,expectConflict=false}={}){
+  const {service,vault,put,pdf,reference}=importFixture(),bytes=Buffer.from('fictional PDF');
+  put(pdf,bytes);
+  const title='The ABC Conjecture for Fictional Graphs',author=[{given:'Rae',family:'Green'}];
+  const old={id:'StableKey',citekey:'StableKey',title,author,source_pdf:pdf,source_sha256:digest(bytes),
+   record_kind:'reading',bibliography_version:1,arxiv_id:'2301.99998v2',DOI:'10.5555/fictional',
+   'container-title':'Fictional Journal',...oldFields};
+  const lines=['  title = {The ABC Conjecture for Fictional Graphs}','  author = {Green, Rae}',
+   '  eprint = {2301.99998v2}',...bibFields.map(([name,value])=>'  '+name+' = '+value)];
+  let text='---\n'+JSON.stringify(old)+'\n---\n\n# '+title+
+   '\n\n## My notes\n\nPreserve this private note.\n\n## Reference details\n\n```bibtex\n@article{StableKey,\n'+
+   lines.join(',\n')+'\n}\n```\n';
+  const file=put(reference,text),before=text;
+  vault.read=async()=>text;vault.process=async(_,change)=>{text=change(text);};
+  service.plugin.fields=()=>{
+   const raw=text.match(/^---\n([\s\S]*?)\n---/)[1];
+   if(raw.trimStart().startsWith('{'))return JSON.parse(raw);
+   return Object.fromEntries(raw.split('\n').map(line=>{
+    const split=line.indexOf(': ');return [line.slice(0,split),JSON.parse(line.slice(split+2))];
+   }));
+  };
+  service.plugin.searchReview={indexFile(){}};
+  const meta={title,author,year:'2024',yearKind:'publication',edition:'arXiv v2',recordKind:'reading',
+   arxivId:newArxivId,...(freshClass?{primaryClass:freshClass}:{})};
+  const request={reference:file,expectedRaw:before,expectedHash:digest(bytes),
+   meta:{...meta,importReview:reviewed(meta,bytes)}};
+  if(expectConflict){
+   await assert.rejects(service.updateBibliography(request),/primary class.*conflict|conflicting.*primary class/i);
+   assert.equal(text,before);
+   return {text,saved:old,bib:require('../src/paper-layout').bibtex(text)};
+  }
+  await service.updateBibliography(request);
+  const saved=service.plugin.fields(file),bib=require('../src/paper-layout').bibtex(text);
+  return {text,saved,bib};
+ }
+ for(const existing of [
+  {bibFields:[['PrimaryClass','{math.AG}']]},
+  {oldFields:{bibtex_extras:{PRIMARYCLASS:'{math.AG}'}}},
+  {oldFields:{primary_class:'math.AG'},bibFields:[['primaryClass','{math.AG}'],['PRIMARYCLASS','{math.AG}']]}
+ ]){
+  const result=await update(existing);
+  assert.equal(result.saved.primary_class,'math.AG');
+  assert.equal(result.saved.DOI,'10.5555/fictional');
+  assert.equal(result.saved['container-title'],'Fictional Journal');
+  assert.equal(result.saved.title,'The ABC Conjecture for Fictional Graphs');
+  assert.match(result.bib,/@article\{StableKey,/);
+  assert.match(result.bib,/title = \{The \{ABC\} Conjecture for Fictional Graphs\}/);
+  assert.equal((result.bib.match(/^\s*primaryclass\s*=/gim)||[]).length,1);
+  assert(result.bib.includes('eprint = {2301.99998v2}'));
+  assert(result.bib.includes('archivePrefix = {arXiv}'));
+  assert.match(result.text,/Preserve this private note\./);
+ }
+ const changed=await update({oldFields:{primary_class:'math.AG'},newArxivId:'2401.11111v1'});
+ assert.equal(changed.saved.arxiv_id,'2401.11111v1');
+ assert.equal(changed.saved.primary_class,undefined);
+ assert.doesNotMatch(changed.bib,/^\s*primaryclass\s*=/im);
+ for(const conflict of [
+  {bibFields:[['primaryClass','{math.AG}'],['PRIMARYCLASS','{cs.CL}']]},
+  {oldFields:{primary_class:'math.AG'},bibFields:[['primaryClass','{math.AG}']],freshClass:'cs.CL'}
+ ])await update({...conflict,expectConflict:true});
+});
+test('direct record export retains a reviewed primary class stored in legacy extras',()=>{
+ const service=Object.create(PaperImport.prototype);
+ const bib=service.bibtexForRecord({id:'StableKey',citekey:'StableKey',bibliography_version:1,
+  title:'A Fictional Study of Primes',author:[{given:'Rae',family:'Green'}],arxiv_id:'2301.99998v1',
+  bibtex_extras:{PrimaryClass:'{math.PR}'}});
+ assert.match(bib,/primaryClass = \{math\.PR\}/i);
+ assert.equal((bib.match(/^\s*primaryclass\s*=/gim)||[]).length,1);
+});
+test('direct export refuses conflicting legacy arXiv categories instead of choosing the first',()=>{
+ const service=Object.create(PaperImport.prototype);
+ const entry={id:'StableKey',arxiv_id:'2301.99998v1',bibtex_extras:{PrimaryClass:'{math.PR}'}};
+ assert.throws(()=>service.bibtexForRecord({...entry,primary_class:'math.AG'}),/conflicting.*class/i);
+ assert.throws(()=>service.bibtexForRecord({...entry,bibtex_extras:{...entry.bibtex_extras,primaryclass:'math.AG'}}),/conflicting.*class/i);
+});
+for(const path of ['lookup','enrichment'])for(const category of [null,'math.PR'])
+test(path+' uses only the new arXiv category after an ID change ('+category+')',async()=>{
+ const {service,vault,put,pdf,reference}=importFixture(),bytes=Buffer.from('fictional PDF');
+ put(pdf,bytes);
+ const title='A Fictional Study of Primes',author=[{given:'Rae',family:'Green'}];
+ const old={id:'StableKey',citekey:'StableKey',title,author,source_pdf:pdf,source_sha256:digest(bytes),
+  record_kind:'reading',bibliography_version:1,arxiv_id:'2301.99998v2',primary_class:'math.AG',
+  issued:{'date-parts':[[2024]]},pdf_version:'arXiv v2'};
+ const bib='@article{StableKey,\n  title = {A Fictional Study of Primes},\n  author = {Green, Rae},\n  eprint = {2301.99998v2},\n  primaryClass = {math.AG}\n}';
+ let text='---\n'+JSON.stringify(old)+'\n---\n\n# '+title+'\n\n## My notes\n\nPreserve this private note.\n\n## Reference details\n\n```bibtex\n'+bib+'\n```\n';
+ const file=put(reference,text),before=text;
+ vault.read=async()=>text;vault.process=async(_,change)=>{text=change(text);};
+ service.plugin.fields=()=>{
+  const raw=text.match(/^---\n([\s\S]*?)\n---/)[1];
+  if(raw.trimStart().startsWith('{'))return JSON.parse(raw);
+  return Object.fromEntries(raw.split('\n').map(line=>{const split=line.indexOf(': ');return [line.slice(0,split),JSON.parse(line.slice(split+2))];}));
+ };
+ service.plugin.searchReview={indexFile(){}};
+ const newer={title,author,year:'2024',yearKind:'publication',edition:'arXiv v1',recordKind:'reading',
+  arxivId:'2401.11111v1',identifier:'2401.11111v1',primaryClass:category};
+ service.lookup=async()=>newer;
+ const modal=Object.assign(Object.create(PaperImport.ImportModal.prototype),{
+  metadata:{...newer,arxivId:'2301.99998v2',primaryClass:'math.AG',edition:'arXiv v2'},
+  fields:Review.evidence(newer,'Fictional PDF'),recordKind:'reading',bytes,generation:0,identifierRevision:0,
+  identifier:'2401.11111v1',sourceMatched:true,yearKind:'publication',yearKindEdited:false,localEvidence:{fileHash:digest(bytes)},
+  service,pdfUrl:'',pdfControl:{setValue(){}},yearKindControl:{setValue(){}},status:{setText(){}},
+  touch(){},draw(){},destination:()=>undefined
+ });
+ if(path==='lookup')await modal.lookup();
+ else modal.applyBibliography(newer);
+ modal.sourceMatched=true;
+ const meta=modal.meta({confirm:true});
+ await service.updateBibliography({reference:file,expectedRaw:before,expectedHash:digest(bytes),meta});
+ const saved=service.plugin.fields(file),updatedBib=require('../src/paper-layout').bibtex(text);
+ assert.equal(meta.primaryClass,category||undefined);
+ assert.equal(saved.primary_class,category||undefined);
+ assert.equal(saved.arxiv_id,newer.arxivId);
+ assert.match(updatedBib,/eprint = \{2401\.11111v1\}/);
+ assert.equal((updatedBib.match(/^\s*primaryclass\s*=/gim)||[]).length,category?1:0);
+ if(category)assert.match(updatedBib,/primaryClass = \{math\.PR\}/);
+ assert.match(text,/Preserve this private note\./);
+ if(path==='lookup'){
+  modal.changeIdentifier('');
+  assert.equal(modal.meta().arxivId,old.arxiv_id);
+  assert.equal(modal.meta().primaryClass,old.primary_class);
+ }
 });
 for(const bom of ['','\uFEFF'])for(const eol of ['\n','\r\n'])
 test('legacy bibliography clears both years and preserves format '+JSON.stringify([bom,eol]),async()=>{

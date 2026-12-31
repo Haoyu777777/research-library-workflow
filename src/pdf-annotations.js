@@ -81,6 +81,9 @@ module.exports=class PdfAnnotations {
       this.scheduleNote(file.path);
     }));
     const resume=()=>{for(const path of Object.keys(this.data.pendingCommentSync)){bindPending(path);this.scheduleNote(path);}};
+    this.plugin.registerEvent(this.app.vault.on('create',file=>{
+      if(this.data.pendingCommentSync[file.path])this.scheduleNote(file.path);
+    }));
     this.plugin.registerEvent(this.app.vault.on('delete',file=>{
       const {path}=file;
       if(!discover(this.plugin).scope.contains(path))return;
@@ -251,7 +254,9 @@ module.exports=class PdfAnnotations {
           }
           if(this.syncProblems.delete(path))this.emitSyncState();
         }catch(error){
-          if(this.data.pendingCommentSync[path]===revision&&bound!==this.app.vault.getAbstractFileByPath(path)){
+          const current=this.app.vault.getAbstractFileByPath(path);
+          if(!current){result.deferred++;continue;}
+          if(this.data.pendingCommentSync[path]===revision&&bound!==current){
             const message='PDF sync stopped because the comment was replaced. Check both copies before syncing again.';
             this.clearPending(path);this.emitSyncState();
             result.blocked++;result.problems.push(message);
@@ -267,6 +272,10 @@ module.exports=class PdfAnnotations {
           }
           continue;
         }
+      }else{
+        // A lookup miss alone cannot confirm deletion. Keep the revision,
+        // baseline and file binding until a retry or an explicit delete event.
+        result.deferred++;continue;
       }
       // A save can overlap another edit; keep that newer edit queued.
       if(this.data.pendingCommentSync[path]===revision){this.clearPending(path);await this.deletions.save();result.completed++;this.emitSyncState();}

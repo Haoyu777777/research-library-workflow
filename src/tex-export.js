@@ -62,7 +62,8 @@ async function prepare(p,selected,work){
    const key=cite(file);
    if(key)parts.push('Source: \\cite{'+key+'}'+(Number.isInteger(m.source_page)?' (PDF p. '+m.source_page+')':''));
    else warnings.add('A statement has no public citation.');
-   const statement=ResultLayout.published(body);
+   const rows=ResultLayout.researchSections(body);
+   const statement=ResultLayout.published(body,rows);
    if(statement){
     if(e.type==='result'){
      const status=ResultStatus.summary(m,statement,scope);
@@ -85,10 +86,19 @@ async function prepare(p,selected,work){
      parts.push('\\emph{Extracted PDF text, unchecked.}',render(e.passage));
     }else throw Error('No statement or excerpt for '+e.title+'. Add a statement first.');
    }
-   for(const h of ResultLayout.sections(body)){
-    if(!h.text||['statement','published statement','source','source passage'].includes(h.title.toLowerCase()))continue;
-    const own=/^(my work|my proof or argument|my thoughts|proof changes|changed assumptions|proposed statement|modified statement and assumptions|possible changes \/ proof ideas|notes|my understanding)$/i.test(h.title);
-    if(!(work&&own)&&!(/^(proof|notation|your notation|proof ingredients|assumptions and conventions|conclusion)$/i.test(h.title)))continue;
+   for(const h of rows){
+    if(!h.text)continue;
+    const own=h.personal;
+    if(own){
+     if(!work)continue;
+    }else{
+     if(/^(statement|published statement|source|source passage)$/i.test(h.title))continue;
+     if(h.parent&&/^(Statement|Published statement)$/.test(h.parent.title))continue;
+     if(!h.assumptions&&!/^(proof|notation|your notation|proof ingredients|conclusion)$/i.test(h.title)){
+      warnings.add('Some sections were omitted. Review the export against the original note.');
+      continue;
+     }
+    }
     if(own)warnings.add('Includes personal work and draft material.');
     parts.push('\\subsection*{'+Format.inlineText(h.title)+(own?' (draft)':'')+'}',render(h.text));
    }

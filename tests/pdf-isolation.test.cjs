@@ -484,6 +484,20 @@ test('manual sync never reads or enqueues a comment that leaves the library duri
  assert.match(result.message,/changed|moved/i);
  assert.deepEqual(owner.data.pendingCommentSync,{});
 });
+test('A returning queued note schedules a retry and still checks the remote popup',async()=>{
+ const {owner,files,note,edit,fire,disk}=await queuedComment();
+ await edit('Local writing');
+ files.delete(note.path);
+ assert.equal((await owner.syncPending()).deferred,1);
+ const retries=[];
+ owner.scheduleNote=path=>retries.push(path);
+ files.set(note.path,note);
+ await fire('create',note);
+ assert.deepEqual(retries,[note.path]);
+ const r=await owner.syncPending();
+ assert.equal(r.blocked,1);assert.equal(r.remaining,1);
+ assert.equal(disk.writes,0);assert.equal(disk.popup,'Independent PDF edit');
+});
 test('deleting a queued comment or its folder cannot transfer the pending write to a replacement',async()=>{
  for(const folder of [false,true]){
   const {owner,plugin,files,note,disk,edit,add,fire}=await queuedComment();

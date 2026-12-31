@@ -789,3 +789,47 @@ test('dedicated rollback preserves literal dollar headings and CRLF, removes sta
  assert(![...files.keys()].some(p=>p.startsWith('_Naming staging')));
  assert.equal(JSON.parse(log.get(naming.journalPath())).phase,'rolled back');
 });
+
+test('LaTeX respects section ownership, exports hypotheses and emits nested proofs once',async()=>{
+ const {plugin:p,add}=fixture();
+ const body=['## Statement','Claim','','### Proof','PUBLICPROOF','## Hypotheses','COMPACTNESS',
+  '## My work','Personal','### Proof','DRAFTPROOF','### Case split','CASEONLY',
+  '### Statement','DRAFTCLAIM','## Source','[[Original]]','### Assumptions and conventions','FINITEONLY'].join('\r\n');
+ const note=add(nested.paths.results+'/Example.md',body);
+ p.citations={catalog:()=>({papers:[]})};p.referenceFor=()=>null;
+ p.searchReview={indexFile:async()=>{},entry:()=>({file:note,title:'Example',type:'result',
+  m:{type:'research-result',selection:'accepted'}})};
+ for(const work of [false,true]){
+  const {text,warnings}=await mod.exports.prepare(p,[note],work);
+  for(const token of ['PUBLICPROOF','COMPACTNESS','FINITEONLY'])assert.equal(text.split(token).length,2);
+  for(const token of ['Personal','DRAFTPROOF','CASEONLY','DRAFTCLAIM'])assert.equal(text.split(token).length,work?2:1);
+  assert.equal(warnings.some(x=>x.includes('personal work')),work);
+  if(work)assert.match(text,/Proof \(draft\)\}\s+DRAFTPROOF/);
+ }
+});
+
+test('LaTeX export preserves result mathematics, resolves its citation and excludes My work by default',async()=>{
+ const {plugin:p,add}=fixture();
+ const equation=String.raw`\begin{align}
+a_{12} &= \frac{x^2}{y_1} \\
+b_n &= \begin{cases}u_1 & v^2 \\ w_3 & z^4\end{cases}
+\end{align}`;
+ const note=add(nested.paths.results+'/Finite groups.md',
+  '## Statement\nThe result follows from the construction.\n\n'+equation+
+  '\n\nSL₂(𝔽ₚ) acts transitively; see \\cite{Orbit}.\n\n## My work\n### Proof\nPRIVATE_DRAFT_PROOF');
+ const reference=add(nested.paths.references+'/Orbit.md',
+  '---\ntitle: Finite group actions\ncitekey: Orbit\nbibliography_version: 1\n---\n');
+ const paper={file:reference,title:'Finite group actions',key:'paper:Orbit'};
+ p.citations={catalog:()=>({papers:[paper],byKey:new Map([[paper.key,paper]])}),
+  build:async keys=>({text:'',sources:keys.map(()=>paper)})};
+ p.referenceFor=path=>path===reference.path?reference:null;
+ p.searchReview={indexFile:async()=>{},entry:()=>({file:note,title:'Finite groups',type:'result',
+  m:{type:'research-result',selection:'accepted'}})};
+ const result=await mod.exports.prepare(p,[note],false);
+ assert.equal(result.text.split(equation).length-1,1);
+ assert.equal(result.text.split('$\\mathrm{SL}_{2}(\\mathbb{F}_{p})$').length-1,1);
+ assert.equal(result.text.split('\\cite{Orbit}').length-1,1);
+ assert.match(result.text,/\\bibitem\{Orbit\}/);
+ assert.equal(result.count,1);
+ assert(!result.text.includes('PRIVATE_DRAFT_PROOF'));
+});

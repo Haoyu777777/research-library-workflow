@@ -79,3 +79,89 @@ test('multiline math, literal dollars and citation locators stay intact',()=>{
  assert.deepEqual(seen,['First','Next']);
  assert.throws(()=>latex('\\cite{k,}',null,()=>{}),/empty citation/);
 });
+test('Unicode mathematical groups preserve the full identifier and every subscript',()=>{
+ const input='SL₂(𝔽ₚ); GL₁₂(𝔽₁₃); PSL₂(𝔽ₚ); PGL₂(𝔽ₚ); SLₙ(ℤ)';
+ const expected=[
+  '$\\mathrm{SL}_{2}(\\mathbb{F}_{p})$',
+  '$\\mathrm{GL}_{12}(\\mathbb{F}_{13})$',
+  '$\\mathrm{PSL}_{2}(\\mathbb{F}_{p})$',
+  '$\\mathrm{PGL}_{2}(\\mathbb{F}_{p})$',
+  '$\\mathrm{SL}_{n}(\\mathbb{Z})$'
+ ].join('; ');
+ assert.equal(latex(input),expected);
+ assert.equal(latex('SL₂(ℤ) and $SL₂(ℤ)$'),'$\\mathrm{SL}_{2}(\\mathbb{Z})$ and $SL_{2}(\\mathbb{Z})$');
+ for(const unknown of ['SL₂(A)','XSL₂(ℤ)','SL₂(ℤ)x'])assert(!latex(unknown).includes('\\mathrm{SL}'),unknown);
+ assert.equal(latex('ℤ, x₁² and prose'),'$\\mathbb{Z}$, $x_{1}^{2}$ and prose');
+});
+test('complete allowlisted math environments survive Markdown conversion',()=>{
+ const forms=['align','align*','equation','equation*','gather','gather*','multline','multline*'];
+ for(const env of forms){
+  const body=[
+   '\\begin{'+env+'}',
+   'a_{12} &= \\frac{x^2}{y_1} \\\\',
+   'b_n &= \\begin{cases}u_1 & v^2 \\\\ w_3 & z^4\\end{cases}',
+   '\\label{eq:result}',
+   '\\begin{pmatrix}1 & 2 \\\\ 3 & 4\\end{pmatrix}',
+   '\\end{'+env+'}'
+  ].join('\n');
+  for(const eol of ['\n','\r\n']){
+   const output=latex(body.replace(/\n/g,eol));
+   assert.equal(output,body,env+' with '+(eol==='\n'?'LF':'CRLF'));
+  }
+ }
+});
+test('prose after nested math environments is escaped for LF and CRLF input',()=>{
+ const math=String.raw`\begin{align}
+a_1 &= \begin{cases}x & y\\ z & w\end{cases} \\
+\begin{pmatrix}1 & 2\\3 & 4\end{pmatrix} &= b_2
+\end{align}`;
+ const prose=String.raw` Ordinary prose: 50% & #field_name \plainword`;
+ const expected=math+String.raw` Ordinary prose: 50\% \& \#field\_name \textbackslash{}plainword`;
+ const outputs=['\n','\r\n'].map(eol=>latex((math+prose).replace(/\n/g,eol)));
+ assert.deepEqual(outputs,[expected,expected],'LF and CRLF input');
+});
+test('math environments require balanced allowlisted delimiters and prose remains escaped',()=>{
+ const malformed=[
+  '\\begin{align}\na_1 &= b_2\n\\end{equation}\nKeep & this prose.',
+  '\\begin{align}\na_1 &= b_2\nKeep & this prose.',
+  '\\begin{verbatim}\nraw & TeX\n\\end{verbatim}\nKeep & this prose.'
+ ];
+ for(const input of malformed){
+  const output=latex(input);
+  assert(output.includes('Keep \\& this prose.'),output);
+  assert(!output.includes('\\begin{align}')&&!output.includes('\\begin{verbatim}'),output);
+ }
+ assert.equal(latex('Heading\n\n- item & text\n\n[[Page|A & B]]'),
+  'Heading\n\n\\begin{itemize}\n  \\item item \\& text\n\\end{itemize}\n\nA \\& B');
+ assert.equal(latex('A & B 50% #tag field_name \\cmd {x}'),
+  'A \\& B 50\\% \\#tag field\\_name \\textbackslash{}cmd \\{x\\}');
+});
+test('noncanonical delimiters cannot hide the end of math and expose following prose',()=>{
+ const prose='50% & #tag a_b \\plain';
+ const input='\\begin{align}\nx &= 1\n\\end {align}'+prose+'\n\\end{align}';
+ const out=latex(input);
+ assert(out.includes(latex(prose)),out);
+ assert(!out.includes('\\begin{align}'),out);
+});
+test('unsupported nested environments and nested displays stay literal',()=>{
+ for(const [outer,inner] of [['align','custom-grid'],['align','equation'],['example','align'],['align','cases']]){
+  const gap=inner==='cases'?' ':'';
+  const input=['\\begin{'+outer+'}','\\begin'+gap+'{'+inner+'}','a_1 & b',
+   '\\end'+gap+'{'+inner+'}','\\end{'+outer+'}'].join('\n');
+  const out=latex(input);
+  assert(!out.includes('\\begin{')&&!out.includes('\\end{'),out);
+  assert(out.includes('a\\_1 \\& b'),out);
+ }
+});
+test('fenced examples stay literal while the next standalone display renders once',()=>{
+ const math='\\begin{align}\na_i &= b\n\\end{align}';
+ for(const fence of ['\x60\x60\x60','~~~~']){
+  const out=latex([fence+'latex',math,fence,'',math+' and A&B'].join('\n'));
+  assert.equal(out.split(math).length-1,1,out);
+  assert(out.includes('a\\_i \\&= b')&&out.endsWith(math+' and A\\&B'),out);
+ }
+});
+test('comments, escaped percent signs and immediately adjacent text respect math boundaries',()=>{
+ const math='\\begin{align*}\nx &= 10\\% \\\\ % \\end{align*}\ny &= z\n\\end{align*}';
+ assert.equal(latex(math+'a_b & c'),math+'a\\_b \\& c');
+});

@@ -48,12 +48,47 @@ function matchArxiv(requested,value){
  return actual?id:requested;
 }
 function authors(text){return String(text).split('\n').map(clean).filter(Boolean).map(name=>{if(name.includes(',')){const [family,...given]=name.split(',');return {family:clean(family),given:clean(given.join(','))};}return {literal:name};});}
+const familyParticles=new Set(['al','bin','da','dal','de','del','della','den','der','di','du','ibn','la','le','st','ter','van','von']);
+function metadataAuthor(value){
+ const name=clean(value);
+ if(/\b(?:university|institute|organization|organisation|collaboration|consortium|society|labs?|laborator(?:y|ies)|academy|association|department|cent(?:er|re)|foundation|agency|committee|observatory|group|team)\b/i.test(name))
+  return {author:{literal:name}};
+ if(name.includes(',')){
+  const [family,...given]=name.split(',');
+  if(clean(family)&&clean(given.join(' ')))return {author:{family:clean(family),given:clean(given.join(' '))}};
+ }
+ const parts=name.split(/\s+/);
+ if(parts.length===1)return {author:{literal:name}};
+ const particle=parts.findIndex((part,index)=>index>0&&familyParticles.has(part.replace(/\.$/,'').toLowerCase()));
+ if(particle>0&&particle<parts.length-1)
+  return {author:{given:parts.slice(0,particle).join(' '),family:parts.slice(particle).join(' ')}};
+ if(parts.length===2&&/^[\p{L}\p{M}][\p{L}\p{M}.'’\-]*$/u.test(parts[0])&&/^[\p{L}\p{M}][\p{L}\p{M}.'’\-]*$/u.test(parts[1]))
+  return {author:{given:parts[0],family:parts[1]}};
+ return {author:{literal:name},ambiguity:name};
+}
+function metadataAuthors(values){
+ const authorAmbiguities=[],author=(values||[]).map(value=>{
+  const parsed=metadataAuthor(value);
+  if(parsed.ambiguity)authorAmbiguities.push(parsed.ambiguity);
+  return parsed.author;
+ });
+ return {author,authorAmbiguities};
+}
 const authorText=Review.displayAuthors;
 function reviewedAuthors(text,original){
  if(!original)return authors(text);
  const originalText=authorText(original);
  if(text===originalText)return original;
- if(text!==originalText.split('\n').map(line=>NamingRules.normalCase(line,'author')).join('\n'))return authors(text);
+ const labels=originalText.split('\n');
+ if(text!==labels.map(line=>NamingRules.normalCase(line,'author')).join('\n')){
+  // Only parse edited lines. A comma in a literal institution is not a name separator.
+  const remaining=new Map();
+  labels.forEach((label,index)=>{
+   if(!remaining.has(label))remaining.set(label,[]);
+   remaining.get(label).push(original[index]);
+  });
+  return text.split('\n').map(clean).filter(Boolean).map(label=>remaining.get(label)?.shift()??authors(label)[0]);
+ }
  return original.map((author,index)=>{
   const label=text.split('\n')[index];
   if(typeof author==='string')return label;
@@ -136,18 +171,99 @@ async function publicDownload(url,headers,timeout){
   throw error;
  }finally{clearTimeout(timer);}
 }
+function pairedMath(text){
+ const pairs=new Map(),unmatched=new Set();
+ let open;
+ for(const {0:delimiter,index} of text.matchAll(/\\.|[$]{1,2}/gu)){
+  if(delimiter[0]!=='$')continue;
+  if(open){
+   // A price followed by a new opener ("$5 and $x$") is not a math span.
+   // Inspect the boundary, not the formula grammar, so $2^{n+1}$ stays intact.
+   const range=/\d/.test(text[index+1]||'')&&/^\d+(?:[.,]\d+)*\s*[-–—]$/u.test(text.slice(open.index+1,index));
+   const price=open.delimiter==='$'&&/\d/.test(text[open.index+1])&&
+    (range||/\s/.test(text[index-1])&&/\S/.test(text[index+1]||''));
+   if(delimiter===open.delimiter&&!price){
+    pairs.set(open.index,index+delimiter.length);open=null;continue;
+   }
+   unmatched.add(open.index);
+  }
+  open={delimiter,index};
+ }
+ if(open)unmatched.add(open.index);
+ return {pairs,unmatched};
+}
+function mathArgument(value,level=0){
+ if(level>8)return false;
+ const text=value.trim();
+ if(/^(?:[A-Z]|\\mathbb\s*\{[A-Z]\})$/.test(text)||/^[A-Z]_(?:[A-Za-z0-9]+|\{[A-Za-z0-9]+\})$/.test(text)||/^√\d+$/u.test(text))return true;
+ const nested=text.match(/^([A-Z])\((.*)\)$/u);
+ return !!nested&&mathArgument(nested[2],level+1);
+}
+function mathGroup(text,start){
+ if(start>0&&/[\p{L}\p{M}\d]/u.test(text[start-1]))return;
+ const match=/^(SL|GL)_(?:([0-9]+)|\{([0-9]+)\})\(/u.exec(text.slice(start));if(!match)return;
+ let depth=1,end=start+match[0].length;
+ for(;end<text.length&&depth;end++){if(text[end]==='(')depth++;else if(text[end]===')')depth--;}
+ if(depth)return;
+ const argument=text.slice(start+match[0].length,end-1).trim();
+ const explicit=argument.match(/^\$([^$]+)\$$/u);
+ if(!mathArgument(explicit?explicit[1]:argument))return;
+ const subscript=match[2]||match[3],inside=explicit?explicit[1]:
+  argument.replace(/\b([A-Z])_([A-Za-z0-9]{2,})\b/gu,'$1_{$2}');
+ return {end,value:'$'+match[1]+'_'+(subscript.length>1?'{'+subscript+'}':subscript)+'('+inside+')$'};
+}
+function protectTitle(value){
+ const source=clean(value),{pairs,unmatched}=pairedMath(source);let transformed='',depth=0;
+ for(let i=0;i<source.length;){
+  if(source[i]==='\\'){transformed+=source.slice(i,i+2);i+=2;continue;}
+  if(pairs.has(i)){const end=pairs.get(i);transformed+=source.slice(i,end);i=end;continue;}
+  if(unmatched.has(i)){const count=source.startsWith('$$',i)?2:1;transformed+='\\$'.repeat(count);i+=count;continue;}
+  const expression=depth===0?mathGroup(source,i):undefined;
+  if(expression){transformed+=expression.value;i=expression.end;continue;}
+  const c=source[i++];transformed+=c;if(c==='{')depth++;else if(c==='}')depth=Math.max(0,depth-1);
+ }
+ const protectedMath=pairedMath(transformed).pairs;let result='',braceDepth=0;
+ for(let i=0;i<transformed.length;){
+  if(protectedMath.has(i)){
+   // BibTeX styles may lowercase letters even between dollar signs.
+   let end=protectedMath.get(i);
+   while(transformed[end]===' '&&protectedMath.has(end+1))end=protectedMath.get(end+1);
+   const math=transformed.slice(i,end);
+   result+=braceDepth===0&&/\p{Lu}/u.test(math)?'{'+math+'}':math;
+   i=end;continue;
+  }
+  const c=transformed[i];
+  if(c==='\\'){
+   const control=transformed.slice(i).match(/^\\(?:[A-Za-z]+|.)/u)?.[0]||c;result+=control;i+=control.length;continue;
+  }
+  const hyphenated=transformed.slice(i).match(/^[A-Z]-[\p{L}\p{M}]+/u)?.[0];
+  if(hyphenated&&braceDepth===0){result+='{'+hyphenated+'}';i+=hyphenated.length;continue;}
+  if(/\p{L}/u.test(c)){
+   const word=transformed.slice(i).match(/^[\p{L}\p{M}]+(?:['’][\p{L}\p{M}]+)?/u)[0];
+   const propertyT=word==='Property'&&transformed.slice(i+word.length).match(/^\s+\(T\)/u)?.[0];
+   if(propertyT&&braceDepth===0){
+    result+='{'+word+propertyT+'}';i+=word.length+propertyT.length;continue;
+   }
+   if(braceDepth===0&&/^[A-Z]{2,}$/.test(word)&&transformed[i+word.length]!=='_'&&transformed[i+word.length]!=='-')result+='{'+word+'}';
+   else result+=word;
+   i+=word.length;continue;
+  }
+  result+=c;if(c==='{')braceDepth++;else if(c==='}')braceDepth=Math.max(0,braceDepth-1);i++;
+ }
+ return result;
+}
 function bibValue(value){
  let result='',math=false;const stack=[];
- // Only paired delimiters enable math. A price or incomplete formula is text.
- const tokens=clean(value).match(/\\.|\$\$|./gu)||[];
+ const tokens=clean(value).match(/\\(?:H(?![A-Za-z])|["'])(?:\s*(?:\{\p{L}\}|\p{L}))|\\[A-Za-z]+|\\.|[$][$]|./gu)||[];
  const remaining={'$':0,'$$':0};
  for(const token of tokens)if(token==='$'||token==='$$')remaining[token]++;
  for(const character of tokens){
   if(character==='\\'){result+='\\textbackslash{}';continue;}
   if(!math&&character.startsWith('\\')){
    const tail=character.slice(1);
-   if('${}%#&_'.includes(tail))result+=character;
-   else result+='\\textbackslash{}'+(tail==='\\'?'\\textbackslash{}':tail==='^'?'\\textasciicircum{}':tail==='~'?'\\textasciitilde{}':tail);
+  if(/^\\(?:H(?![A-Za-z])|["'])\s*(?:\{\p{L}\}|\p{L})$/u.test(character))result+=character;
+  else if('${}%#&_'.includes(tail))result+=character;
+  else result+='\\textbackslash{}'+(tail==='\\'?'\\textbackslash{}':tail==='^'?'\\textasciicircum{}':tail==='~'?'\\textasciitilde{}':tail);
    continue;
   }
   if(character==='$'||character==='$$'){
@@ -197,7 +313,8 @@ function bibtex(meta,key){
   throw Error('Check the author list.');
  const fields={title:meta.title,author:(meta.author || []).map(a=>(typeof a==='string'?bibValue(a):a.literal?'{'+bibValue(a.literal)+'}':bibValue([a.family,a.given].filter(Boolean).join(', ')))).join(' and '),year:meta.year,journal:meta.journal,volume:meta.volume,number:meta.issue,pages:meta.pages,publisher:meta.publisher,isbn:meta.isbn,issn:meta.issn,doi:meta.doi,url:meta.url};
  if(meta.arxivId){fields.eprint=meta.arxivId;fields.archivePrefix='arXiv';}
- return '@'+(meta.recordKind==='draft'?'unpublished':meta.bibtexType||(meta.journal?'article':'misc'))+'{'+key+',\n'+Object.entries(fields).filter(([,v])=>v).map(([k,v])=>'  '+k+' = {'+(k==='author'?v:bibField(k,v))+'}').concat(Object.entries(meta.bibtexExtras||{}).filter(([k])=>!Bibliography.owned.has(k.toLowerCase())&&/^[A-Za-z][A-Za-z0-9_-]*$/.test(k)).map(([k,v])=>'  '+k+' = '+extraField(v))).join(',\n')+'\n}';
+ if(meta.primaryClass)fields.primaryClass=meta.primaryClass;
+ return '@'+(meta.recordKind==='draft'?'unpublished':meta.bibtexType||(meta.journal?'article':'misc'))+'{'+key+',\n'+Object.entries(fields).filter(([,v])=>v).map(([k,v])=>'  '+k+' = {'+(k==='author'?v:bibField(k,k==='title'?protectTitle(v):v))+'}').concat(Object.entries(meta.bibtexExtras||{}).filter(([k])=>!Bibliography.owned.has(k.toLowerCase())&&/^[A-Za-z][A-Za-z0-9_-]*$/.test(k)).map(([k,v])=>'  '+k+' = '+extraField(v))).join(',\n')+'\n}';
 }
 
 // First-page identifiers can belong to cited works. Keep balanced DOI suffixes.
@@ -219,6 +336,21 @@ function pageIdentifier(text){
   doi=doi.slice(0,-1);
  }
  return doi.endsWith('/')?undefined:doi;
+}
+function changedArxivId(previous,current){
+ return !!current&&String(previous||'').toLowerCase()!==String(current).toLowerCase();
+}
+function registryFields(previous,incoming){
+ const fields=Object.fromEntries(Object.entries(incoming).filter(([,v])=>v!=null&&v!==''));
+ // Keep the empty key so undoing a lookup can also restore the prior category.
+ if(changedArxivId(previous.arxivId,fields.arxivId)&&!fields.primaryClass)fields.primaryClass=undefined;
+ return fields;
+}
+function authorWarning(meta){
+ return meta?.authorAmbiguities?.length?' Author boundaries are ambiguous. These names were kept literal for review.':'';
+}
+function registryMessage(meta){
+ return 'Record found. Confirm that it belongs to this PDF/version. Review any conflicting fields.'+authorWarning(meta);
 }
 function arxivConflict(selected,found){
  if(typeof selected!=='string'||!selected||!found)return '';
@@ -314,7 +446,7 @@ class ImportModal extends Modal {
  showInspectionStatus(){
   this.status.setText(this.recordKind==='unclassified'
    ?'PDF inspected locally. Choose a document type before saving or looking up citation details.'
-   :this.registry?'Record found. Confirm that it belongs to this PDF/version. Review any conflicting fields.'
+   :this.registry?registryMessage(this.registry)
    :'PDF loaded. Review the summary below.');
  }
  touch(){this.revision++;this.namesConfirmed=false;this.plan=null;this.previewText?.setText('Updating filename preview…');this.drawButtons();clearTimeout(this.previewTimer);const revision=this.revision;this.previewTimer=setTimeout(()=>this.service.plugin.run(async()=>{try{const meta=this.meta();const plan=await this.service.preview(meta,{bytes:this.bytes,existingPath:this.reference?null:this.existingFile?.path,separate:this.separate,reference:this.reference});if(this.closed||revision!==this.revision)return;this.plan=plan;this.previewEl.dataset.pdf=plan.pdf;this.previewEl.dataset.reference=plan.reference;this.previewText.setText((plan.message?plan.message+'\n':'')+(plan.update?'Updated PDF in '+parentFolder(plan.pdf):plan.duplicate?'Exact duplicate · already in '+parentFolder(plan.pdf):'PDF in '+parentFolder(plan.pdf))+'\n'+plan.pdf.split('/').pop());this.pathText.setText(plan.pdf+'\n'+plan.reference);this.drawButtons();}catch(e){if(revision===this.revision){this.previewText.setText(e.message);this.pathText.setText('');delete this.previewEl.dataset.pdf;delete this.previewEl.dataset.reference;this.drawButtons();}}}),120);}
@@ -341,7 +473,7 @@ class ImportModal extends Modal {
   clearTimeout(this.previewTimer);this.revision++;this.plan=null;
   this.previewText?.setText('');this.pathText?.setText('');
   if(this.previewEl){delete this.previewEl.dataset.pdf;delete this.previewEl.dataset.reference;}
-  this.localEvidence=null;this.localName='';this.namesConfirmed=false;
+  this.localEvidence=null;this.localName='';this.namesConfirmed=false;this.enrichedClass=null;
   this.fields=Review.evidence({},'Not found');this.metadata={};this.extraEdited=new Set();this.enrichmentMessage='';this.sourcePage='';this.sourcePageControl?.setValue('');this.registry=null;this.beforeLookup=null;this.lookupStale=false;this.sourceMatched=false;this.pdfUrl='';this.pdfControl?.setValue('');this.identifier='';this.identifierControl?.setValue('');this.yearKind='unknown';this.yearKindEdited=false;this.yearKindControl?.setValue('unknown');this.bytes=null;this.expectedHash=null;}
  async loadFile(file){
   if(this.busy||this.closed||this.reference)return;
@@ -362,7 +494,7 @@ class ImportModal extends Modal {
    this.typeControl?.setValue(this.recordKind);
   }
   if(this.registry)this.beforeLookup={metadata:inspected,fields:JSON.parse(JSON.stringify(inspected.reviewFields||Review.evidence(inspected,'Local PDF'))),yearKind:inspected.yearKind||'unknown',pdfUrl:''};
-  const extraBefore=this.metadata;this.metadata={...inspected,...(this.registry||{})};for(const key of this.extraEdited||[])this.metadata[key]=extraBefore[key];if(inspected.yearKind&&!this.yearKindEdited){this.yearKind=inspected.yearKind;this.yearKindControl.setValue(this.yearKind);}const incoming=inspected.reviewFields||Review.evidence(inspected,'Local PDF');for(const key of Review.keys){if(this.fields[key].edited||this.fields[key].confirmed){Review.merge(this.fields,inspected,'Local PDF',{overwrite:false});break;}}for(const key of Review.keys)if(!this.fields[key].edited&&!this.fields[key].confirmed)this.fields[key]=incoming[key];if(this.reference&&this.fields.title.status==='verified'){
+  const extraBefore=this.metadata;this.metadata={...inspected,...registryFields(inspected,this.registry||{})};for(const key of this.extraEdited||[])this.metadata[key]=extraBefore[key];if(inspected.yearKind&&!this.yearKindEdited){this.yearKind=inspected.yearKind;this.yearKindControl.setValue(this.yearKind);}const incoming=inspected.reviewFields||Review.evidence(inspected,'Local PDF');for(const key of Review.keys){if(this.fields[key].edited||this.fields[key].confirmed){Review.merge(this.fields,inspected,'Local PDF',{overwrite:false});break;}}for(const key of Review.keys)if(!this.fields[key].edited&&!this.fields[key].confirmed)this.fields[key]=incoming[key];if(this.reference&&this.fields.title.status==='verified'){
     const saved=this.fields.title,formatted=NamingRules.normalCase(saved.value);
     if(formatted!==saved.value&&!saved.alternatives.some(option=>option.value===formatted)){
      saved.alternatives.unshift({value:formatted,source:'Suggested capitalization'});
@@ -370,7 +502,12 @@ class ImportModal extends Modal {
    }if(inspected.yearChoiceConfirmed&&!this.fields.year.value)this.fields.year.confirmed=true;if(!this.registry&&inspected.identifier){this.identifier=inspected.identifier;this.identifierControl.setValue(inspected.identifier);}this.showInspectionStatus();if(this.registry)Review.merge(this.fields,this.registry,this.registry.metadataSource||'Identifier record');this.touch();this.draw();}finally{if(generation===this.generation){this.busy=false;this.draw();}}}
  applyBibliography(meta){
   if(meta.arxivId&&meta.arxivId!==this.metadata.arxivId)this.sourceMatched=false;
-  const previousYear=this.fields.year.value;const extra={...this.metadata};for(const [key,value]of Object.entries(meta))if(value!==undefined&&value!==''&&!this.extraEdited?.has(key))extra[key]=value;this.metadata=extra;
+  const previousYear=this.fields.year.value,extra={...this.metadata};
+  for(const [key,value]of Object.entries(registryFields(this.metadata,meta))){
+   if(!this.extraEdited?.has(key))extra[key]=value;
+  }
+  this.metadata=extra;
+  if(meta.arxivId)this.enrichedClass={arxivId:meta.arxivId,primaryClass:meta.primaryClass};
   Review.merge(this.fields,meta,meta.metadataSource||'Bibliographic source',{overwrite:false});
   if(!previousYear&&!this.fields.year.edited&&!this.yearKindEdited&&this.fields.year.value){this.yearKind=meta.yearKind||this.yearKind||'publication';this.yearKindControl.setValue(this.yearKind);}
   if(meta.edition&&/^arXiv v/.test(meta.edition)&&!this.fields.edition.edited&&this.fields.edition.value==='Local copy')this.fields.edition.value=meta.edition;
@@ -393,13 +530,13 @@ class ImportModal extends Modal {
    }
    if(result.meta)this.applyBibliography(result.meta);
    else this.enrichmentMessage=result.message;
-   this.status.setText(result.meta?'PDF loaded. Citation details found; review before confirming.':result.message);
+   this.status.setText(result.meta?'PDF loaded. Citation details found. Review before confirming.'+authorWarning(result.meta):result.message);
   }catch(e){if(current())this.status.setText('Lookup unavailable. Your local details are preserved. '+e.message);}
   finally{if(!this.closed&&generation===this.generation){if(ownBusy)this.busy=false;this.draw();}}
  }
  async readSourcePage(){
   if(this.busy||this.recordKind!=='reading'||!this.bytes)return;const generation=this.generation,url=this.sourcePage;this.busy=true;this.drawButtons();this.status.setText('Checking the source page and linked PDF…');
-  try{const meta=await this.service.sourcePage(url,{...this.localEvidence,title:this.fields.title.value,author:authors(this.fields.authors.value),recordKind:this.recordKind});if(this.closed||generation!==this.generation||this.recordKind!=='reading'||this.sourcePage!==url)return;this.applyBibliography(meta);this.status.setText('Source page links to this PDF. Review the posting date and citation details.');}catch(e){if(!this.closed&&generation===this.generation)this.status.setText(e.message);}finally{if(!this.closed&&generation===this.generation){this.busy=false;this.draw();}}
+  try{const meta=await this.service.sourcePage(url,{...this.localEvidence,title:this.fields.title.value,author:authors(this.fields.authors.value),recordKind:this.recordKind});if(this.closed||generation!==this.generation||this.recordKind!=='reading'||this.sourcePage!==url)return;this.applyBibliography(meta);const warning=authorWarning(meta);this.status.setText('Source page links to this PDF. Review the posting date and citation details.'+warning);}catch(e){if(!this.closed&&generation===this.generation)this.status.setText(e.message);}finally{if(!this.closed&&generation===this.generation){this.busy=false;this.draw();}}
  }
  changeIdentifier(value){
   this.identifier=value;this.identifierRevision=(this.identifierRevision||0)+1;
@@ -433,7 +570,7 @@ class ImportModal extends Modal {
    const meta=await this.service.lookup(id);
    if(!current())return;
    this.beforeLookup??={metadata:{...this.metadata},fields:JSON.parse(JSON.stringify(this.fields)),yearKind:this.yearKind,pdfUrl:this.pdfUrl};
-   this.registry=Object.fromEntries(Object.entries(meta).filter(([,v])=>v!=null&&v!==''));
+   this.registry=registryFields(this.metadata,meta);
    this.lookupStale=false;this.sourceMatched=false;
    const previousExtras=this.metadata;
    this.metadata={...this.metadata,...this.registry};
@@ -444,7 +581,7 @@ class ImportModal extends Modal {
     this.yearKind=meta.arxivId?'preprint':meta.year?'publication':'unknown';
     this.yearKindControl.setValue(this.yearKind);
    }
-   this.status.setText('Record found. Confirm that it belongs to this PDF/version. Review any conflicting fields.');
+   this.status.setText(registryMessage(meta));
    this.touch();this.draw();
    if(!this.bytes&&this.pdfUrl){
     const response=await this.service.get(this.pdfUrl);
@@ -460,7 +597,12 @@ class ImportModal extends Modal {
   const fields=confirm?Object.fromEntries(Review.keys.map(key=>[key,{...this.fields[key],confirmed:true}])):this.fields;
   const review=Review.receipt(fields,{fileHash:this.localEvidence?.fileHash,
    identifier:conflict?this.metadata.arxivId:this.registry?.identifier||null,
-   sourceMatchConfirmed:!!this.sourceMatched,...(conflict?{pageArxivId:conflict}:{})});review.fields.authors.value=Review.displayAuthors(author);return {...this.metadata,title:this.fields.title.value,author,year:this.fields.year.value,edition:this.fields.edition.value,pdfUrl:this.pdfUrl,recordKind:this.recordKind,paperFolder:this.destination(),yearKind:this.yearKind||'unknown',importReview:review};}
+   sourceMatchConfirmed:!!this.sourceMatched,...(conflict?{pageArxivId:conflict}:{})});
+  review.fields.authors.value=Review.displayAuthors(author);
+  const primaryClassFromCurrentLookup=[this.registry,this.enrichedClass].some(source=>
+   !!source?.primaryClass&&source.primaryClass===this.metadata.primaryClass&&
+   !!this.metadata.arxivId&&!changedArxivId(source.arxivId,this.metadata.arxivId));
+  return {...this.metadata,title:this.fields.title.value,author,year:this.fields.year.value,edition:this.fields.edition.value,pdfUrl:this.pdfUrl,recordKind:this.recordKind,paperFolder:this.destination(),yearKind:this.yearKind||'unknown',primaryClassFromCurrentLookup,importReview:review};}
  drawButtons(){
   if(this.fileInput)this.fileInput.disabled=!!this.reference||!!this.busy;
   this.typeControl?.setDisabled?.(!!this.reference||this.privateSource||!!this.busy);
@@ -622,7 +764,11 @@ module.exports=class PaperImport {
    this.saving=false;
   }
  }
- bibtexForRecord(m){return bibtex(Bibliography.fromRecord(m),m.citekey||m.id);}
+ bibtexForRecord(m){
+  const meta=Bibliography.fromRecord(m);
+  meta.primaryClass=Bibliography.resolvePrimaryClass([m.primary_class],m.bibtex_extras);
+  return bibtex(meta,m.citekey||m.id);
+ }
  paperRoot(kind){return discover(this.plugin).scope.paperRoot(kind);}
  isPaperFolder(folder,kind){
   const root=this.paperRoot(kind);
@@ -826,8 +972,16 @@ module.exports=class PaperImport {
    if(!meta.title?.trim()||!meta.edition?.trim()||meta.year&&!/^\d{4}$/.test(String(meta.year)))throw Error('Check the title, edition and year.');
    if(meta.year&&(!meta.yearKind||meta.yearKind==='unknown'))throw Error('Choose a year basis.');
    const expected=await this.previewUpdate(reference,meta);if(meta.expectedPreview&&(expected.pdf!==meta.expectedPreview.pdf||expected.reference!==meta.expectedPreview.reference))throw Error('The filename preview changed. Review it again.');
-   const priorBib=Bibliography.cached(PaperLayout.bibtex(original)||'');meta={...meta,bibtexType:meta.bibtexType||old.bibtex_type||priorBib.type,bibtexExtras:{...priorBib.extras,...old.bibtex_extras,...meta.bibtexExtras}};
+   const priorBib=Bibliography.cached(PaperLayout.bibtex(original)||''),allExtras={...priorBib.extras,...old.bibtex_extras,...meta.bibtexExtras};
+   const extras=Object.fromEntries(Object.entries(allExtras).filter(([key])=>key.toLowerCase()!=='primaryclass'));
+   const changedArxiv=!!old.arxiv_id&&changedArxivId(old.arxiv_id,meta.arxivId);
+   const primaryClass=changedArxiv
+    ?Bibliography.resolvePrimaryClass(meta.primaryClassFromCurrentLookup?[meta.primaryClass]:[])
+    :Bibliography.resolvePrimaryClass([old.primary_class,...(priorBib.primaryClassValues||[]).map(item=>item.raw),
+     meta.primaryClass],old.bibtex_extras,meta.bibtexExtras);
+   meta={...meta,primaryClass,bibtexType:meta.bibtexType||old.bibtex_type||priorBib.type,bibtexExtras:extras};
    const next={...old,...Bibliography.fields(meta),...(meta.journal&&old.record_kind!=='draft'?{type:'article-journal'}:{}),title:meta.title,author:meta.author,pdf_version:meta.edition,metadata_status:'checked',metadata_source:meta.metadataSource||old.metadata_source,import_review:meta.importReview,metadata_unknown_fields:Review.keys.filter(k=>!meta.importReview.fields[k]?.value),year_kind:meta.yearKind||'unknown'};
+   if(primaryClass)next.primary_class=primaryClass;else if(changedArxiv)delete next.primary_class;
    for(const [key,target]of [['journal','container-title'],['volume','volume'],['issue','issue'],['pages','page'],['publisher','publisher'],['doi','DOI'],['url','URL']])if(meta[key]==='')delete next[target];
    delete next.year;
    if(meta.year)next.issued=String(old.issued?.['date-parts']?.[0]?.[0])===String(meta.year)?old.issued:{'date-parts':[[Number(meta.year)]]};else delete next.issued;
@@ -882,7 +1036,8 @@ module.exports=class PaperImport {
   if(!/v\d+$/i.test(text('id')))throw Error('arXiv did not identify a specific PDF version.');
   const id=matchArxiv(item.id,text('id'));
   const names=Array.from(entry.getElementsByTagName('author')).map(author=>clean(author.getElementsByTagName('name')[0]?.textContent)),date=text('published');
-  return {title:text('title'),author:names.map(name=>{const p=name.split(/\s+/);return p.length>1?{given:p.slice(0,-1).join(' '),family:p.at(-1)}:{literal:name};}),year:date.slice(0,4),arxivId:id,url:'https://arxiv.org/abs/'+id,pdfUrl:'https://arxiv.org/pdf/'+id,edition:'arXiv v'+id.match(/v(\d+)$/)[1],metadataSource:source,identifier:id,yearKind:'preprint'};
+  const authorData=metadataAuthors(names),primary=entry.getElementsByTagNameNS?.('http://arxiv.org/schemas/atom','primary_category')[0]||entry.getElementsByTagName('arxiv:primary_category')[0],primaryClass=Bibliography.primaryClass(primary?.getAttribute('term'));
+  return {title:text('title'),...authorData,year:date.slice(0,4),arxivId:id,...(primaryClass?{primaryClass}:{}),url:'https://arxiv.org/abs/'+id,pdfUrl:'https://arxiv.org/pdf/'+id,edition:'arXiv v'+id.match(/v(\d+)$/)[1],metadataSource:source,identifier:id,yearKind:'preprint'};
  }
  async lookupArxivPage(requested){
   const source='https://arxiv.org/abs/'+requested,response=await this.get(source),doc=new DOMParser().parseFromString(response.text,'text/html'),meta=name=>clean(doc.querySelector('meta[name="'+name+'"]')?.getAttribute('content'));
@@ -898,7 +1053,8 @@ module.exports=class PaperImport {
    id=requested+'v'+Math.max(...versions);
   }
   if(!title||!names.length)throw new Error('Could not read this arXiv record. Attach the PDF and enter its metadata manually.');
-  return {title,author:names.map(name=>{const p=name.split(/\s+/);return p.length>1?{given:p.slice(0,-1).join(' '),family:p.at(-1)}:{literal:name};}),year:meta('citation_date').slice(0,4),arxivId:id,url:'https://arxiv.org/abs/'+id,pdfUrl:'https://arxiv.org/pdf/'+id,edition:'arXiv v'+id.match(/v(\d+)$/)[1],metadataSource:'https://arxiv.org/abs/'+id,identifier:id,yearKind:'preprint'};
+  const authorData=metadataAuthors(names),primaryClass=Bibliography.primaryClass(meta('citation_arxiv_primary_category'));
+  return {title,...authorData,year:meta('citation_date').slice(0,4),arxivId:id,...(primaryClass?{primaryClass}:{}),url:'https://arxiv.org/abs/'+id,pdfUrl:'https://arxiv.org/pdf/'+id,edition:'arXiv v'+id.match(/v(\d+)$/)[1],metadataSource:'https://arxiv.org/abs/'+id,identifier:id,yearKind:'preprint'};
  }
  async preview(meta,{bytes,existingPath,separate=false,reference}={}){
   if(reference)return this.previewUpdate(reference,meta);

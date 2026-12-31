@@ -39,7 +39,36 @@ function section(raw,title){
  return raw.split(/\r?\n/).slice(s.start+1,end).join('\n').trim();
 }
 function proposed(raw){return section(raw,'Proposed statement')||section(raw,'Modified statement and assumptions');}
-function published(raw){return section(raw,'Published statement')||section(raw,'Statement');}
+// A heading under My work belongs to the draft even when named Proof or Statement.
+// Keep each span disjoint so a statement's children are emitted only once.
+const personal=/^(my work|my proof or argument|my thoughts|proof changes|changed assumptions|proposed statement|proposed conclusion|modified statement and assumptions|possible changes \/ proof ideas|notes|my understanding)$/i;
+const assumptions=/^(assumptions|hypotheses|assumptions and conventions)$/i;
+function researchSections(raw){
+ const rows=sections(raw);
+ let parent=null;
+ for(const row of rows){
+  if(row.level===2)parent=null;
+  row.personal=!!parent?.personal||personal.test(row.title);
+  row.inSource=!!parent&&/^(source|source passage)$/i.test(parent.title);
+  row.assumptions=assumptions.test(row.title);
+  row.parent=parent;
+  if(row.level===2)parent=row;
+ }
+ return rows;
+}
+function published(raw,rows=researchSections(raw)){
+ const lines=raw.split(/\r?\n/);
+ for(const name of ['Published statement','Statement']){
+  const head=rows.find(h=>!h.personal&&h.title===name);
+  if(!head)continue;
+  // Preserve internal blank lines so existing transcription hashes stay valid.
+  const content=lines.slice(head.start+1,head.end);
+  for(const h of rows)if(h.parent===head&&!h.personal)content.push(...lines.slice(h.start,h.end));
+  const text=content.join('\n').trim();
+  if(text)return text;
+ }
+ return '';
+}
 const draftHeadings=['Proposed statement','Changed assumptions','Proof changes'];
 function sourceLinks({sourceLink,reference}){
  return [sourceLink&&'[['+sourceLink+'|Original passage]]',reference&&'[['+reference+'|Paper details]]'].filter(Boolean).join(' · ');
@@ -120,4 +149,4 @@ function normalizeResult(raw,m,usage=m.result_usage||'direct'){
  return header.replace(/\r?\n---[ \t]*(?:\r?\n|$)$/,'\nresult_layout: 2\nresult_usage: "'+usage+'"\n---\n')+next;
 }
 function usageSummary(m){return m.result_usage==='adaptation'?'Your adaptation · Draft':m.result_usage==='direct'?'Use directly':'';}
-module.exports={compact,create:createWorkspace,normalizeResult,sections,section,published,proposed,createWorkspace,adapt,usageSummary,restoredPassage};
+module.exports={researchSections,compact,create:createWorkspace,normalizeResult,sections,section,published,proposed,createWorkspace,adapt,usageSummary,restoredPassage};

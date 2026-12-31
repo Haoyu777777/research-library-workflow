@@ -110,3 +110,19 @@ test('multiline questions keep both legacy Windows and LF resolutions until word
   assert(!review(text+' Edited').resolved);
  }
 });
+
+test('Migrated source assumptions remain searchable and invalidate direct proof review',()=>{
+ const layout=require('../src/result-layout'),G=require('../src/proof-graph'),map=require('../src/proof-map');
+ const m={type:'research-result',id:'lemma',selection:'accepted',result_usage:'direct'};
+ const raw=layout.normalizeResult('---\ntype: research-result\n---\n## Statement\nClaim\n## Assumptions and conventions\nFinite\n## Source\nCitation',m);
+ const read=body=>entry('Results/Claim.md',m,body);
+ const a=read(raw),b=read(raw.replace('Finite','Infinite'));
+ const owner={type:'note',m:{type:'research-note',id:'proof'}};
+ G.apply(owner.m,[{target:G.key(m),status:'direct',assumptions:'finite',stamp:G.stamp(a)}]);
+ const review=e=>map(owner,G.graph([owner,e]));
+ assert.equal(review(a).issues,0);
+ assert.equal(review(b).rows[1].state,'Source changed');
+ assert.equal(review(read(raw.replace('Citation','Moved'))).issues,0);
+ assert.equal(SearchReview.math.find([SearchReview.math.record(b)],'Infinite').length,1);
+ assert.equal(enrich(b,null,[]).fields.writing.includes('infinite'),true);
+});

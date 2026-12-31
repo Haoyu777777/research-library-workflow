@@ -59,8 +59,12 @@ function makeEntry(file,raw,m,scope=Scope){
  let type;if(['research-annotation','imported-annotation'].includes(m.type))type='annotation';else if(m.type==='research-result')type='result';else if(scope.isReference(file.path))type=scope.isPrivate({file,m})?'draft':'paper';else if(m.type==='research-project'||m.type==='research-note'||/^(Notes|Proofs)\//.test(relative))type='note';else return null;
  const body=raw.replace(yamlHeader,'').replace(/\r\n/g,'\n'),parts=sections(body);
  const excluded=new Set(['source passage','your original comment','bibliography','reference details','your annotations','annotations','published statement','statement','source']);
- const ownText=Object.entries(parts).filter(([name])=>!excluded.has(name)).map(([,value])=>value).join('\n').trim();
- return {file,path:file.path,type,m,title:m.annotation_title || m.title || file.basename,parts,ownText,statement:type==='result'?ResultLayout.published(raw):parts['published statement'] || parts.statement || '',proposedStatement:m.result_usage==='adaptation'?ResultLayout.proposed(raw):'',originalComment:m.annotation_comment || '',passage:m.source_text || '',questionSection:questionSections(body),modified:file.stat?.mtime || 0};
+ // Migrated results store assumptions below Source. Keep them searchable and
+ // covered by the existing proof stamp without hashing generated source links.
+ const rows=type==='result'?ResultLayout.researchSections(raw):[];
+ const sourceAssumptions=rows.filter(h=>h.inSource&&h.assumptions&&h.text).map(h=>h.title+'\n'+h.text);
+ const ownText=Object.entries(parts).filter(([name])=>!excluded.has(name)).map(([,value])=>value).concat(sourceAssumptions).join('\n').trim();
+ return {file,path:file.path,type,m,title:m.annotation_title || m.title || file.basename,parts,ownText,statement:type==='result'?ResultLayout.published(raw,rows):parts['published statement'] || parts.statement || '',proposedStatement:m.result_usage==='adaptation'?ResultLayout.proposed(raw):'',originalComment:m.annotation_comment || '',passage:m.source_text || '',questionSection:questionSections(body),modified:file.stat?.mtime || 0};
 }
 function enrich(entry,parent,projectIDs,scope=Scope){
  const m=entry.m,kind=entry.type==='annotation'?(m.annotation_kind || 'comment'):entry.type==='result'?(m.kind || 'theorem'):(m.review_kind || ''),questionText=entry.questionSection || (kind==='question'?[entry.ownText,entry.originalComment,entry.passage].filter(Boolean).join('\n'):'');
