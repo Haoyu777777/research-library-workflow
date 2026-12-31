@@ -1,7 +1,10 @@
 # Changelog
 
-## 0.6.2 — Unreleased
+## 0.6.2 — Mathematical exports and proof review · macOS beta
 
+- Preserve Unicode group notation and supported standalone LaTeX displays. Escape surrounding prose and leave unsupported nested environments and fenced examples as text.
+- Protect mathematical capitalization, subscripts and literal characters in BibTeX. Preserve institutional authors and flag ambiguous personal names for review.
+- Restore legacy arXiv categories on export, detect conflicts and avoid carrying a previous record’s category into a new lookup.
 - Keep nested personal sections out of LaTeX unless explicitly included. Label included drafts, preserve hypotheses and avoid repeated proof text.
 - Include assumptions stored under Source in search and dependency review. Existing reviews of these results may need a one-time recheck.
 - Preserve pending PDF comment updates when a note is temporarily unavailable and retry when it returns.

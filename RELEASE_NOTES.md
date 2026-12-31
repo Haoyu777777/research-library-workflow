@@ -1,23 +1,23 @@
-# Research Library Workflow 0.6.1 — macOS beta
+# Research Library Workflow 0.6.2 — macOS beta
 
-**[Download the macOS installer ZIP](https://github.com/Haoyu777777/research-library-workflow/releases/download/0.6.1/research-library-workflow-0.6.1-macos-beta.zip)** · [Setup and upgrade guide](https://github.com/Haoyu777777/research-library-workflow/blob/0.6.1/GUIDE.md) · [Backup and recovery guide](https://github.com/Haoyu777777/research-library-workflow/blob/0.6.1/docs/Backups%20and%20synchronization.md#library-backups)
+**[Download the macOS installer ZIP](https://github.com/Haoyu777777/research-library-workflow/releases/download/0.6.2/research-library-workflow-0.6.2-macos-beta.zip)** · [Setup and upgrade guide](https://github.com/Haoyu777777/research-library-workflow/blob/0.6.2/GUIDE.md) · [Walkthrough](https://github.com/Haoyu777777/research-library-workflow/blob/0.6.2/README.md#try-a-paper-in-five-minutes)
 
-For **Obsidian Desktop 1.12.7 or later on macOS** with **PDF++** enabled. We tested PDF++ 0.40.31. Windows remains in preview.
+For **Obsidian Desktop 1.12.7 or later on macOS** with **PDF++** enabled. Windows remains in preview.
 
-## What’s new
+## What changed
 
-- **No duplicate backups on idle days.** After at least 24 hours, the plugin checks whether anything changed while the library is open. It skips a new ZIP if the previous copy still verifies and matches the saved content. You can still back up manually.
-- **Choose how to keep backups.** In **Settings → Research Library Workflow → Open setup → Local backups**, choose **Off**, **Keep all backups** or **Automatic retention**. New libraries start with backups off. Existing users who enabled backups keep all copies until they opt in.
-- **Recover older versions.** Automatic retention keeps 7 daily, 4 additional weekly and 3 additional monthly snapshots as ZIPs when available. Older automatic copies move to verified local history. Use **Settings → Research Library Workflow → Backup history → Browse history → Recover ZIP** to recreate a ZIP and its manifest in a new folder.
-
-Keep the entire `History` folder together. Older copies share data, and unique changes still use space. Manual backups and ZIPs made before opting in stay separate.
+- **LaTeX export.** Keep hypotheses, avoid repeated proofs and exclude nested sections of **My work** by default. Included drafts get explicit labels. Selected notebook entries still include their text.
+- **Mathematical notation.** Export group notation such as `SL₂(𝔽ₚ)` in one math span. Standalone `align`, `equation`, `gather` and `multline` environments and their starred forms preserve line breaks, including nested `cases` and `pmatrix`. Text after the closing delimiter is escaped.
+- **BibTeX.** Preserve case and subscripts in mathematical titles, keep ambiguous names intact for review and protect institutional names during edits. Export legacy arXiv categories and flag conflicting values.
+- **Proof review.** Changes to assumptions under **Source** now affect search and dependency review. Some existing links may need a one-time recheck.
+- **PDF comments.** Pending updates survive a temporarily unavailable annotation note and can retry when it returns.
 
 ## Install or upgrade
 
-**New installation.** Start with a new vault or a backed-up copy. Close Obsidian, extract the installer ZIP and copy `research-library-workflow` into the vault’s `.obsidian/plugins/` folder. Press **⌘⇧.** in Finder to show hidden folders. Reopen Obsidian and enable PDF++ and Research Library Workflow under **Settings → Community plugins**.
+**New users** can try **Explore example** in a test vault. Install PDF++, close Obsidian and extract the installer into the vault’s `.obsidian/plugins/` directory. Reopen Obsidian and enable both plugins.
 
-**Upgrading from 0.6.0.** Finish syncing and close the vault on every device. Save your previous plugin files. Replace only `main.js`, `manifest.json` and `styles.css`. Keep `data.json` and the recovery files. Reopen on one Mac and select **Back up and upgrade**. Verify a PDF, a highlight and its linked note before resuming work.
+**Existing users** should finish syncing, close the vault on all devices and back it up. Replace only `main.js`, `manifest.json` and `styles.css` inside `.obsidian/plugins/research-library-workflow/`. Keep settings and recovery files. Reopen on one Mac and choose **Back up and upgrade** if prompted.
 
-The source ZIP is for developers. To check both ZIPs, download them and the checksum file into the same folder and run `shasum -a 256 -c research-library-workflow-0.6.1-SHA256SUMS.txt` there.
+We tested exports in Obsidian 1.16.2 with PDF++ 0.40.31 and compiled the generated LaTeX with Tectonic. Review generated source before compiling or sharing it.
 
-[Report an issue](https://github.com/Haoyu777777/research-library-workflow/issues/new) with a fictional example and your software versions. Keep private papers, settings and backups out of public reports.
+To verify both ZIPs, download them and the checksum file into the same directory and run `shasum -a 256 -c research-library-workflow-0.6.2-SHA256SUMS.txt` there. The source ZIP is for developers.

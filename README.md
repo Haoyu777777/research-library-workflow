@@ -1,25 +1,85 @@
 # Research Library Workflow
 
-Read papers in Obsidian, save a question beside the passage that prompted it, and follow a claim in your notes back to the original PDF. The plugin connects PDF++ annotations, Markdown notes and LaTeX citations in one research library.
+**An Obsidian plugin for reading papers, building a library of mathematical results and tracking the proofs that use them.**
 
-**[Download 0.6.1 for macOS](https://github.com/Haoyu777777/research-library-workflow/releases/download/0.6.1/research-library-workflow-0.6.1-macos-beta.zip)** · [Install](#install) · [Upgrade](#upgrade) · [Backup options](#local-backups) · [15-second demo](https://raw.githubusercontent.com/Haoyu777777/research-library-workflow/main/media/walkthrough.gif)
+Suppose you wrote “by Lemma 4” in a proof last month. Which paper was it in? Did the lemma assume the graph was finite? If you change that assumption, which arguments need another look?
 
-**macOS beta** · Obsidian Desktop 1.12.7 or later · [PDF++](https://github.com/RyotaUshio/obsidian-pdf-plus) required · Manual installation
+Research Library Workflow links a highlighted PDF passage to an editable Markdown result. You can keep the published statement beside your own version, record why you use it and follow those links in either direction through a proof map.
 
-![A highlighted lemma about tree distances beside a linked Markdown note, a rendered formula and an open question](https://raw.githubusercontent.com/Haoyu777777/research-library-workflow/main/media/reading.png)
+**[Download 0.6.2 for macOS](https://github.com/Haoyu777777/research-library-workflow/releases/download/0.6.2/research-library-workflow-0.6.2-macos-beta.zip)** · [Install](#install) · [Upgrade](#upgrade) · [15-second demo](https://raw.githubusercontent.com/Haoyu777777/research-library-workflow/main/media/walkthrough.gif) · [Release notes](RELEASE_NOTES.md)
 
-*The screenshots and demo follow a fictional paper about coloring trees. Choose **Explore example** during setup to try the example without adding files to your vault.*
+**macOS beta** · Obsidian Desktop 1.12.7 or later · [PDF++](https://github.com/RyotaUshio/obsidian-pdf-plus) required · Manual installation · Windows preview
 
-## What changed in 0.6.1
+![A highlighted lemma in a PDF beside its linked Markdown note, rendered formula and open question](https://raw.githubusercontent.com/Haoyu777777/research-library-workflow/main/media/reading.png)
 
-Leave Obsidian open with an unchanged library and the plugin will skip the next automatic ZIP if the last backup still verifies. You can also [keep recent ZIPs and recover older versions from compact local history](#local-backups). Existing backups stay in place.
+*The screenshots use a fictional paper about coloring trees. Run **Explore example** from the command palette to try the workflow without adding files to your vault.*
+
+## What you can do
+
+| When you want to… | Start here |
+| --- | --- |
+| Collect and organize papers | **Papers** accepts a local PDF, arXiv identifier or DOI. Review metadata and filenames, organize by project and resume at your last reading position. |
+| Remember why a passage matters | Use **Quick note** on a PDF selection. Keep a comment, an open question or a proof idea linked to its source. Return to the marked passage from your note. |
+| Reuse a theorem or definition | Save a **Result** with its statement, assumptions and source. Compare it with another result or with an adaptation you are developing. |
+| Trace an argument | In **Proof map**, follow **Uses** to prerequisites or **Used by** to claims that depend on a result. Record what still needs checking. |
+| Find a formula or revisit an idea | Run **Mathematical search** for expressions such as `SL₂(ℤ)` or `SL_2(\ZZ)`. Search local notes and passages, or collect selected items on a project **Review sheet**. |
+| Write and cite | Draft a **Linked note** beside a statement. Copy a checked statement with a citation, build a BibTeX list or preview selected results and notes as LaTeX. |
+
+The plugin records the dependencies you choose. It cannot verify a proof or establish that two formulas are equivalent.
+
+## Try a paper in five minutes
+
+### 1. Capture a question at its source
+
+Drop a PDF on **Home** or choose **Papers → Add paper**. Check the proposed details and choose **Save and read**. For private writing, select **My own draft** before importing.
+
+Imagine the paper proves that every tree admits a two-coloring. Highlight the step that colors each vertex by the parity of its distance from a root. Right-click the selection, choose **Quick note → Open question**, and ask *Where does the proof use the absence of cycles?* Press **⌘ Enter** to save. In **Review**, reopen the question and follow the link back to the passage.
+
+### 2. Keep the original and test a generalization
+
+A square has a cycle and still admits a two-coloring. A triangle does not. Could the proof work for any graph with no **odd** cycle?
+
+On the annotation, choose **More → Save result… → Write statement**. Select **Adapt it**, then **Save and write**. Keep the tree theorem under **Statement**. In **My work**, write the proposed claim and identify the step that needs a new argument. Expand the saved result in **Results library** and choose **Compare → Compare with my adaptation**.
+
+![The original tree theorem and a proposed generalization compared by statement, assumptions and proof](https://raw.githubusercontent.com/Haoyu777777/research-library-workflow/main/media/compare.png)
+
+<details>
+<summary>Watch the 15-second walkthrough from Home to Compare</summary>
+
+![Opening the results library, expanding a corollary and comparing it with an adaptation](https://raw.githubusercontent.com/Haoyu777777/research-library-workflow/main/media/walkthrough.gif)
+
+</details>
+
+### 3. Record what your proof needs
+
+Open **Dependencies** on the claim and select the lemma it uses. Choose **Use directly**, **Check assumptions** or **Needs adaptation**. For this example, record *Two paths to the same vertex must have the same parity*. Choose **Save links**.
+
+Open **Dependencies → Proof map → Needs review** to revisit unresolved steps. When a saved source changes, you can see which recorded uses need a fresh check.
+
+![A proof map connects a question about cycles to a corollary, a supporting lemma and an assumption to check](https://raw.githubusercontent.com/Haoyu777777/research-library-workflow/main/media/proof-map.png)
+
+### 4. Take the result into a manuscript
+
+- **One statement.** Check its wording against the PDF, then choose **More → Cite → Copy statement with citation…**. Add a printed page or theorem number and copy the matching BibTeX entry.
+- **A bibliography.** Run **Export citations** and select papers or saved results. Several results from one paper share a single source entry.
+- **A LaTeX draft.** Run **Export LaTeX**, choose items and inspect the preview. Personal sections of saved results are excluded by default. Opt in to include them as labeled drafts. **Selected notebook entries include their text**, so check the selection before sharing.
+
+The export saves `main.tex` and, when there are citations, `references.bib`. Review the source and compile with your own TeX installation. The plugin does not run a compiler.
+
+## What changed in 0.6.2
+
+- **LaTeX.** Exports preserve notation such as `SL₂(𝔽ₚ)`, standalone `align`, `equation`, `gather` and `multline` blocks and their starred forms. Prose after the closing command is escaped. A heading such as **Proof** inside **My work** stays private by default.
+- **BibTeX.** Mathematical titles keep their capitalization and subscripts. Ambiguous author names stay intact for review. Conflicting arXiv categories prompt you to check the record.
+- **Review and sync.** Search and proof review now include assumptions saved under **Source**. A PDF comment update stays pending if its note is temporarily missing and can retry when the note returns.
+
+[Full changelog](CHANGELOG.md) · [Citation guide](docs/Citations.md) · [Search and proof review](docs/Search%20and%20review.md)
 
 ## Install
 
 Start in a new vault or a backed-up copy. Highlights and comments can change the PDF itself. Keep independent copies of important papers and drafts.
 
 1. In Obsidian, open **Settings → Community plugins**. Install and enable **PDF++**. We tested version 0.40.31. Enable native PDF editing in PDF++ to write highlights and comments.
-2. Close Obsidian. Extract the [macOS beta ZIP](https://github.com/Haoyu777777/research-library-workflow/releases/download/0.6.1/research-library-workflow-0.6.1-macos-beta.zip) and copy the included `research-library-workflow` folder into your vault’s `.obsidian/plugins/` folder. In Finder, press **⌘⇧.** to show hidden folders.
+2. Close Obsidian. Extract the [macOS beta ZIP](https://github.com/Haoyu777777/research-library-workflow/releases/download/0.6.2/research-library-workflow-0.6.2-macos-beta.zip) and copy the included `research-library-workflow` folder into your vault’s `.obsidian/plugins/` folder. In Finder, press **⌘⇧.** to show hidden folders.
 3. Reopen Obsidian and enable **Research Library Workflow** under **Community plugins**. To reopen setup later, press **⌘P** and run **Set up research library**.
 4. Choose a layout. You can have one research library per vault.
 
@@ -30,69 +90,21 @@ Start in a new vault or a backed-up copy. Highlights and comments can change the
 
 ## Upgrade
 
-Coming from 0.6.0 or another public release? Finish syncing and close the vault on every device. Back up the vault and save the previous plugin files.
+Coming from 0.6.1 or another public release? Finish syncing and close the vault on every device. Back up the vault and save the previous plugin files.
 
 1. Extract the new installer. Inside `.obsidian/plugins/research-library-workflow/`, replace **only** `main.js`, `manifest.json` and `styles.css`. Keep `data.json` and all recovery files.
 2. Open the vault on one Mac and choose **Back up and upgrade**. A verified upgrade backup is required even when regular backups are off.
 3. Check a paper, a highlight and its linked note. Use the same plugin version on each device. See the [upgrade and rollback guide](GUIDE.md#upgrading-a-public-installation).
 
-## Try a paper in five minutes
-
-### 1. Ask a question while reading
-
-Drop a PDF on **Home** or choose **Papers → Add paper**. For private writing, select **My own draft** before importing. Check the details and choose **Save and read**.
-
-Select a sentence, right-click **Quick note** and choose **Open question**. Try “Where does this proof use the fact that a tree has no cycles?” Press **⌘ Enter** to save. Find it again under **Home → Review → Open questions** and follow the source link.
-
-### 2. Compare a result with your own version
-
-A tree admits a two-coloring. So does a square, but a triangle does not. Can the argument extend to graphs without odd cycles?
-
-From a comment on the result, choose **More → Save result… → Write statement**. Choose **Adapt it**, then **Save and write**. Record the original statement and which assumptions you would change. Under **Home → Results → Results library**, expand the result and choose **Compare → Compare with my adaptation**.
-
-![A tree theorem and an adaptation for graphs without odd cycles, compared by statement, assumptions and proof](https://raw.githubusercontent.com/Haoyu777777/research-library-workflow/main/media/compare.png)
-
-<details>
-<summary>Watch the 15-second walkthrough from Home to Compare</summary>
-
-![Opening the results library, expanding a corollary and comparing it with an adaptation](https://raw.githubusercontent.com/Haoyu777777/research-library-workflow/main/media/walkthrough.gif)
-
-</details>
-
-### 3. Write a proof and check its sources
-
-Choose **Linked note** on a saved result to write with the statement in view. Use **Dependencies** to record the steps you rely on. Open **Proof map** to see where an assumption still needs checking. You assign these labels. The plugin does not verify proofs.
-
-![A proof map links a question about cycles to a corollary, a supporting lemma and an assumption to check](https://raw.githubusercontent.com/Haoyu777777/research-library-workflow/main/media/proof-map.png)
-
-After checking the wording against the paper, choose **More → Cite → Copy statement with citation…**. Add a page or theorem number and copy the matching BibTeX entry. For a manuscript, use **Home → More → Export LaTeX**.
-
 ## Local backups
 
-Choose **Settings → Research Library Workflow → Open setup → Local backups**.
+New libraries start with regular backups **off**. Open **Settings → Research Library Workflow → Open setup → Local backups** to choose **Keep all backups** or **Automatic retention**.
 
-| Choice | What happens |
-| --- | --- |
-| **Off** | New libraries start here. Regular automatic and manual backups are disabled. Existing backups stay in place. |
-| **Keep all backups** | Every new backup stays available as a ZIP with its verification manifest. This is the default if you already had backups enabled. |
-| **Automatic retention** | Keep 7 daily, 4 additional weekly and 3 additional monthly snapshots as ZIPs when available. Older automatic copies move into compact local history after verification. Manual backups and ZIPs made before opting in stay separate. |
+With backups enabled, the plugin checks for changes while the library is open. Once a day has passed, it can skip a new ZIP when the previous copy still verifies and matches your saved files. For an immediate backup, choose **Home → More → Back up library**.
 
-**When does it run?** While the library is open, the plugin checks at startup and hourly. After at least 24 hours since a successful regular backup, it compares saved content with the previous copy. A change to an included file, a deletion or a missing or damaged backup can trigger a new ZIP. With backups enabled, use **Home → More → Back up library** at any time.
+Automatic retention keeps up to 7 daily, 4 additional weekly and 3 additional monthly snapshots as ZIPs. Older managed copies move into verified local history. Keep the entire `History` folder together. Manual backups and earlier ZIPs stay separate.
 
-**Where are my copies?** On macOS, look in `~/Documents/Research Library Backups`. Keep each ZIP with its `.zip.manifest.json` file. To recover an older automatic copy, open **Settings → Research Library Workflow → Backup history → Browse history**, choose a date and select **Recover ZIP**. This creates a verified pair in a new folder without overwriting your vault.
-
-Keep the entire `History` folder together. Older versions share identical data, so removing individual blocks can damage several backups. Unique changes still take space. A folder library backup covers supported research files and recovery history. Back up unrelated notes and unimported files separately. [Backup scope, sync and restore instructions](docs/Backups%20and%20synchronization.md#library-backups)
-
-## Find your way around
-
-| Task | Where to start |
-| --- | --- |
-| Find a paper, author, formula or note | **Home → Search**. Switch to **All projects** to broaden the search. |
-| Resume reading or revisit a highlight | **Papers** for reading progress, **Comments** for highlights and linked notes |
-| Connect an idea to its sources | **Notebook → New note**, then right-click **Insert research link** in the editor |
-| Check missing files or recovery options | **Home → More → Library Health** |
-
-See **Home → Help**, the [setup guide](GUIDE.md) or [troubleshooting](GUIDE.md#troubleshooting).
+On macOS, look in `~/Documents/Research Library Backups`. Keep each ZIP with its verification manifest. Use **Backup history → Browse history → Recover ZIP** to recover an older snapshot into a new folder. See the [backup and recovery guide](docs/Backups%20and%20synchronization.md#library-backups).
 
 ## Privacy
 
@@ -106,7 +118,7 @@ Reading, writing, search and review work offline. The plugin has no telemetry an
 
 ## Roadmap
 
-The [macOS beta](https://github.com/Haoyu777777/research-library-workflow/releases/tag/0.6.1) is available by manual installation. Windows remains a preview. Automated tests run on Windows, but hands-on Obsidian and PDF++ validation is pending. See the [Windows checklist](CONTRIBUTING.md#windows-smoke-test), [Community Plugins checklist](BETA_CHECKLIST.md) and [changelog](CHANGELOG.md).
+The [macOS beta](https://github.com/Haoyu777777/research-library-workflow/releases/tag/0.6.2) is available by manual installation. Windows remains a preview. Automated tests run on Windows, but hands-on Obsidian and PDF++ validation is pending. See the [Windows checklist](CONTRIBUTING.md#windows-smoke-test), [Community Plugins checklist](BETA_CHECKLIST.md) and [changelog](CHANGELOG.md).
 
 ## Feedback and contributions
 
