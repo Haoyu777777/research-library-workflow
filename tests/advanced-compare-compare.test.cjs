@@ -37,3 +37,28 @@ test('a nested adaptation statement cannot reappear through the indexed statemen
  assert.equal(column(row,raw,g).Statement,'');
  assert.equal(column(row,raw,g,false,true).Statement,'');
 });
+test('direct comparison keeps headings under My work out of a checked source',()=>{
+ const raw=['## Statement','Even walks preserve $c$.','### Assumptions','Opposite colors.',
+  '### Proof','Pair edges.','## My work','My conjecture.',
+  '### Statement','One edge preserves $c$.','### Assumptions','Equal colors allowed.',
+  '### Conclusion','Try all walks.','### Proof','Still unproved.','## Source','Original passage'].join('\n');
+ const row={...e,m:{...e.m,result_usage:'direct',transcription_status:'checked'}};
+ const a=column(row,raw,g);
+ assert.equal(a.Statement,'Even walks preserve $c$.');
+ assert.equal(a.Assumptions,'Opposite colors.');
+ assert.equal(a.Proof,'Pair edges.');
+ assert.equal(a.Conclusion,'');
+ for(const text of ['My conjecture.','One edge preserves $c$.','Equal colors allowed.','Try all walks.','Still unproved.']){
+  assert.equal(a.Notes.split(text).length,2,text);
+ }
+ assert.doesNotMatch(a.Notes,/Pair edges|Original passage|Even walks/);
+});
+test('direct comparison never fills a missing source with a nested personal statement',()=>{
+ for(const parent of ['My work','Notes','My understanding','My thoughts']){
+  const raw='## '+parent+'\n### Statement\nMy draft\n### Hypotheses\nMaybe finite';
+  const a=column({...e,statement:'My draft'},raw,g);
+  assert.equal(a.Statement,'');
+  assert.equal(a.Assumptions,'');
+  assert.match(a.Notes,/My draft/);
+ }
+});

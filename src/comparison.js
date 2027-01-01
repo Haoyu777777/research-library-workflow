@@ -49,19 +49,19 @@ function workIndex(rows,entries){
  return rows;
 }
 function column(entry,raw,graph,draft=false,paired=false){
- const all=ResultLayout.sections(raw);
+ const all=ResultLayout.researchSections(raw);
  // Switching back to direct use retains the adaptation headings in the note.
  const adaptation=paired||entry.m.result_usage==='adaptation'||entry.proposedStatement||
   all.some(h=>/^(proposed statement|modified statement and assumptions|changed assumptions|proposed conclusion|proof changes|my proof or argument)$/i.test(h.title));
  const shared=draft||!adaptation;
- let inWork=false;
- const sections=shared?all:all.filter(h=>{
-  if(h.level===2)inWork=/^(my work|my thoughts|my understanding|notes|proposed statement|changed assumptions|proposed conclusion|proof changes|modified statement and assumptions|my proof or argument)$/i.test(h.title);
-  return !inWork;
- });
+ // Direct results can have a second Statement or Proof under My work.
+ // Only the draft column may draw mathematical rows from personal sections.
+ const sections=draft?all:all.filter(h=>!h.personal);
  const take=(...names)=>sections.filter(h=>names.includes(h.title.toLowerCase())).map(h=>h.text).filter(Boolean).join('\n\n');
- const text=take('statement','published statement')||(shared?entry.statement:'');
- const notes=take('my thoughts','notes','my understanding','my work');
+ const personalStatement=all.some(h=>h.personal&&/^(published )?statement$/i.test(h.title));
+ const text=take('statement','published statement')||(shared&&!personalStatement?entry.statement:'');
+ const notes=draft?take('my thoughts','notes','my understanding','my work'):
+  all.filter(h=>h.personal&&h.text).map(h=>h.parent?.personal?'**'+h.title+'**\n\n'+h.text:h.text).join('\n\n');
  return {
   'Statement':draft?take('proposed statement','modified statement and assumptions'):text,
   'Assumptions':draft?take('changed assumptions'):take('assumptions','hypotheses','assumptions and conventions'),

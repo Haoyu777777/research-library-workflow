@@ -303,7 +303,11 @@ async function queuedComment(nested=true,extension='md',restored=false){
  const raw=(text='Baseline')=>['---',JSON.stringify(m),'---','## My thoughts',text].join('\n');
  const disk={note:raw(),popup:'Independent PDF edit',writes:0,discarded:0};
  owner.data.annotationNoteBodies={[note.path]:disk.note};
- if(restored)owner.data.pendingCommentSync={[note.path]:1};
+ if(restored===true)owner.data.pendingCommentSync={[note.path]:1};
+ else if(restored){
+  owner.data=JSON.parse(restored.data);
+  disk.note=restored.note;disk.popup=restored.popup;
+ }
  const events=new Map();
  const on=(event,fn)=>{if(!events.has(event))events.set(event,[]);events.get(event).push(fn);};
  Object.assign(plugin,{loadData:async()=>owner.data,manifest:{id:'research-library-workflow'},
@@ -546,6 +550,113 @@ test('a returning note keeps its pre-edit popup comparison even when the metadat
   assert.match(r.problems[0],/changed separately/);
  }
  assert.equal(disk.writes,0);assert.equal(disk.popup,'Independently edited in the PDF');
+});
+// Restart without delivering a delete or create event to the old vault.
+async function restartComment(h,note=h.disk.note){
+ const restored=await queuedComment(true,'md',{data:JSON.stringify(h.owner.data),note,popup:h.disk.popup});
+ await restored.sync.remember(restored.note,restored.m,true);
+ return restored;
+}
+test('restart blocks stale or competing Markdown before any automatic or bulk PDF write',async()=>{
+ for(const replacement of ['Earlier copy','Competing version']){
+  const h=await matchedComment();
+  h.files.delete(h.paper.path);
+  await h.edit('First edit');
+  await h.fire('changed',h.note,h.disk.note,{frontmatter:h.m});
+  await h.edit('Latest queued proof');
+  assert.equal((await h.owner.syncPending()).blocked,1);
+  const next=await restartComment(h,h.disk.note.replace('Latest queued proof',replacement));
+  const {owner,disk,note}=next;
+  for(const result of [await owner.syncPending(),await owner.syncNow()]){
+   assert.equal(result.blocked,1);assert.equal(result.remaining,1);
+   assert.match(result.problems[0],/review/i);
+  }
+  assert.equal(disk.writes,0);assert.equal(disk.popup,h.disk.popup);
+  assert.equal(owner.data.pendingCommentInputs[note.path].queuedBody,h.disk.note);
+  // Neither reindexing nor a further edit to the replacement blesses it.
+  await next.edit('More competing work');
+  await next.fire('changed',note,disk.note,{frontmatter:next.m});
+  assert.equal((await owner.syncPending()).blocked,1);
+  const again=await restartComment(next);
+  assert.equal((await again.owner.syncNow()).blocked,1);
+  assert.equal(again.disk.writes,0);assert.equal(again.disk.popup,h.disk.popup);
+  assert.equal(again.owner.data.pendingCommentInputs[note.path].queuedBody,h.disk.note);
+ }
+});
+test('a restarted comment can be reviewed individually, cancelled, or resolved without losing the queued copy',async()=>{
+ for(const mode of ['cancel','review','restore','edit during review']){
+  const h=await matchedComment();
+  await h.edit('Saved proof');
+  const next=await restartComment(h,h.disk.note.replace('Saved proof','Other text'));
+  const {owner,disk,note}=next;
+  let shown=0;
+  owner.confirmCommentReplacement=async(file,popup,proposed,queued)=>{
+   shown++;assert.equal(file,note);assert.equal(popup,h.disk.popup);
+   assert.equal(proposed,'My thoughts\nOther text');assert.equal(queued,h.disk.note);
+   if(mode==='edit during review')await next.edit('Changed again');
+   return mode==='review'||mode==='edit during review';
+  };
+  assert.equal((await owner.syncNow()).blocked,1);assert.equal(shown,0);
+  if(mode==='restore')await next.edit('Saved proof');
+  const result=mode==='restore'?await owner.syncPending():await owner.syncNow(note.path);
+  const written=mode==='restore'||mode==='review';
+  assert.equal(shown,Number(mode!=='restore'));
+  assert.equal(result.remaining,Number(!written));
+  assert.equal(disk.writes,Number(written));
+  assert.equal(disk.popup,written?'My thoughts\n'+(mode==='restore'?'Saved proof':'Other text'):h.disk.popup);
+  if(!written)assert.equal(owner.data.pendingCommentInputs[note.path].queuedBody,h.disk.note);
+ }
+});
+test('an identical pending note after restart syncs once and retains protection against independent popup changes',async()=>{
+ for(const changed of [false,true]){
+  const h=await matchedComment();
+  await h.edit('Latest proof');
+  const {owner,disk}=await restartComment(h);
+  if(changed)disk.popup='Separate PDF edit';
+  const result=await owner.syncPending();
+  assert.equal(result.completed,Number(!changed));
+  assert.equal((await owner.syncNow()).remaining,Number(changed));
+  assert.equal(disk.writes,Number(!changed));
+  assert.equal(disk.popup,changed?'Separate PDF edit':'My thoughts\nLatest proof');
+ }
+});
+test('legacy queues use the cache saved before startup and stop if that copy is missing or different',async()=>{
+ for(const state of ['verified','stale','missing']){
+  const h=await matchedComment();
+  await h.edit('Original writing');
+  await h.fire('changed',h.note,h.disk.note,{frontmatter:h.m});
+  delete h.owner.data.pendingCommentInputs[h.note.path].queuedBody;
+  if(state==='missing')delete h.owner.data.annotationNoteBodies[h.note.path];
+  const next=await restartComment(h,state==='stale'?h.disk.note.replace('Original writing','Earlier writing'):h.disk.note);
+  const result=await next.owner.syncPending();
+  assert.equal(result.remaining,Number(state!=='verified'));
+  assert.equal(next.disk.writes,Number(state==='verified'));
+  if(state==='stale')assert.equal(next.owner.data.pendingCommentInputs[h.note.path].queuedBody,h.disk.note);
+ }
+});
+test('a rollback to the current PDF text still requires review before discarding saved work',async()=>{
+ const h=await matchedComment(),original=h.disk.note;
+ await h.edit('Still needed');
+ const next=await restartComment(h,original);
+ assert.equal((await next.owner.syncPending()).blocked,1);
+ let shown=0;
+ next.owner.confirmCommentReplacement=async(_,popup,proposed,queued)=>{
+  shown++;assert.equal(popup,proposed);assert.equal(queued,h.disk.note);return true;
+ };
+ assert.equal((await next.owner.syncNow(next.note.path)).remaining,0);
+ assert.equal(shown,1);assert.equal(next.disk.writes,0);
+});
+test('an offline retry can take a later edit once the saved revision is verified',async()=>{
+ const h=await matchedComment();
+ await h.edit('First');
+ const next=await restartComment(h);
+ next.files.delete(next.paper.path);
+ assert.equal((await next.owner.syncPending()).blocked,1);
+ await next.edit('Updated');
+ const again=await restartComment(next);
+ assert.equal((await again.owner.syncPending()).completed,1);
+ assert.equal(again.disk.popup,'My thoughts\nUpdated');
+ assert.equal(again.disk.writes,1);
 });
 test('a confirmed deletion releases a queued comment instead of scheduling its return',async()=>{
  const {owner,sync,files,note,disk,edit,fire}=await matchedComment();
