@@ -6,7 +6,7 @@ Suppose you wrote “by Lemma 4” in a proof last month. Which paper was it in?
 
 Research Library Workflow links a highlighted PDF passage to an editable Markdown result. You can keep the published statement beside your own version, record why you use it and follow those links in either direction through a proof map.
 
-**[Download 0.6.2 for macOS](https://github.com/Haoyu777777/research-library-workflow/releases/download/0.6.2/research-library-workflow-0.6.2-macos-beta.zip)** · [Install](#install) · [Upgrade](#upgrade) · [15-second demo](https://raw.githubusercontent.com/Haoyu777777/research-library-workflow/main/media/walkthrough.gif) · [Release notes](RELEASE_NOTES.md)
+**[Download 0.6.3 for macOS](https://github.com/Haoyu777777/research-library-workflow/releases/download/0.6.3/research-library-workflow-0.6.3-macos-beta.zip)** · [Install](#install) · [Upgrade](#upgrade) · [15-second demo](https://raw.githubusercontent.com/Haoyu777777/research-library-workflow/main/media/walkthrough.gif) · [Release notes](RELEASE_NOTES.md)
 
 **macOS beta** · Obsidian Desktop 1.12.7 or later · [PDF++](https://github.com/RyotaUshio/obsidian-pdf-plus) required · Manual installation · Windows preview
 
@@ -66,11 +66,11 @@ Open **Dependencies → Proof map → Needs review** to revisit unresolved steps
 
 The export saves `main.tex` and, when there are citations, `references.bib`. Review the source and compile with your own TeX installation. The plugin does not run a compiler.
 
-## What changed in 0.6.2
+## What changed in 0.6.3
 
-- **LaTeX.** Exports preserve notation such as `SL₂(𝔽ₚ)`, standalone `align`, `equation`, `gather` and `multline` blocks and their starred forms. Prose after the closing command is escaped. A heading such as **Proof** inside **My work** stays private by default.
-- **BibTeX.** Mathematical titles keep their capitalization and subscripts. Ambiguous author names stay intact for review. Conflicting arXiv categories prompt you to check the record.
-- **Review and sync.** Search and proof review now include assumptions saved under **Source**. A PDF comment update stays pending if its note is temporarily missing and can retry when the note returns.
+- **PDF comments.** If a passage is still loading, select it on one page and retry. When the command palette takes focus, the plugin remembers your selection for up to 15 seconds in that pane only.
+- **Paper titles.** Imported links, images and HTML appear as text in generated headings. Supported inline math such as `$SL_2(\mathbb{F}_p)$` still renders. Editing the bibliography keeps a heading you rewrote yourself.
+- **Pop-out windows.** Library views use the same styles as the main window. Closing a pop-out releases its menu listeners, and Escape in another window leaves your menu alone.
 
 [Full changelog](CHANGELOG.md) · [Citation guide](docs/Citations.md) · [Search and proof review](docs/Search%20and%20review.md)
 
@@ -79,7 +79,7 @@ The export saves `main.tex` and, when there are citations, `references.bib`. Rev
 Start in a new vault or a backed-up copy. Highlights and comments can change the PDF itself. Keep independent copies of important papers and drafts.
 
 1. In Obsidian, open **Settings → Community plugins**. Install and enable **PDF++**. We tested version 0.40.31. Enable native PDF editing in PDF++ to write highlights and comments.
-2. Close Obsidian. Extract the [macOS beta ZIP](https://github.com/Haoyu777777/research-library-workflow/releases/download/0.6.2/research-library-workflow-0.6.2-macos-beta.zip) and copy the included `research-library-workflow` folder into your vault’s `.obsidian/plugins/` folder. In Finder, press **⌘⇧.** to show hidden folders.
+2. Close Obsidian. Extract the [macOS beta ZIP](https://github.com/Haoyu777777/research-library-workflow/releases/download/0.6.3/research-library-workflow-0.6.3-macos-beta.zip) and copy the included `research-library-workflow` folder into your vault’s `.obsidian/plugins/` folder. In Finder, press **⌘⇧.** to show hidden folders.
 3. Reopen Obsidian and enable **Research Library Workflow** under **Community plugins**. To reopen setup later, press **⌘P** and run **Set up research library**.
 4. Choose a layout. You can have one research library per vault.
 
@@ -90,7 +90,7 @@ Start in a new vault or a backed-up copy. Highlights and comments can change the
 
 ## Upgrade
 
-Coming from 0.6.1 or another public release? Finish syncing and close the vault on every device. Back up the vault and save the previous plugin files.
+Coming from 0.6.2 or another public release? Finish syncing and close the vault on every device. Back up the vault and save the previous plugin files.
 
 1. Extract the new installer. Inside `.obsidian/plugins/research-library-workflow/`, replace **only** `main.js`, `manifest.json` and `styles.css`. Keep `data.json` and all recovery files.
 2. Open the vault on one Mac and choose **Back up and upgrade**. A verified upgrade backup is required even when regular backups are off.
@@ -118,7 +118,7 @@ Reading, writing, search and review work offline. The plugin has no telemetry an
 
 ## Roadmap
 
-The [macOS beta](https://github.com/Haoyu777777/research-library-workflow/releases/tag/0.6.2) is available by manual installation. Windows remains a preview. Automated tests run on Windows, but hands-on Obsidian and PDF++ validation is pending. See the [Windows checklist](CONTRIBUTING.md#windows-smoke-test), [Community Plugins checklist](BETA_CHECKLIST.md) and [changelog](CHANGELOG.md).
+The [macOS beta](https://github.com/Haoyu777777/research-library-workflow/releases/tag/0.6.3) is available by manual installation. Windows remains a preview. Automated tests run on Windows, but hands-on Obsidian and PDF++ validation is pending. See the [Windows checklist](CONTRIBUTING.md#windows-smoke-test), [Community Plugins checklist](BETA_CHECKLIST.md) and [changelog](CHANGELOG.md).
 
 ## Feedback and contributions
 

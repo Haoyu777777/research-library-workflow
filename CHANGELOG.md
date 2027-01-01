@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.6.3 — PDF comments, paper titles and pop-outs · macOS beta
+
+- Reject unavailable PDF pages and unresolved passages before writing a comment. Allow retry and keep recent selections local to their pane.
+- Reuse an existing comment for a repeated capture. Prevent simultaneous captures in different panes from returning the wrong note.
+- Escape imported Markdown and HTML in paper headings and template text. Preserve supported inline math and keep original metadata separate from its Markdown representation.
+- Recognize legacy and escaped generated titles during bibliography updates while leaving handwritten headings and notes intact.
+- Apply library styling to existing and new pop-outs. Release window-specific listeners, observers and menu state on close or unload. Follow buttons moved between windows.
+
 ## 0.6.2 — Mathematical exports and proof review · macOS beta
 
 - Preserve Unicode group notation and supported standalone LaTeX displays. Escape surrounding prose and leave unsupported nested environments and fenced examples as text.

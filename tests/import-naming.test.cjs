@@ -572,6 +572,179 @@ function reviewed(meta,bytes){
  for(const f of Object.values(fields))f.confirmed=true;
  return Review.receipt(fields,{fileHash:digest(bytes)});
 }
+const PaperLayout=require('../src/paper-layout');
+async function renderedPaper(title,{author=[{literal:'Rae Example'}],edition='Fictional edition',template=PaperLayout.template}={}){
+ const service=Object.create(PaperImport.prototype),file={path:'Templates/Paper note.md'};
+ service.app={vault:{read:async()=>template}};
+ service.ensureTemplate=async()=>file;
+ return service.paperBody({title,author,edition},'Fictional2024Paper');
+}
+function visibleMetadata(value){
+ const math=[];
+ const literal=value.replace(/(?<!\\)\$(?:\\.|[^$])*(?<!\\)\$/gu,source=>{
+  math.push(source);return '\u0000'+(math.length-1)+'\u0000';
+ });
+ return literal.replace(/&lt;/gu,'<').replace(/&gt;/gu,'>').replace(/&amp;/gu,'&')
+  .replace(/\\([\\`*_{}\[\]()#+.!|~+\-?:$^])/gu,'$1')
+  .replace(/\u0000(\d+)\u0000/gu,(_,index)=>math[Number(index)]);
+}
+test('paperBody keeps imported title metadata as one safe Markdown heading',async()=>{
+ const titles=[
+  'A Fictional Study of Graph Limits',
+  '日本語の架空論文 — Étude fictive',
+  'Erdős–Rényi graphs',
+  'SL₂(𝔽ₚ) and ℤₚ',
+  String.raw`$SL_2(\mathbb{F}_p)$`,
+  '$x_1^2 + y_2^2$',
+  String.raw`$\frac{x_1}{y^2}+\sqrt{n}$`,
+  'Mathematical intervals [0,1]',
+  'https://example.invalid/fictional-paper',
+  'Underscores_like_this, *asterisks*, and `ticks`',
+  'Literal \\alpha and C:\\fictional\\path',
+  '![fictional](https://example.invalid/paper.png)',
+  '![[Fictional image]] and [[Fictional paper|label]]',
+  '[Fictional link](https://example.invalid/paper) <img src="https://example.invalid/paper.png">',
+  '$[Fictional link](https://example.invalid/paper)$ and $\\href{https://example.invalid}{link}$',
+  'Line one\r\n# Injected heading\n```js\rInjected prose\u0085Injected separator\u2028End\u2029',
+  'Mix $x_1^2$ with **bold**, ![image](https://example.invalid/x.png), and <b>HTML</b>'
+ ];
+ for(const title of titles){
+  const body=await renderedPaper(title),heading=body.split(/\r?\n/).find(line=>line.startsWith('# '));
+  assert(heading,JSON.stringify(title));
+  assert.equal(visibleMetadata(heading.slice(2)),title.replace(/[\r\n\u000B\f\u0085\u2028\u2029]+/gu,' '),JSON.stringify(title));
+  assert.equal(body.split(/\r?\n/).filter(line=>/^#\s/.test(line)).length,1,JSON.stringify(title));
+  assert.equal(body.split(/\r?\n/).filter(line=>/^#{3,}`/.test(line)).length,0,JSON.stringify(title));
+  assert.equal(body.split(/\r?\n/).filter(line=>/^```/.test(line)).length,4,JSON.stringify(title));
+  assert.doesNotMatch(heading,/(?<!\\)!\[|(?<!\\)\[\[|(?<!\\)\[[^\]]+\]\(/,JSON.stringify(title));
+  assert.doesNotMatch(heading,/(?<!\\)\bhttps?:\/\//iu,JSON.stringify(title));
+  assert.doesNotMatch(heading,/(?<!\\)<\/?[A-Za-z!]/,JSON.stringify(title));
+ }
+ const unicode=await renderedPaper(titles[3]);
+ assert.match(unicode,/# SL₂\\\(𝔽ₚ\\\) and ℤₚ/);
+ const latex=await renderedPaper(titles[4]);
+ assert.equal(latex.split('\n')[0],'# '+titles[4]);
+ const subscripts=await renderedPaper(titles[5]);
+ assert.equal(subscripts.split('\n')[0],'# '+titles[5]);
+ assert.equal((await renderedPaper(titles[6])).split('\n')[0],'# '+titles[6]);
+ assert.equal(PaperLayout.bibtex(await renderedPaper(titles[10])),PaperImport.bibtex({title:titles[10],author:[{literal:'Rae Example'}],edition:'Fictional edition'},'Fictional2024Paper'));
+ const mixed=await renderedPaper(titles.at(-1));
+ assert(mixed.includes('$x_1^2$'));
+ assert.doesNotMatch(mixed.split(/\r?\n/).find(line=>line.startsWith('# ')),/(?<!\\)\*\*|(?<!\\)<b>/);
+});
+test('the paper heading retains ordinary inline mathematics, independently of the BibTeX copy',async()=>{
+ for(const expression of [
+  '$a/b$', '$x<y$', '$x>0$', '$|G|$', '$n!$', '$T^*$', '$[0,1]$', '$x^2+y^2=z^2$',
+  String.raw`$\binom{n}{k}$`,String.raw`$\lVert x\rVert_2$`,String.raw`$G/H \cong K$`,
+  String.raw`$\{x\in\mathbb{R}:x>0\}$`,String.raw`$SL_2(\mathbb{F}_p)$`
+ ]){
+  const title='On '+expression+' and $y_2$';
+  assert.equal((await renderedPaper(title)).split('\n')[0],'# '+title);
+ }
+});
+test('non-math dollars and rejected commands cannot swallow subsequent safe math',async()=>{
+ for(const prefix of ['Cost $5 and ', '$$display$$ then ', '$unterminated ', String.raw`\$5 plus `,
+  String.raw`$\href{https://example.invalid}{x}$ `, '$<img src=x>$ ', '$![[cover]]$ ', '$![t](u)$ ']){
+  const heading=(await renderedPaper(prefix+'$x_1$')).split('\n')[0];
+  assert(heading.endsWith('$x_1$'),heading);
+  assert.equal(heading.match(/(?<!\\)\$/g)?.length,2,heading);
+  assert.doesNotMatch(heading,/https?:\/\/|<img|\[\[|!\[/i);
+ }
+});
+test('Obsidian comment, highlighting and block ID markers stay literal in metadata',async()=>{
+ const heading=(await renderedPaper('==claim== %%hidden%% ^anchor')).split('\n')[0];
+ assert.doesNotMatch(heading,/==|%%| \^anchor$/);
+ assert.match(heading,/claim.*hidden.*anchor/);
+});
+test('legacy title matching respects CRLF, prevents partial matches and preserves the rest of the note',()=>{
+ const title='Orbit [0,1]\nSecond line',tail='\r\n\r\n## Notes\r\nKeep [[this]] exactly.\r\n';
+ const body='\r\n# '+title.replace('\n','\r\n')+tail;
+ assert.equal(PaperLayout.updateGeneratedTitle(body,title,'Revised $x_2$'),'\r\n# Revised $x_2$'+tail);
+ const padded='# Legacy [0,1]  '+tail;
+ assert.equal(PaperLayout.updateGeneratedTitle(padded,'Legacy [0,1]','New'),'# New'+tail);
+ const unchanged='# Plain title  '+tail;
+ assert.equal(PaperLayout.updateGeneratedTitle(unchanged,'Plain title','Plain title'),unchanged);
+ const edited=body.replace('Second line','Second line with notes');
+ assert.equal(PaperLayout.updateGeneratedTitle(edited,title,'New'),edited);
+});
+test('renderTemplate protects metadata placeholders but preserves custom Markdown and BibTeX',()=>{
+ const bibtex='@article{FictionalKey,\n  title = {Fictional \\{title\\}},\n  author = {Example, Rae}\n}';
+ const template='# {{title}}\n\nAuthors: {{authors}}\n\nEdition: {{edition}}\n\n## Handwritten section\n\n[Personal link](https://example.invalid/notes)\n\n```research-library\npaper\n```\n\n```research-library\npaper-annotations\n```\n\n```bibtex\n{{bibtex}}\n```';
+ const rendered=PaperLayout.renderTemplate(template,{
+  title:'A title\n# injected ![[image]]',
+  authors:'Rae **Example**\n<img src="https://example.invalid/a.png">',
+  edition:'Edition `one`\n## injected',
+  bibtex
+ });
+ assert.match(rendered,/## Handwritten section/);
+ assert.match(rendered,/\[Personal link\]\(https:\/\/example\.invalid\/notes\)/);
+ assert(rendered.includes(bibtex));
+ assert.equal(rendered.split(/\r?\n/).filter(line=>/^#\s/.test(line)).length,1);
+ assert.equal(rendered.split(/\r?\n/).filter(line=>/^## injected$/.test(line)).length,0);
+ assert.doesNotMatch(rendered,/(?<!\\)!\[\[image\]\]/);
+ assert.doesNotMatch(rendered,/(?<!\\)<img src=/);
+});
+test('bibliography updates replace only old generated headings and retain semantic metadata and notes',async()=>{
+ async function update({title,headingTitle,priorTitle='![Fictional image](https://example.invalid/old.png)',repeat=false}){
+  const {service,vault,put,pdf,reference}=importFixture(),bytes=Buffer.from('fictional PDF');
+  put(pdf,bytes);
+  const old={id:'FictionalKey',citekey:'FictionalKey',title:priorTitle,author:[{literal:'Rae Example'}],
+   source_pdf:pdf,source_sha256:digest(bytes),record_kind:'reading',bibliography_version:1,
+   attachment:['[['+pdf+']]'],issued:{'date-parts':[[2024]]},pdf_version:'Fictional edition'};
+  let text='---\n'+JSON.stringify(old)+'\n---\n\n# '+headingTitle+
+   '\n\n## My notes\n\nPreserve this personal note.\n\n## Reference details\n\n```bibtex\n@article{FictionalKey,\n  title = {Old semantic title}\n}\n```\n';
+  const file=put(reference,text),meta={title,author:old.author,year:'2024',yearKind:'publication',
+   edition:'Fictional edition',recordKind:'reading'};
+  vault.read=async()=>text;
+  vault.process=async(_,change)=>{text=change(text);};
+  service.plugin.fields=()=>{
+   const raw=text.match(/^---\n([\s\S]*?)\n---/)[1];
+   if(raw.trimStart().startsWith('{'))return JSON.parse(raw);
+   return Object.fromEntries(raw.split('\n').map(line=>{
+    const split=line.indexOf(': ');return [line.slice(0,split),JSON.parse(line.slice(split+2))];
+   }));
+  };
+  service.plugin.searchReview={indexFile(){}};
+  const save=async()=>{
+   const request={reference:file,expectedRaw:text,expectedHash:digest(bytes),
+    meta:{...meta,importReview:reviewed(meta,bytes)}};
+   await service.updateBibliography(request);
+  };
+  await save();
+  const firstHeading=text.split(/\r?\n/).find(line=>line.startsWith('# '));
+  if(repeat){
+   const front=text.match(/^---\n[\s\S]*?\n---\n\n/)[0],body=text.slice(front.length);
+   text='---\n'+JSON.stringify(service.plugin.fields(file))+'\n---\n\n'+body;
+   await save();assert.equal(text.split(/\r?\n/).find(line=>line.startsWith('# ')),firstHeading);
+  }
+  return {text,firstHeading,saved:service.plugin.fields(file)};
+ }
+ const manual=await update({title:'Legacy [[paper]]',priorTitle:'Legacy [[paper]]',headingTitle:'My reading notes'});
+ assert.equal(manual.firstHeading,'# My reading notes');
+ const unchanged='![Fictional image](https://example.invalid/old.png)';
+ const refreshed=await update({title:unchanged,headingTitle:unchanged,repeat:true});
+ assert.equal(refreshed.firstHeading,PaperLayout.renderTemplate('# {{title}}',{title:unchanged}));
+ assert.equal(refreshed.saved.title,unchanged);
+ const escapedOld=PaperLayout.renderTemplate('# {{title}}',{title:'![Fictional image](https://example.invalid/old.png)'}).slice(2);
+ for(const {headingTitle,priorTitle,manualHeading} of [
+  {headingTitle:'![Fictional image](https://example.invalid/old.png)'},
+  {headingTitle:escapedOld},
+  {headingTitle:'Legacy title\n# old injected heading',priorTitle:'Legacy title\n# old injected heading'},
+  {headingTitle:'A heading edited by the reader',manualHeading:true}
+ ]){
+  const nextTitle='New $x_1^2$ title with [[fictional target]]';
+  const result=await update({title:nextTitle,headingTitle,priorTitle,repeat:true});
+  if(manualHeading)assert.equal(result.firstHeading,'# A heading edited by the reader');
+  else{
+   assert.equal(result.firstHeading,PaperLayout.renderTemplate('# {{title}}',{title:nextTitle}));
+   assert.doesNotMatch(result.firstHeading,/(?<!\\)!\[|(?<!\\)\[\[|(?<!\\)\[[^\]]+\]\(/);
+  }
+  assert.equal(result.saved.title,nextTitle);
+  assert.equal(result.saved.citekey,'FictionalKey');
+  assert.deepEqual(result.saved.attachment,['[[Papers/Example.pdf]]']);
+  assert.match(result.text,/Preserve this personal note\./);
+  assert(PaperLayout.bibtex(result.text).includes('title = {'+nextTitle+'}'));
+ }
+});
 test('first-page DOI suggestions strip prose punctuation but preserve balanced suffixes',()=>{
  const detect=PaperImport.pageIdentifier;
  assert.equal(detect('See [10.1234/cloud(3)].,;:'),'10.1234/cloud(3)');

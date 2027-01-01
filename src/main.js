@@ -17,6 +17,7 @@ const ResearchLinks=require('./research-links');
 const CitationLocator=require('./citation-locator');
 const StableNoteView=require('./stable-note-view');
 const ActionMenus=require('./action-menus');
+const installUiStyle=require('./ui-style');
 const { Plugin, Modal, Menu, Setting, Notice, MarkdownRenderChild, loadPdfJs, normalizePath, setIcon, parseYaml } = require('obsidian');
 const AnnotationWorkflow = require('./annotations');
 const PdfAnnotations = require('./pdf-annotations');
@@ -92,8 +93,8 @@ module.exports=class ResearchLibrary extends Plugin {
   }
   saveData(data){return this.storage().save(data);}
   async onload(){
-    document.body.addClass('research-library-ui');
-    this.register(()=>{this.disposed=true;document.body.removeClass('research-library-ui');});
+    this.register(()=>{this.disposed=true;});
+    installUiStyle(this);
     StableNoteView.trackTitles(this);
     ReadingPanes.install(this);
     TexExport.install(this);

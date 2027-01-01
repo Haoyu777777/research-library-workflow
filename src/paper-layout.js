@@ -1,6 +1,57 @@
 const yamlHeader=require('./front-matter');
 // Plain Markdown layout shared by existing paper notes and future imports.
 const cleanName=s=>String(s||'').trim().toLowerCase();
+// Imported metadata is prose, except for a restricted subset of inline TeX.
+// Do not pass arbitrary MathJax commands, HTML or link syntax through this path.
+const mathCommands=new Set(`
+ alpha beta gamma delta epsilon varepsilon zeta eta theta vartheta iota kappa lambda mu nu xi pi varpi rho varrho sigma varsigma tau upsilon phi varphi chi psi omega
+ Gamma Delta Theta Lambda Xi Pi Sigma Upsilon Phi Psi Omega
+ mathbb mathcal mathfrak mathbf mathrm mathsf mathit boldsymbol operatorname text
+ left right langle rangle lvert rvert vert lVert rVert Vert lceil rceil lfloor rfloor mid
+ in notin subset subseteq supset supseteq cup cap setminus emptyset varnothing
+ times cdot pm mp div circ otimes oplus le leq ge geq neq ne approx sim simeq equiv cong
+ to mapsto rightarrow leftarrow Rightarrow Leftrightarrow iff forall exists
+ infty partial nabla sum prod int lim log exp sin cos tan det dim ker hom ell min max
+ sqrt frac dfrac tfrac binom overline underline bar vec hat widehat tilde widetilde
+ dots ldots cdots quad qquad
+`.trim().split(/\s+/));
+function safeMath(value){
+ if(!value||value.trim()!==value)return false;
+ if(/<[^<>]*>|:\/\/|www\.|!\[|\[\[|\]\]|\]\s*[(\[]|==|%%/iu.test(value))return false;
+ let depth=0;
+ for(const [token] of value.matchAll(/\\(?:[A-Za-z]+|.)|./gu)){
+  if(token.startsWith('\\')){
+   const command=token.slice(1);
+   if(!mathCommands.has(command)&&!(command.length===1&&'{}_,;:!| %#$&'.includes(command)))return false;
+  }else if(token==='{')depth++;
+  else if(token==='}'){if(--depth<0)return false;}
+  else if(!/^[\p{L}\p{M}\p{N}\p{Sm} .,:;()[\]_^'’!*\/-]$/u.test(token))return false;
+ }
+ return depth===0;
+}
+function literalText(value){
+ return value.replace(/&/gu,'&amp;').replace(/</gu,'&lt;').replace(/>/gu,'&gt;')
+  .replace(/[\\`*_{}\[\]()#.!|~+\-?:$^]/gu,char=>'\\'+char)
+  // Obsidian interprets paired equals and percent signs before rendering prose.
+  .replace(/={2,}|%{2,}/gu,run=>(run[0]==='='?'&#61;':'&#37;').repeat(run.length));
+}
+function metadataText(value){
+ const source=String(value??'').replace(/[\r\n\u000B\f\u0085\u2028\u2029]+/gu,' ');
+ const segments=[];
+ let offset=0,open=-1;
+ // Skip escaped dollars. A display delimiter or an unmatched currency sign
+ // should not prevent a later, independent inline formula from being read.
+ for(const {0:token,index} of source.matchAll(/\\.|\$+/gu)){
+  if(token.startsWith('\\'))continue;
+  if(token!=='$'){open=-1;continue;}
+  if(open!==-1&&safeMath(source.slice(open+1,index))){
+   segments.push(literalText(source.slice(offset,open)),source.slice(open,index+1));
+   offset=index+1;open=-1;
+  }else open=index;
+ }
+ segments.push(literalText(source.slice(offset)));
+ return segments.join('');
+}
 function bibtexBlocks(text){
  const lines=String(text).split('\n'),blocks=[];let offset=0;
  for(let i=0;i<lines.length;i++){
@@ -73,6 +124,38 @@ function compact(raw){
  if(bibtex(next)!==blocks[0].bib)throw Error('The citation entry changed during layout migration.');
  return next;
 }
-function renderTemplate(template,values){return template.replace(/\{\{(\w+)\}\}/g,(match,key,offset)=>{if(!(key in values))throw Error('Unknown paper-template field: '+key);const prefix=template.slice(template.lastIndexOf('\n',offset)+1,offset).match(/^\s*> ?/)?.[0]||'';return prefix?String(values[key]).replace(/\n/g,'\n'+prefix):values[key];});}
+function renderTemplate(template,values){
+ return template.replace(/\{\{(\w+)\}\}/g,(match,key,offset)=>{
+  if(!Object.hasOwn(values,key))throw Error('Unknown paper-template field: '+key);
+  if(key==='title'||key==='authors'||key==='edition')return metadataText(values[key]);
+  const prefix=template.slice(template.lastIndexOf('\n',offset)+1,offset).match(/^\s*> ?/)?.[0]||'';
+  return prefix?String(values[key]).replace(/\n/g,'\n'+prefix):values[key];
+ });
+}
+function lineBreakLength(text,index){return text.startsWith('\r\n',index)?2:/[\r\n\u000B\f\u0085\u2028\u2029]/u.test(text[index]||'')?1:0;}
+function legacyTitleLength(body,start,title){
+ const old=String(title??'').trim();let i=start,j=0;
+ while(j<old.length){
+  const oldBreak=lineBreakLength(old,j),bodyBreak=lineBreakLength(body,i);
+  if(oldBreak||bodyBreak){if(!oldBreak||!bodyBreak)return;i+=bodyBreak;j+=oldBreak;continue;}
+  if(body[i]!==old[j])return;
+  i++;j++;
+ }
+ if(i<body.length&&!lineBreakLength(body,i))return;
+ return i-start;
+}
+function updateGeneratedTitle(body,oldTitle,newTitle){
+ body=String(body);
+ const match=body.match(/^((?:\r?\n)*)# /);
+ if(!match||typeof oldTitle!=='string'||!oldTitle.trim())return body;
+ const start=match[0].length,line=body.slice(start).match(/^[^\r\n]+/)?.[0]||'';
+ // Match the single-line heading used now or an exact legacy title. Never
+ // replace a partial heading, and preserve spacing on an unchanged safe heading.
+ const rendered=line.trim()===metadataText(oldTitle).trim();
+ if(rendered&&oldTitle===newTitle)return body;
+ const titleLength=rendered||line.trim()===oldTitle?line.length:legacyTitleLength(body,start,oldTitle);
+ if(titleLength===undefined)return body;
+ return body.slice(0,start)+metadataText(newTitle)+body.slice(start+titleLength);
+}
 const template='# {{title}}\n\n```research-library\npaper\n```\n\n## Notes\n\n## Annotations\n\n'+managed+'\n\n## Reference details\n\n'+reference('```bibtex\n{{bibtex}}\n```')+'\n';
-module.exports={upsertBibtex,bibtexBlocks,bibtex,replaceBibtex,referenceBlocks,withoutReference,sections,compact,renderTemplate,template};
+module.exports={upsertBibtex,bibtexBlocks,bibtex,replaceBibtex,referenceBlocks,withoutReference,sections,compact,renderTemplate,updateGeneratedTitle,template};

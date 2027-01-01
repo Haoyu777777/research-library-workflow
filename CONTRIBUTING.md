@@ -22,7 +22,7 @@ The build produces `main.js`, `manifest.json` and `styles.css` under `dist/`. Th
 
 For a release candidate, run `python3 -B scripts/package.py` in a clean copy on a filesystem that supports hard links. This creates separate installation and source archives under `packages/`. Identical files are reused. A differing file with the same name stops packaging. Preserve earlier archives. GitHub presentation images and local test vaults stay outside both archives.
 
-Use the version from `manifest.json`. Packaging writes a matching `SHA256SUMS.txt` file beside the two ZIPs under `packages/`. On macOS, run `shasum -a 256 -c research-library-workflow-0.6.2-SHA256SUMS.txt` in that directory. On Windows, compare the output of `Get-FileHash -Algorithm SHA256 -Path .\research-library-workflow-0.6.2-*.zip` with the two entries. Stop if either digest differs.
+Use the version from `manifest.json`. Packaging writes a matching `SHA256SUMS.txt` file beside the two ZIPs under `packages/`. On macOS, run `shasum -a 256 -c research-library-workflow-0.6.3-SHA256SUMS.txt` in that directory. On Windows, compare the output of `Get-FileHash -Algorithm SHA256 -Path .\research-library-workflow-0.6.3-*.zip` with the two entries. Stop if either digest differs.
 
 Install the desktop ZIP in a disposable vault. For an upgrade, preserve the plugin directory and replace only its three distribution files. Keep development vaults, recovery archives and local settings out of release assets.
 
@@ -48,7 +48,7 @@ Use a disposable vault with fictional root files such as `Home.md`, `Projects/Re
 Use an empty local vault and a fictional paper. The Windows CI job exercises filesystem and backup operations. Check Obsidian and PDF++ by hand before relying on the preview.
 
 1. Follow the [installation steps](README.md#install). Reopen the vault and confirm Home and Help load.
-2. Import two copies with similar names. Check that the second copy cannot overwrite the first. Select a passage, press **Ctrl+Shift+M**, write a comment and follow its link back to the PDF. Reopen the vault to check persistence.
+2. Import two copies with similar names. Check that the second copy cannot overwrite the first. Select a passage, choose **Add comment** in the PDF toolbar, write a comment and follow its link back to the PDF. Reopen the vault to check persistence.
 3. Save a LaTeX export. Right-click its folder under **Exports**, choose **Edit LaTeX**, edit the source, press **Ctrl+S** and choose **Show in File Explorer**. Confirm the saved text changed. The built-in compiler controls should be absent.
 4. Enable local backups, run **Create a local library backup** from the command palette and extract the ZIP into a separate directory. Check the comment, original PDF and plugin settings. Follow the [upgrade and rollback checks](GUIDE.md#upgrading-a-public-installation) on a disposable copy.
 

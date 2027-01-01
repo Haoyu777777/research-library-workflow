@@ -132,6 +132,7 @@ SOURCES = (
     'src/tex-format.js',
     'src/tex-names.js',
     'src/transcription.js',
+    'src/ui-style.js',
     'src/upgrade.js',
     'src/workspace-events.js',
     'src/quick-note.js',

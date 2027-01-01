@@ -66,9 +66,11 @@ module.exports=class HighlightEditing{
  pendingFor(note){return Object.values(this.operations).find(op=>op.note===note.path)||null;}
  async recoverAll(notify=false){let completed=0,blocked=0;for(const op of Object.values(this.operations)){if(this.flow.closed)break;if(!this.validOperation(op))continue;try{await (this.queue=(this.queue||Promise.resolve()).catch(()=>{}).then(()=>this.finishOperation(op)));completed++;}catch{blocked++;}}if(notify)new Notice(blocked?'Highlight update paused. Restore its source or retry after resolving the problem.':completed?'Highlight updates finished.':'No pending highlight updates.');return {completed,blocked};}
  activeSelection(){
-  const selected=this.flow.readSelection();if(selected)return selected;
-  const recent=this.flow.lastSelection;
-  return recent&&Date.now()-recent.at<15000&&this.flow.activePdf()?.view.file===recent.file?recent:null;
+  const leaf=this.flow.activePdf();if(!leaf)return null;
+  const selected=this.flow.readSelection(leaf);if(selected)return selected;
+  if(this.flow.hasPendingPassageSelection(leaf))return null;
+  const recent=this.flow.recentSelection(leaf);
+  return recent&&this.flow.validPage(recent.page,this.flow.pdfViewer(leaf))?recent:null;
  }
  async choose(selection=this.activeSelection()){
   if(!selection?.rects?.length)throw Error('Select the full passage in the PDF, including the highlight you want to extend.');

@@ -988,9 +988,7 @@ module.exports=class PaperImport {
    // Source IDs, citation aliases, memberships and personal Markdown are retained verbatim.
    const generated=this.bibtexForRecord(next);
    written=libraryWrites.rewriteHeader(original,fm(next),(body,eol)=>{
-    if(old.title&&old.title!==meta.title){
-     body=body.replace(/^((?:\r?\n)*)# ([^\r\n]+)/,(heading,space,title)=>title.trim()===old.title?space+'# '+meta.title:heading);
-    }
+    if(old.title)body=PaperLayout.updateGeneratedTitle(body,old.title,meta.title);
     return PaperLayout.upsertBibtex(body,generated,eol);
    });
    await libraryWrites(this.plugin).replace(reference,original,written);changed=true;for(let i=0;i<80;i++){const cached=this.plugin.fields(reference);if(Object.entries(next).every(([k,v])=>JSON.stringify(cached[k])===JSON.stringify(v)))break;await new Promise(r=>setTimeout(r,50));}

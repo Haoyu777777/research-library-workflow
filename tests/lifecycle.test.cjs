@@ -1,5 +1,5 @@
 const test=require('node:test'),assert=require('node:assert/strict'),Module=require('node:module');
-const native=Module._load,obsidian=new Proxy({},{get:()=>class{}});
+const native=Module._load,obsidian=new Proxy({},{get:(_,key)=>key==='setIcon'?()=>{}:class{}});
 Module._load=function(id,...args){return id==='obsidian'?obsidian:native.call(this,id,...args);};
 const Core=require('../src/main'),Entry=require('../src/entry'),Reading=require('../src/reading-progress');
 const Search=require('../src/search-review'),Import=require('../src/paper-import'),Annotations=require('../src/annotations');
@@ -134,10 +134,264 @@ test('PDF selections come from their own pane and never from another window disp
  p.app.vault.getAbstractFileByPath=()=>file;
  p.app.plugins={plugins:{'pdf-plus':{lib:{copyLink:{getPageAndTextRangeFromSelection:()=>({selection:[1,2,3,4]})}}}}};
  const flow=new Annotations(p);flow.selectionRects=()=>[[1,2,3,4]];
+ const HighlightEditing=require('../src/highlight-editing');
  assert.equal(flow.readSelection()?.text,'日月山川');
+ assert.equal(new HighlightEditing(flow).activeSelection()?.text,'日月山川');
  assert.equal(flow.readSelection(pop)?.page,3);assert.equal(flow.readSelection(main)?.page,1);
  pop.view.containerEl.ownerDocument.defaultView.getSelection=()=>null;
  assert.equal(flow.readSelection(pop),null);assert.equal(flow.readSelection(),null);
+});
+test('PDF capture retries safely until its viewer and current page are ready',async t=>{
+ browser(t);
+ const {p}=fixture(),file={path:'Papers/Orbit.pdf',extension:'pdf'},w=p.app.workspace;
+ const leaf={view:{file,getViewType:()=> 'pdf',containerEl:{ownerDocument:{defaultView:{getSelection:()=>null}},contains:()=>false}}};
+ w.activeLeaf=leaf;w.getLeavesOfType=()=>[leaf];p.app.vault.getAbstractFileByPath=path=>path===file.path?file:null;
+ const flow=new Annotations(p),calls=[];
+ flow.annotations=()=>[];
+ p.pdfAnnotations.versionFor=async()=>{calls.push('version');return 'edition';};
+ p.pdfAnnotations.ensure=async()=>calls.push('pdf write');
+ p.pdfAnnotations.deletions.remember=async()=>calls.push('pending operation');
+ p.app.fileManager={processFrontMatter:async()=>calls.push('metadata')};
+ p.app.vault.create=async()=>calls.push('note');
+ p.app.vault.modifyBinary=async()=>calls.push('excerpt');
+ for(const viewer of [undefined,{}, {child:{}}, {child:{pdfViewer:{}}}, {child:{pdfViewer:{pdfViewer:{}}}}]){
+  leaf.view.viewer=viewer;
+  await assert.rejects(flow.capture(),/PDF is still loading/i);
+ }
+ assert.equal(flow.inFlight,null);
+ assert.deepEqual(calls,[]);
+});
+test('PDF capture rejects invalid and out-of-range current pages before side effects',async t=>{
+ browser(t);
+ const {p}=fixture(),file={path:'Papers/Orbit.pdf',extension:'pdf'},w=p.app.workspace;
+ const leaf={view:{file,getViewType:()=> 'pdf',containerEl:{ownerDocument:{defaultView:{getSelection:()=>null}},contains:()=>false}}};
+ w.activeLeaf=leaf;w.getLeavesOfType=()=>[leaf];p.app.vault.getAbstractFileByPath=path=>path===file.path?file:null;
+ const flow=new Annotations(p),calls=[];
+ flow.annotations=()=>[];
+ p.pdfAnnotations.versionFor=async()=>{calls.push('version');return 'edition';};
+ p.pdfAnnotations.ensure=async()=>calls.push('pdf write');
+ p.pdfAnnotations.deletions.remember=async()=>calls.push('pending operation');
+ p.app.fileManager={processFrontMatter:async()=>calls.push('metadata')};
+ p.app.vault.create=async()=>calls.push('note');
+ p.app.vault.modifyBinary=async()=>calls.push('excerpt');
+ for(const page of [undefined,null,0,-1,1.5,NaN,6]){
+  leaf.view.viewer={child:{pdfViewer:{pdfViewer:{currentPageNumber:page,pagesCount:5}}}};
+  await assert.rejects(flow.capture(),/PDF is still loading/i);
+ }
+ assert.deepEqual(calls,[]);
+});
+test('A pending passage selection does not fall back to a page comment while PDF++ initializes',async t=>{
+ browser(t);
+ const {p}=fixture(),file={path:'Papers/Orbit.pdf',extension:'pdf'},w=p.app.workspace;
+ const page={nodeType:1,dataset:{pageNumber:'2'},closest:()=>page},otherPage={nodeType:1,dataset:{pageNumber:'3'},closest:()=>otherPage};
+ const selected={anchorNode:page,focusNode:page,rangeCount:1,isCollapsed:false,toString:()=> 'Passage',getRangeAt:()=>({})};
+ const leaf={view:{file,getViewType:()=> 'pdf',containerEl:{ownerDocument:{defaultView:{getSelection:()=>selected}},contains:el=>el===page||el===otherPage},
+  viewer:{child:{pdfViewer:{pdfViewer:{currentPageNumber:2,pagesCount:5}}}}}};
+ w.activeLeaf=leaf;w.getLeavesOfType=()=>[leaf];p.app.vault.getAbstractFileByPath=path=>path===file.path?file:null;
+ p.app.plugins={plugins:{'pdf-plus':{lib:{copyLink:{getPageAndTextRangeFromSelection:()=>({selection:[1,2,3,4]})}}}}};
+ const flow=new Annotations(p),calls=[];
+ flow.selectionRects=()=>[[1,2,3,4]];flow.annotations=()=>[];
+ p.pdfAnnotations.versionFor=async()=>{calls.push('version');return 'edition';};
+ assert.equal(flow.readSelection(),null);
+ await assert.rejects(flow.capture(),/PDF is still loading/i);
+ selected.focusNode=otherPage;
+ assert.equal(flow.readSelection(),null);
+ await assert.rejects(flow.capture(),/PDF is still loading/i);
+ assert.deepEqual(calls,[]);
+});
+test('Current-page comments and explicit capture sources still use valid pages',async t=>{
+ browser(t);
+ const {p}=fixture(),file={path:'Papers/Orbit.pdf',extension:'pdf'},w=p.app.workspace,note={path:'Annotations/existing.md'};
+ const leaf={view:{file,getViewType:()=> 'pdf',containerEl:{ownerDocument:{defaultView:{getSelection:()=>null}},contains:()=>false},
+  viewer:{child:{pdfViewer:{pdfViewer:{currentPageNumber:3,pagesCount:8}}}}}};
+ w.activeLeaf=leaf;w.getLeavesOfType=()=>[leaf];p.app.vault.getAbstractFileByPath=path=>path===file.path?file:path===note.path?note:null;
+ const flow=new Annotations(p),captured=[];let versionCalls=0;
+ flow.editingIssue=()=> '';
+ const setExisting=async sourceLink=>{
+  const key=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(`edition:${sourceLink}`)))).map(x=>x.toString(16).padStart(2,'0')).join('');
+  flow.annotations=()=>[note];p.fields=()=>({capture_key:key});
+  p.pdfAnnotations.versionFor=async()=>{versionCalls++;return 'edition';};
+  p.pdfAnnotations.backfill=async()=>captured.push('backfill');
+  flow.openForWriting=async()=>captured.push('open');
+ };
+ flow.activePdf=()=>leaf;
+ await setExisting('Papers/Orbit.pdf#page=3');
+ await flow.capture();
+ assert.deepEqual(captured,['backfill','open']);
+ captured.length=0;
+ leaf.view.viewer=undefined;
+ await setExisting('Papers/Orbit.pdf#page=4&selection=1,2,3,4');
+ await flow.capture({file,page:4,rect:[1,2,3,4],rects:[[1,2,3,4]],text:'A passage',sourceLink:'Papers/Orbit.pdf#page=4&selection=1,2,3,4'});
+ assert.deepEqual(captured,['backfill','open']);
+ captured.length=0;leaf.view.viewer={child:{pdfViewer:{pdfViewer:{pagesCount:8}}}};
+ await assert.rejects(flow.capture({file,page:9,rect:null,text:'',sourceLink:'Papers/Orbit.pdf#page=9'}),/page is unavailable/i);
+ assert.deepEqual(captured,[]);assert.equal(versionCalls,2);
+});
+test('Retry after PDF loading succeeds once and releases the in-flight capture',async t=>{
+ browser(t);
+ const {p}=fixture(),file={path:'Papers/Orbit.pdf',extension:'pdf'},w=p.app.workspace,note={path:'Annotations/existing.md'};
+ const leaf={view:{file,getViewType:()=> 'pdf',containerEl:{ownerDocument:{defaultView:{getSelection:()=>null}},contains:()=>false}}};
+ w.activeLeaf=leaf;w.getLeavesOfType=()=>[leaf];p.app.vault.getAbstractFileByPath=path=>path===file.path?file:path===note.path?note:null;
+ const flow=new Annotations(p),calls=[];
+ const key=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode('edition:Papers/Orbit.pdf#page=2')))).map(x=>x.toString(16).padStart(2,'0')).join('');
+ flow.annotations=()=>[note];p.fields=()=>({capture_key:key});
+ p.pdfAnnotations.versionFor=async()=> 'edition';p.pdfAnnotations.backfill=async()=>calls.push('backfill');
+ flow.openForWriting=async()=>calls.push('open');
+ await assert.rejects(flow.capture(),/PDF is still loading/i);
+ assert.equal(flow.inFlight,null);
+ leaf.view.viewer={child:{pdfViewer:{pdfViewer:{currentPageNumber:2,pagesCount:4}}}};
+ const [first,second]=await Promise.all([flow.capture(),flow.capture()]);
+ assert.equal(first,note);assert.equal(second,note);
+ assert.deepEqual(calls,['backfill','open']);
+ assert.equal(flow.inFlight,null);
+});
+test('readSelection safely ignores a missing getPageView during initialization',t=>{
+ browser(t);
+ const {p}=fixture(),file={path:'Papers/Orbit.pdf',extension:'pdf'},page={nodeType:1,dataset:{pageNumber:'1'},closest:()=>page};
+ const leaf={view:{file,getViewType:()=> 'pdf',containerEl:{ownerDocument:{defaultView:{getSelection:()=>({anchorNode:page,focusNode:page,rangeCount:1,isCollapsed:false,toString:()=> 'Orbit',getRangeAt:()=>({})})}},contains:el=>el===page},
+  viewer:{child:{pdfViewer:{pdfViewer:{currentPageNumber:1,pagesCount:2}}}}}};
+ p.app.workspace.activeLeaf=leaf;p.app.workspace.getLeavesOfType=()=>[leaf];
+ p.app.vault.getAbstractFileByPath=()=>file;
+ p.app.plugins={plugins:{'pdf-plus':{lib:{copyLink:{getPageAndTextRangeFromSelection:()=>({selection:[1,2,3,4]})}}}}};
+ assert.doesNotThrow(()=>assert.equal(new Annotations(p).readSelection(),null));
+});
+test('Capture without an active PDF keeps the existing selection-first message',async t=>{
+ browser(t);
+ const {p}=fixture(),flow=new Annotations(p);
+ p.app.workspace.activeLeaf={view:{getViewType:()=> 'markdown',containerEl:{ownerDocument:{defaultView:{getSelection:()=>null}}}}};
+ p.app.workspace.getLeavesOfType=()=>[];
+ await assert.rejects(flow.capture(),/Select a passage in the PDF first/);
+ assert.equal(flow.inFlight,null);
+});
+test('Highlight selection prefers live text and recovers only a recent selection from the active leaf',t=>{
+ browser(t);
+ const HighlightEditing=require('../src/highlight-editing'),{p}=fixture(),w=p.app.workspace,file={path:'Papers/Orbit.pdf'},other={path:'Papers/Other.pdf'};
+ const pane=f=>({view:{file:f,getViewType:()=> 'pdf',containerEl:{ownerDocument:{defaultView:{getSelection:()=>null}}}}});
+ const main=pane(file),pop=pane(file),live={file,page:2,text:'live'},remembered={file,page:1,text:'remembered'};
+ const flow=new Annotations(p);w.getLeavesOfType=()=>[main,pop];flow.readSelection=()=>live;
+ flow.selections.set(main,{source:remembered,at:1000});w.activeLeaf=main;
+ const editing=new HighlightEditing(flow);t.mock.method(Date,'now',()=>5000);
+ assert.equal(editing.activeSelection(),live);
+ flow.readSelection=()=>null;
+ assert.equal(editing.activeSelection(),remembered);
+ w.activeLeaf=pop;assert.equal(editing.activeSelection(),null);
+ flow.selections.set(pop,{source:{...remembered,file:other},at:1000});
+ assert.equal(editing.activeSelection(),null);
+});
+test('Remembered highlight selections expire at 15 seconds and cannot survive file replacement',t=>{
+ browser(t);
+ const HighlightEditing=require('../src/highlight-editing'),{p}=fixture(),file={path:'Papers/Orbit.pdf'},replacement={path:'Papers/Orbit.pdf'};
+ const leaf={view:{file,getViewType:()=> 'pdf',containerEl:{ownerDocument:{defaultView:{getSelection:()=>null}}}}};
+ p.app.workspace.activeLeaf=leaf;p.app.workspace.getLeavesOfType=()=>[leaf];
+ const flow=new Annotations(p),source={file,page:1,rects:[[1,2,3,4]]};flow.readSelection=()=>null;
+ flow.selections.set(leaf,{source,at:1000});
+ const editing=new HighlightEditing(flow);let now=15999;t.mock.method(Date,'now',()=>now);
+ assert.equal(editing.activeSelection(),source);
+ now=16000;
+ assert.equal(editing.activeSelection(),null);
+ now=999;
+ assert.equal(editing.activeSelection(),null);
+ now=1001;
+ leaf.view.file=replacement;
+ assert.equal(editing.activeSelection(),null);
+});
+function capturePanes(t){
+ browser(t);
+ const {p}=fixture(),w=p.app.workspace,file={path:'Papers/Orbit.pdf',extension:'pdf'},flow=new Annotations(p);
+ const page={nodeType:1,dataset:{pageNumber:'2'},closest:()=>page};
+ const selected={anchorNode:page,focusNode:page,rangeCount:1,toString:()=> 'New text',getRangeAt:()=>({})};
+ const win={getSelection:()=>selected},handlers={};
+ const toolbar={querySelector:()=>null,createEl:(_,opts)=>({addEventListener:(name,fn)=>{
+  if(opts.cls.includes('research-comment-button')){handlers[name]=fn;handlers.attr=opts.attr;}
+ }})};
+ const pane=active=>({view:{file,getViewType:()=> 'pdf',containerEl:{
+  ownerDocument:{defaultView:win},contains:el=>active&&el===page,querySelector:()=>active?toolbar:null
+ },viewer:{child:{file,pdfViewer:{pdfViewer:{currentPageNumber:2,pagesCount:5}}}}}});
+ const other=pane(false),leaf=pane(true),reader=leaf.view.viewer.child.pdfViewer.pdfViewer;
+ w.activeLeaf=leaf;w.getLeavesOfType=()=>[other,leaf];
+ p.app.vault.getAbstractFileByPath=path=>path===file.path?file:null;
+ p.app.plugins={plugins:{'pdf-plus':{lib:{copyLink:{getPageAndTextRangeFromSelection:()=>({selection:[1,2,3,4]})}}}}};
+ flow.selectionRects=()=>[[1,2,3,4]];
+ p.reading={current:()=>({path:file.path,page:2})};
+ return {p,w,file,flow,leaf,other,reader,handlers,win};
+}
+test('After a failed passage capture, retry creates one highlight and one linked note',async t=>{
+ const {p,flow,reader}=capturePanes(t),calls=[],note={path:'Annotations/Orbit.md'};
+ flow.annotations=()=>[];flow.editingIssue=()=>'';flow.uniquePath=async()=>note.path;
+ p.references=()=>[];p.pageLayout={annotationBody:()=>''};
+ p.pdfAnnotations.versionFor=async()=>{calls.push('version');return 'edition';};
+ p.pdfAnnotations.ensure=async source=>{
+  assert.equal(source.sourceLink,'Papers/Orbit.pdf#page=2&selection=1,2,3,4');
+  calls.push('highlight');return {id:'7R',nm:'orbit'};
+ };
+ flow.readPdf=async()=>({getPage:async page=>{assert.equal(page,2);return {};},destroy:noop});
+ flow.excerpt=async()=>{calls.push('excerpt');return 'Assets/Excerpts/Orbit.png';};
+ p.app.vault.create=async(path,body)=>{
+  assert.equal(path,note.path);assert.match(body,/Papers\/Orbit[.]pdf#page=2&annotation=7R/);
+  calls.push('note');return note;
+ };
+ p.pdfAnnotations.deletions.remember=async(n,fields)=>{
+  assert.equal(n,note);assert.equal(fields.source_text,'New text');assert.equal(fields.annotation_format,2);
+  assert.equal(fields.source_page,2);assert.deepEqual(fields.source_quad_rects,[[1,2,3,4]]);
+  calls.push('remember');
+ };
+ flow.openForWriting=async n=>{assert.equal(n,note);calls.push('open');};
+ await assert.rejects(flow.capture(),/PDF is still loading/i);
+ assert.deepEqual(calls,[]);assert.equal(flow.inFlight,null);
+ reader.getPageView=()=>({});
+ const results=await Promise.all([flow.capture(),flow.capture()]);
+ assert.deepEqual(results,[note,note]);assert.equal(flow.inFlight,null);
+ assert.deepEqual(calls,['version','highlight','excerpt','note','remember','open']);
+});
+test('Add comment toolbar does not promise an unregistered keyboard shortcut',t=>{
+ const {flow,handlers}=capturePanes(t);
+ flow.attachToolbars();
+ assert.equal(handlers.attr['aria-label'],'Add comment');
+ assert.equal(handlers.attr.title,'Add comment');
+});
+test('Toolbar refuses an unresolved selection even when mouse focus clears it before click',async t=>{
+ const {flow,handlers,win}=capturePanes(t),sources=[];
+ flow.capture=async source=>sources.push(source);flow.attachToolbars();
+ const click=async detail=>handlers.click({detail});
+ await assert.rejects(click(0),/passage|selection/i);
+ handlers.mousedown({preventDefault:noop});win.getSelection=()=>null;
+ await assert.rejects(click(1),/passage|selection/i);
+ assert.deepEqual(sources,[]);
+ await click(0);
+ assert.equal(sources[0].sourceLink,'Papers/Orbit.pdf#page=2');
+});
+test('An unresolved new selection cannot adjust an older highlight',t=>{
+ const {flow,file,leaf}=capturePanes(t),Editing=require('../src/highlight-editing');
+ flow.selections.set(leaf,{at:Date.now(),source:{file,page:1,text:'Old text'}});
+ assert.equal(new Editing(flow).activeSelection(),null);
+});
+test('A background PDF selection cannot be captured from a Markdown pane',async t=>{
+ const {flow,w,win,reader,p}=capturePanes(t);
+ reader.getPageView=()=>({});
+ w.activeLeaf={view:{getViewType:()=> 'markdown',containerEl:{ownerDocument:{defaultView:win}}}};
+ flow.editingIssue=()=>'';p.pdfAnnotations.versionFor=async()=>assert.fail('used background PDF');
+ await assert.rejects(flow.capture(),/Select a passage in the PDF first/);
+});
+test('Live and remembered comments check editability on their own pane',async t=>{
+ const {flow,p,win,leaf,other,reader}=capturePanes(t);
+ reader.getPageView=()=>({});
+ const live=flow.readSelection(leaf);assert.equal(live.text,'New text');
+ flow.selections.set(leaf,{at:Date.now(),source:live});
+ flow.editingIssue=child=>child===leaf.view.viewer.child?'':'wrong reader';
+ p.pdfAnnotations.versionFor=async()=>{throw Error('reached version check');};
+ await assert.rejects(flow.capture(),/reached version check/);
+ win.getSelection=()=>null;
+ await assert.rejects(flow.capture(),/reached version check/);
+ other.view.viewer.child.pdfViewer.pdfViewer.pagesCount=0;
+ await assert.rejects(flow.capture(live,leaf),/reached version check/);
+});
+test('Simultaneous requests in different panes never return the other pane’s note',async t=>{
+ const {flow,w,other}=capturePanes(t),note={path:'Annotations/Note.md'};
+ flow.createFromSelection=async()=>note;
+ const first=flow.capture();w.activeLeaf=other;
+ await assert.rejects(flow.capture(),/in progress/i);
+ assert.equal(await first,note);assert.equal(flow.inFlight,null);
+ assert.equal(await flow.capture(),note);
 });
 test('existing and new popouts get one set of listeners and release them on close and unload',t=>{
  browser(t);
@@ -155,6 +409,82 @@ test('existing and new popouts get one set of listeners and release them on clos
  assert.equal(clicks,1);
  events['window-close']({},next);assert.equal(next.document.listeners.size,0);
  unload();assert.equal(old.document.listeners.size,0);
+});
+function documentFixture(classes=[],withBody=true){
+ const activeObservers=new Set(),handlers=new Map();
+ const makeBody=()=>{
+  const values=new Set(classes);
+  return {classList:{add:value=>values.add(value),remove:value=>values.delete(value),contains:value=>values.has(value)},classes:values};
+ };
+ const doc={listeners:handlers,documentElement:{},defaultView:{MutationObserver:class{
+  constructor(callback){this.callback=callback;this.connected=false;}
+  observe(){this.connected=true;activeObservers.add(this);}
+  disconnect(){this.connected=false;activeObservers.delete(this);}
+  notify(){this.callback();}
+ }},addEventListener(type,fn){if(!handlers.has(type))handlers.set(type,new Set());handlers.get(type).add(fn);},
+ removeEventListener(type,fn){handlers.get(type)?.delete(fn);if(!handlers.get(type)?.size)handlers.delete(type);}};
+ if(withBody)doc.body=makeBody();
+ return {doc,activeObservers,makeBody};
+}
+function documentWorkspace(main,leaves=[]){
+ const events={},cleanups=[],workspace={iterateAllLeaves:fn=>leaves.forEach(fn),on:(name,fn)=>{events[name]=fn;return {off(){if(events[name]===fn)delete events[name];}};}};
+ const plugin={app:{workspace},register:fn=>cleanups.push(fn),registerEvent:event=>cleanups.push(()=>event?.off?.())};
+ return {plugin,events,unload(){for(const fn of cleanups.reverse())fn();},cleanups};
+}
+function withDocument(doc,fn){
+ const previous=global.document;global.document=doc;
+ try{return fn();}finally{if(previous===undefined)delete global.document;else global.document=previous;}
+}
+test('plugin UI styling follows main, existing and opened documents without duplicating setup',t=>{
+ const install=require('../src/ui-style'),main=documentFixture(['user-main']),old=documentFixture(['user-old']),next=documentFixture(['user-next']);
+ const leaves=[old.doc,old.doc].map(doc=>({view:{containerEl:{ownerDocument:doc}}}));
+ const {plugin,events,unload}=documentWorkspace(main.doc,leaves);
+ withDocument(main.doc,()=>install(plugin));
+ assert(main.doc.body.classList.contains('research-library-ui'));
+ assert(old.doc.body.classList.contains('research-library-ui'));
+ events['window-open']({}, {document:next.doc});events['window-open']({}, {document:next.doc});
+ assert(next.doc.body.classList.contains('research-library-ui'));
+ assert.equal(old.activeObservers.size,0);assert.equal(next.activeObservers.size,0);
+ events['window-close']({}, {document:next.doc});events['window-close']({}, {document:next.doc});
+ assert(!next.doc.body.classList.contains('research-library-ui'));
+ assert(next.doc.body.classList.contains('user-next'));
+ unload();
+ assert(!main.doc.body.classList.contains('research-library-ui'));
+ assert(!old.doc.body.classList.contains('research-library-ui'));
+ assert(!next.doc.body.classList.contains('research-library-ui'));
+ assert.deepEqual([...main.doc.body.classes],['user-main']);
+ assert.deepEqual([...old.doc.body.classes],['user-old']);
+ assert.deepEqual([...next.doc.body.classes],['user-next']);
+});
+test('plugin UI styling waits for body and cancels pending setup on close or unload',t=>{
+ const install=require('../src/ui-style'),main=documentFixture([],true),late=documentFixture([],false),cancelled=documentFixture([],false);
+ const {plugin,events,unload}=documentWorkspace(main.doc);
+ withDocument(main.doc,()=>install(plugin));
+ events['window-open']({}, {document:late.doc});events['window-open']({}, {document:cancelled.doc});
+ assert.equal(late.activeObservers.size,1);assert.equal(cancelled.activeObservers.size,1);
+ const pending=[...cancelled.activeObservers][0];
+ events['window-close']({}, {document:cancelled.doc});
+ assert.equal(cancelled.activeObservers.size,0);
+ cancelled.doc.body=cancelled.makeBody();
+ pending.notify();
+ assert(!cancelled.doc.body.classList.contains('research-library-ui'));
+ late.doc.body=late.makeBody();
+ for(const observer of [...late.activeObservers])observer.notify();
+ assert(late.doc.body.classList.contains('research-library-ui'));
+ assert.equal(late.activeObservers.size,0);
+ unload();
+ assert.equal(late.activeObservers.size,0);
+ assert(!late.doc.body.classList.contains('research-library-ui'));
+});
+test('closing a document removes only its owned class and duplicate close is harmless',t=>{
+ const install=require('../src/ui-style'),main=documentFixture(),popout=documentFixture(['research-library-ui','user']);
+ const {plugin,events,unload}=documentWorkspace(main.doc);
+ withDocument(main.doc,()=>install(plugin));
+ events['window-open']({}, {document:popout.doc});
+ events['window-close']({}, {document:popout.doc});events['window-close']({}, {document:popout.doc});
+ assert.deepEqual([...popout.doc.body.classes],['research-library-ui','user']);
+ unload();
+ assert(!main.doc.body.classList.contains('research-library-ui'));
 });
 test('focus during window teardown waits for a stable window, coalesces refreshes and cancels on unload',async t=>{
  browser(t);

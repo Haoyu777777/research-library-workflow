@@ -63,6 +63,7 @@ module.exports=class AnnotationWorkflow {
       if(leaf?.view?.getViewType()!=='pdf'||leaf.view.containerEl.ownerDocument!==event.target)return;
       const selected=this.readSelection(leaf);
       if(selected)this.selections.set(leaf,{source:selected,at:Date.now()});
+      else if(this.hasPendingPassageSelection(leaf))this.selections.delete(leaf);
     });
     const schedule=()=>{
       if(this.closed||this.frame)return;
@@ -125,7 +126,7 @@ module.exports=class AnnotationWorkflow {
         if(note!==linked)throw Error('The linked comment changed. Open the PDF menu again.');
         return this.openForWriting(note);
       })
-      :add('Add comment','message-square-plus',()=>this.capture(annotation||selection));
+      :add('Add comment','message-square-plus',()=>this.capture(annotation||selection,pane));
     const hitHighlight=annotation&&(annotation.subtype==='Highlight'||!annotation.subtype);
     const overlaps=(a,b)=>a&&b&&a[0]<b[2]&&a[2]>b[0]&&a[1]<b[3]&&a[3]>b[1];
     const marks=selection&&(owner.data.pdfStates[selection.file.path]?.annotations||[]);
@@ -582,6 +583,30 @@ module.exports=class AnnotationWorkflow {
     const doc=active?.view?.containerEl?.ownerDocument||document;
     return this.app.workspace.getLeavesOfType('pdf').find(l=>l.view.containerEl.contains(doc.activeElement)&&discover(this.plugin).manages(l.view.file));
   }
+  pdfViewer(leaf){return leaf?.view?.viewer?.child?.pdfViewer?.pdfViewer;}
+  validPage(page,reader){
+    if(!Number.isSafeInteger(page)||page<1)return false;
+    const total=reader?.pdfDocument?.numPages??reader?.pagesCount;
+    return !Number.isInteger(total)||page<=total;
+  }
+  recentSelection(leaf){
+    if(!leaf?.view?.file)return null;
+    const remembered=this.selections.get(leaf),age=Date.now()-remembered?.at;
+    if(remembered?.source?.file!==leaf.view.file||!(age>=0&&age<15000))return null;
+    return remembered.source;
+  }
+  hasPendingPassageSelection(leaf){
+    const container=leaf?.view?.containerEl,win=container?.ownerDocument?.defaultView||(typeof window==='undefined'?null:window);
+    if(typeof win?.getSelection!=='function')return false;
+    const selected=win.getSelection();
+    if(!selected||selected.rangeCount===0||selected.isCollapsed||typeof selected.toString!=='function')return false;
+    let text;try{text=selected.toString().trim();}catch{return false;}
+    if(!text)return false;
+    const anchor=selected.anchorNode?.nodeType===1?selected.anchorNode:selected.anchorNode?.parentElement;
+    const focus=selected.focusNode?.nodeType===1?selected.focusNode:selected.focusNode?.parentElement;
+    const pages=[anchor?.closest?.('.page[data-page-number]'),focus?.closest?.('.page[data-page-number]')];
+    return typeof container?.contains==='function'&&pages.some(page=>page&&container.contains(page));
+  }
   selectionRects(pageView,coordinates,range){
     const layer=pageView.textLayer?.textLayer||pageView.textLayer;
     const pageBounds=pageView.pdfPage?.view;
@@ -603,21 +628,27 @@ module.exports=class AnnotationWorkflow {
   }
   readSelection(expectedLeaf){
     const pane=expectedLeaf||this.app.workspace.activeLeaf;
-    const win=pane?.view?.containerEl?.ownerDocument?.defaultView||window;
-    const selected=win.getSelection();if(!selected||selected.rangeCount===0||selected.isCollapsed||!selected.toString().trim())return null;
+    const win=pane?.view?.containerEl?.ownerDocument?.defaultView||(typeof window==='undefined'?null:window);
+    if(typeof win?.getSelection!=='function')return null;
+    const selected=win.getSelection();
+    if(!selected||selected.rangeCount===0||selected.isCollapsed||typeof selected.toString!=='function'||typeof selected.getRangeAt!=='function')return null;
+    let text;try{text=selected.toString().trim();}catch{return null;}
+    if(!text)return null;
     const anchor=selected.anchorNode?.nodeType===1?selected.anchorNode:selected.anchorNode?.parentElement,pageEl=anchor?.closest?.('.page[data-page-number]');if(!pageEl)return null;
-    const leaf=this.app.workspace.getLeavesOfType('pdf').find(l=>l.view.containerEl.contains(pageEl));if(!discover(this.plugin).manages(leaf?.view.file)||(expectedLeaf&&leaf!==expectedLeaf))return null;
-    const page=Number(pageEl.dataset.pageNumber),range=selected.getRangeAt(0);
+    const leaf=this.app.workspace.getLeavesOfType?.('pdf')?.find(l=>l.view?.containerEl?.contains?.(pageEl));if(!discover(this.plugin).manages(leaf?.view.file)||(expectedLeaf&&leaf!==expectedLeaf))return null;
+    const page=Number(pageEl.dataset.pageNumber),reader=this.pdfViewer(leaf);
+    if(!this.validPage(page,reader)||typeof reader?.getPageView!=='function')return null;
+    let range;try{range=selected.getRangeAt(0);}catch{return null;}
     const end=(selected.focusNode?.nodeType===1?selected.focusNode:selected.focusNode?.parentElement)?.closest?.('.page[data-page-number]');
     if(end!==pageEl)return null;
-    const child=leaf.view.viewer?.child,viewer=child?.pdfViewer?.pdfViewer,pageView=viewer?.getPageView(page-1);if(!pageView)return null;
-    const selection=this.app.plugins?.plugins?.['pdf-plus']?.lib?.copyLink?.getPageAndTextRangeFromSelection?.(selected)?.selection;
+    let pageView;try{pageView=reader.getPageView(page-1);}catch{return null;}if(!pageView)return null;
+    let selection;try{selection=this.app.plugins?.plugins?.['pdf-plus']?.lib?.copyLink?.getPageAndTextRangeFromSelection?.(selected)?.selection;}catch{return null;}
     if(!selection)return null;
     const coordinates=Array.isArray(selection)?selection:[selection.beginIndex,selection.beginOffset,selection.endIndex,selection.endOffset];
     if(coordinates.length!==4||!coordinates.every(Number.isSafeInteger))return null;
-    const rects=this.selectionRects(pageView,coordinates,range);
+    let rects;try{rects=this.selectionRects(pageView,coordinates,range);}catch{return null;}
     if(!rects.length)return null;
-    return {file:leaf.view.file,page,rect:HighlightGeometry.bounds(rects),rects,text:selected.toString().trim(),sourceLink:`${leaf.view.file.path}#page=${page}&selection=${coordinates.join(',')}`};
+    return {file:leaf.view.file,page,rect:HighlightGeometry.bounds(rects),rects,text,sourceLink:`${leaf.view.file.path}#page=${page}&selection=${coordinates.join(',')}`};
   }
   fromAnnotationMenu(menu,data){
     const child=menu.child,raw=data?.annot?.data || data?.annot?.annotation?.data;
@@ -639,21 +670,27 @@ module.exports=class AnnotationWorkflow {
         continue;
       }
       if(toolbar.querySelector('.research-comment-button'))continue;
-      const button=toolbar.createEl('button',{cls:'pdf-toolbar-button clickable-icon research-comment-button',attr:{'aria-label':'Add comment','title':Desktop.windows?'Add comment · Ctrl+Shift+M':'Add comment · ⌘⇧M'}});
+      const button=toolbar.createEl('button',{cls:'pdf-toolbar-button clickable-icon research-comment-button',attr:{'aria-label':'Add comment',title:'Add comment'}});
       setIcon(button,'message-square-plus');this.buttons.add(button);
-      let selection=null;
+      // Mouse focus can clear the browser selection before the click arrives.
+      const snapshot=()=>{
+        const source=this.readSelection(leaf);
+        return {file:leaf.view.file,source,pending:!source&&this.hasPendingPassageSelection(leaf)};
+      };
+      let pressed=null;
       button.addEventListener('mousedown',event=>{
         event.preventDefault();
-        const selected=this.readSelection(leaf);
-        selection=selected?.file===leaf.view.file?selected:null;
+        pressed=snapshot();
       });
       button.addEventListener('click',event=>this.plugin.run(()=>{
-        const source=event.detail?selection:this.readSelection(leaf);
-        selection=null;
-        if(source?.file&&source.file===leaf.view.file)return this.capture(source);
+        const {file,source,pending}=event.detail&&pressed?pressed:snapshot();
+        pressed=null;
+        if(file!==leaf.view.file||source&&source.file!==file)throw Error('The PDF changed. Select the passage again.');
+        if(pending)throw Error('Wait for the PDF passage to load, then select text on one page and retry.');
+        if(source)return this.capture(source,leaf);
         const cur=this.plugin.reading.current(leaf);
         if(!cur)throw Error('Wait for the PDF page to load.');
-        return this.capture({file:leaf.view.file,page:cur.page,rect:null,text:'',sourceLink:cur.path+'#page='+cur.page});
+        return this.capture({file,page:cur.page,rect:null,text:'',sourceLink:cur.path+'#page='+cur.page},leaf);
       }));
       const title=require('./desktop').readingCommand;
       const save=toolbar.createEl('button',{cls:'pdf-toolbar-button clickable-icon rl-share-page',attr:{'aria-label':title,title}});
@@ -665,27 +702,40 @@ module.exports=class AnnotationWorkflow {
       button.remove();this.buttons.delete(button);
     }
   }
-  async capture(given){
-    if(this.inFlight)return this.inFlight;
-    this.inFlight=this.createFromSelection(given).finally(()=>{this.inFlight=null;});return this.inFlight;
+  async capture(given,leaf=given?null:this.activePdf()){
+    const file=given?.file||leaf?.view?.file,link=given?.sourceLink;
+    if(this.inFlight){
+      const pending=this.captureTarget;
+      if(pending.leaf!==leaf||pending.file!==file||pending.link!==link)
+        throw Error('Another PDF comment is in progress. Wait for it to finish, then retry.');
+      return this.inFlight;
+    }
+    this.captureTarget={leaf,file,link};
+    this.inFlight=this.createFromSelection(given,leaf).finally(()=>{
+      this.inFlight=null;this.captureTarget=null;
+    });
+    return this.inFlight;
   }
-  async createFromSelection(given){
-    const leaf=given?null:this.activePdf();
-    let source=given || this.readSelection(leaf);
+  async createFromSelection(given,leaf=given?null:this.activePdf()){
+    let source=given || (leaf&&this.readSelection(leaf));
     if(!source){
-      const remembered=this.selections.get(leaf);
-      if(remembered&&leaf.view.file===remembered.source.file&&Date.now()-remembered.at<15000)source=remembered.source;
-      else if(leaf?.view.file){const page=leaf.view.viewer.child.pdfViewer.pdfViewer.currentPageNumber;source={file:leaf.view.file,page,rect:null,text:'',sourceLink:`${leaf.view.file.path}#page=${page}`};}
+      if(this.hasPendingPassageSelection(leaf))throw new Error('The PDF is still loading or the passage is unavailable. Select text on one page and retry.');
+      source=this.recentSelection(leaf);
+      if(!source&&leaf?.view?.file){
+        const reader=this.pdfViewer(leaf),page=reader?.currentPageNumber;
+        if(!this.validPage(page,reader))throw new Error('The PDF is still loading. Wait for the page to load, then retry.');
+        source={file:leaf.view.file,page,rect:null,text:'',sourceLink:`${leaf.view.file.path}#page=${page}`};
+      }
     }
     if(!source?.file)throw new Error('Select a passage in the PDF first, then choose Add comment.');
+    if(leaf&&leaf.view.file!==source.file)throw Error('The PDF changed. Select the passage again.');
+    const sourceLeaf=leaf||this.app.workspace.getLeavesOfType?.('pdf')?.find(l=>l.view?.file===source.file);
+    if(!this.validPage(source.page,this.pdfViewer(sourceLeaf)))throw new Error('The PDF is still loading or the selected page is unavailable. Reopen the PDF and retry.');
     discover(this.plugin).requirePDF(source.file);
-    if(!source.annotationId&&source.rects?.length){
-      const leaf=this.app.workspace.getLeavesOfType('pdf').find(l=>l.view.file===source.file);
-      const reader=leaf?.view.viewer?.child;
-      if(reader){
-        const issue=this.editingIssue(reader);
-        if(issue)throw Error(issue);
-      }
+    const child=sourceLeaf?.view.viewer?.child;
+    if(!source.annotationId&&source.rects?.length&&child){
+      const issue=this.editingIssue(child);
+      if(issue)throw Error(issue);
     }
     const owner=this.plugin.pdfAnnotations,version=await owner.versionFor(source.file);
     const state=source.annotationId?await owner.deletions.inspect(source.file):null;
