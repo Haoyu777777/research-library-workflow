@@ -498,6 +498,92 @@ test('A returning queued note schedules a retry and still checks the remote popu
  assert.equal(r.blocked,1);assert.equal(r.remaining,1);
  assert.equal(disk.writes,0);assert.equal(disk.popup,'Independent PDF edit');
 });
+test('a vault delete and create of the same saved comment resumes exactly once, even with a reloaded queue',async()=>{
+ for(const offline of [false,true]){
+  const {owner,plugin,files,paper,note,m,disk,edit,add,fire}=await matchedComment();
+  const path=note.path;
+  if(offline)files.delete(paper.path);
+  else plugin.app.workspace.getLeavesOfType=()=>[{view:{file:note,getMode:()=>'source'}}];
+  await edit('Saved while waiting');
+  await fire('changed',note,disk.note,{frontmatter:m});
+  const first=await owner.syncPending(),baseline=owner.data.pendingCommentInputs[path].popup;
+  assert.equal(offline?first.blocked:first.deferred,1);
+  files.delete(path);
+  await fire('delete',note);
+  plugin.app.workspace.getLeavesOfType=()=>[];
+  assert.equal((await owner.syncNow()).remaining,1);
+  assert.equal(owner.data.pendingCommentInputs[path].popup,baseline);
+  if(offline){
+   owner.data=JSON.parse(JSON.stringify(owner.data));
+   owner.pendingFiles.clear();
+   files.set(paper.path,paper);
+   assert.equal((await owner.syncPending()).deferred,1);
+  }
+  const returned=add(path,m);
+  plugin.app.vault.read=async f=>{assert.equal(f,returned);return disk.note;};
+  const retries=[];owner.scheduleNote=key=>retries.push(key);
+  await fire('create',returned);
+  assert(retries.includes(path));
+  await fire('changed',returned,disk.note,{frontmatter:m});
+  const [auto,again]=await Promise.all([owner.syncPending(),owner.syncNow()]);
+  assert.equal(auto.completed,1);assert.equal(again.remaining,0);
+  assert.equal(disk.popup,'My thoughts\nSaved while waiting');assert.equal(disk.writes,1);
+  assert(!owner.data.pendingCommentInputs[path]);
+ }
+});
+test('a returning note keeps its pre-edit popup comparison even when the metadata cache lags',async()=>{
+ const {owner,plugin,files,note,m,disk,edit,add,fire}=await matchedComment();
+ await edit('Queued writing');
+ files.delete(note.path);
+ await fire('delete',note);
+ disk.popup='Independently edited in the PDF';
+ const returned=add(note.path,m);
+ plugin.app.vault.read=async()=>disk.note;
+ await fire('create',returned);
+ for(const force of [false,true]){
+  const r=await owner.syncPending(force);
+  assert.equal(r.blocked,1);assert.equal(r.remaining,1);
+  assert.match(r.problems[0],/changed separately/);
+ }
+ assert.equal(disk.writes,0);assert.equal(disk.popup,'Independently edited in the PDF');
+});
+test('a confirmed deletion releases a queued comment instead of scheduling its return',async()=>{
+ const {owner,sync,files,note,disk,edit,fire}=await matchedComment();
+ await edit('Pending writing');
+ sync.suppressed.add(note.path);
+ files.delete(note.path);await fire('delete',note);
+ sync.suppressed.delete(note.path);
+ assert(!owner.syncState(note.path).pending);assert(!owner.data.pendingCommentInputs[note.path]);
+ assert(!owner.pendingFiles.has(note.path));assert.equal(disk.writes,0);
+});
+test('choosing Keep deleted ends the missing comment retry and retains the recovery copy',async()=>{
+ const {owner,sync,files,note,m,disk,edit,fire}=await matchedComment();
+ await edit('Waiting for the PDF');
+ await fire('changed',note,disk.note,{frontmatter:m});
+ files.delete(note.path);await fire('delete',note);
+ const record=owner.data.annotationDeletionHistory.at(-1);
+ assert.equal(record.status,'missing-note');assert(owner.syncState(note.path).pending);
+ sync.inspect=async()=>({annotations:[]});
+ await sync.keepDeleted(record);
+ assert(record.keptDeletedAt);assert.equal(record.body,disk.note);assert.equal(disk.writes,0);
+ assert(!owner.syncState(note.path).pending);assert(!owner.data.pendingCommentInputs[note.path]);
+});
+test('a same-path replacement cannot inherit a retry even after reindexing with a matching PDF marker',async()=>{
+ for(const force of [false,true]){
+  const {owner,plugin,files,note,m,disk,edit,add,fire}=await matchedComment();
+  await edit('Queued text');
+  await fire('changed',note,disk.note,{frontmatter:m});
+  files.delete(note.path);await fire('delete',note);
+  const replacement=add(note.path,m),other=disk.note.replace('Queued text','Replacement text');
+  plugin.app.vault.read=async()=>other;
+  await fire('create',replacement);
+  await fire('changed',replacement,other,{frontmatter:m});
+  const result=await owner.syncPending(force);
+  assert.equal(result.blocked,1);assert.match(result.problems[0],/replaced/);
+  assert.equal(disk.writes,0);assert.equal(disk.popup,'My thoughts\nBaseline');
+  assert.equal((await owner.syncPending()).remaining,0);
+ }
+});
 test('deleting a queued comment or its folder cannot transfer the pending write to a replacement',async()=>{
  for(const folder of [false,true]){
   const {owner,plugin,files,note,disk,edit,add,fire}=await queuedComment();
@@ -585,6 +671,19 @@ test('a PDF moved outside the library during final note verification is never re
  };};
  assert.equal((await owner.syncPending()).blocked,1);
  assert.equal(foreign,0);assert.equal(disk.writes,0);assert.equal(disk.discarded,1);
+});
+test('a metadata read of the former name can finish after a rename without masking live read failures',async()=>{
+ const {sync,plugin,note,files,m,root}=await matchedComment();
+ const error=Object.assign(Error('Missing file'),{code:'ENOENT'});
+ plugin.app.vault.read=async()=>{throw error;};
+ await assert.rejects(sync.remember(note,m),error);
+ const old=note.path;
+ plugin.app.vault.read=async()=>{
+  files.delete(old);note.path=root+'Annotations/Blue/Even.md';files.set(note.path,note);
+  throw error;
+ };
+ await sync.remember(note,m);
+ assert(!sync.links[old]);
 });
 test('a pin followed by a note or folder rename never overwrites an independent PDF comment',async()=>{
  for(const nested of [false,true])for(const folder of [false,true]){

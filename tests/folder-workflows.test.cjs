@@ -241,6 +241,45 @@ test('paper comment index and saved results share one group below the nested roo
  await assert.rejects(flow.paperFolder(files.get('Papers/Tree.pdf'),version),/outside/);
 });
 
+for(const scope of [dedicated,nested])test('annotation rename preserves the result source through Undo in '+(scope.root||'dedicated'),async()=>{
+ const {plugin,vault,add}=fixture(scope),Sync=require('../src/deletion-sync'),Layout=require('../src/result-layout');
+ const pdf=add(scope.paths.papers+'/Orbit.pdf',bytes),old=scope.paths.annotations+'/Blue/Parity.md';
+ const reference=add(scope.paths.references+'/Orbit.md','---\nrecord_kind: reading\nsource_pdf: '+pdf.path+'\n---\n');
+ const front=m=>'\uFEFF---\r\n'+Object.entries(m).map(([k,v])=>k+': '+JSON.stringify(v)).join('\r\n')+'\r\n---\r\n';
+ const source={source_pdf:pdf.path,source_page:2,source_sha256:'v1',excerpt_image:scope.paths.assets+'/Excerpts/fixed.png',
+  source_link:pdf.path+'#page=2&annotation=44R'};
+ const note=add(old,front({...source,type:'research-annotation',annotation_id:'44R',pdf_annotation_nm:'orbit'}));
+ const link={note:old,pdf:pdf.path,version:'v1',page:2,id:'44R',nm:'orbit',status:'active'};
+ const data={annotationLinks:{[old]:link},annotationDeletionHistory:[],pendingAnnotationDeletes:{},annotationNoteBodies:{[old]:note.data}};
+ const sync=new Sync({plugin,app:plugin.app,data});sync.save=async()=>{};
+ const fields={type:'research-result',...source,reference:reference.path,source_annotation:old};
+ const body=sourceLink=>Layout.createWorkspace({title:'Parity',sourceLink,reference:reference.path,
+  text:'My note still quotes '+old+' and '+source.source_link}).replaceAll('\n','\r\n');
+ const result=(name,changes={})=>add(scope.paths.results+'/'+name+'.md',front({...fields,...changes})+body(source.source_link));
+ const legacy=result('Capture'),named=result('Named',{source_annotation_marker:'orbit'});
+ const controls=[result('Other edition',{source_sha256:'v2'}),result('Other page',{source_page:1}),
+  result('Other capture',{excerpt_image:'different.png'}),result('Other mark',{source_annotation_marker:'unrelated'}),
+  result('Other note',{source_annotation:scope.paths.annotations+'/Other.md'}),
+  add('Unrelated/example.md',front(fields)+body(source.source_link))];
+ const before=controls.map(f=>f.data);
+ const next=scope.paths.annotations+'/Blue/Even turns.md';
+ vault.rename(note,next);await sync.renamed(note,old);
+ assert.equal(legacy.data,front({...fields,source_annotation:next})+body(source.source_link));
+ assert.equal(plugin.fields(named).source_annotation,next);
+ const moved=next.replace('/Blue/','/Gold/');
+ vault.rename(note,moved);
+ await sync.renamed({path:scope.paths.annotations+'/Gold'},scope.paths.annotations+'/Blue');
+ assert.equal(plugin.fields(legacy).source_annotation,moved);
+ const restored=source.source_link.replace('44R','64R'),current={...link,id:'64R'};
+ data.annotationLinks[moved]=current;
+ note.data=note.data.replaceAll('44R','64R');
+ assert.equal(await sync.refreshResultLinks(note,link,current),0);
+ assert.equal(legacy.data,front({...fields,source_annotation:moved,source_link:restored})+body(restored));
+ assert.equal(plugin.fields(named).source_annotation,moved);
+ assert.equal(plugin.fields(named).source_link,restored);
+ assert.deepEqual(controls.map(f=>f.data),before);
+});
+
 for(const scope of [dedicated,nested])test('Undo refreshes only generated result links with matching evidence in '+(scope.root||'dedicated'),async()=>{
  const {plugin,vault,add,files}=fixture(scope),Sync=require('../src/deletion-sync'),Layout=require('../src/result-layout');
  const pdf=add(scope.paths.papers+'/Orbit.pdf',bytes),note=add(scope.paths.annotations+'/A.md','');

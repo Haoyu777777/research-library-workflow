@@ -27,6 +27,7 @@ function confirmedInPdfPlus(app,plus,file,page,id,used){
 }
 // Stop an in-flight automatic save without treating a resumed edit as a failure.
 class DeferredSync extends Error{}
+class ReplacedComment extends Error{}
 const popupDigest=text=>require('crypto').createHash('sha256').update(text.replace(/\r\n?/g,'\n')).digest('hex');
 const hash=async bytes=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))).map(x=>x.toString(16).padStart(2,'0')).join('');
 
@@ -65,20 +66,33 @@ module.exports=class PdfAnnotations {
     this.deletions=new DeletionSync(this);await this.deletions.loadJournal();
     if(this.plugin.disposed)return;
     this.deletions.onload();
+    const savedDigests=new WeakMap();
     this.plugin.registerEvent(this.app.vault.on('modify',file=>{
-      if(file.extension?.toLowerCase()!=='md'||!discover(this.plugin).annotationPath(file.path)||this.plugin.naming?.applying)return;
-      const first=!this.data.pendingCommentSync[file.path];
+      const lib=discover(this.plugin),path=file.path;
+      if(file.extension?.toLowerCase()!=='md'||!lib.annotationPath(path)||this.plugin.naming?.applying)return;
+      const first=!this.data.pendingCommentSync[path];
       // The path alone can be reused between edits or before a retry. Keep the
       // original Obsidian file object in memory, never in saved plugin data.
-      if(first||!this.pendingFiles.has(file.path))this.pendingFiles.set(file.path,file);
+      if(first||!this.pendingFiles.has(path))this.pendingFiles.set(path,file);
       if(first){
-        const prior=this.commentInputs(this.data.annotationNoteBodies?.[file.path]);
-        if(prior)(this.data.pendingCommentInputs||={})[file.path]=prior;
-        else if(this.data.pendingCommentInputs)delete this.data.pendingCommentInputs[file.path];
+        const prior=this.commentInputs(this.data.annotationNoteBodies?.[path]);
+        if(prior)(this.data.pendingCommentInputs||={})[path]=prior;
+        else if(this.data.pendingCommentInputs)delete this.data.pendingCommentInputs[path];
       }
-      this.data.pendingCommentSync[file.path]=++this.noteRevision;
+      const revision=this.data.pendingCommentSync[path]=++this.noteRevision;
+      // The metadata cache can still hold the previous edit when sync takes
+      // a file offline. Fingerprint the saved revision while it is bound.
+      savedDigests.delete(file);
+      const current=()=>this.data.pendingCommentSync[path]===revision&&this.pendingFiles.get(path)===file&&
+        discover(this.plugin)===lib&&lib.current(file,path);
+      this.deletions.run(async()=>{
+        if(!current())return;
+        let body;
+        try{body=await this.app.vault.read(file);}catch{return;}
+        if(current())savedDigests.set(file,popupDigest(body));
+      });
       if(first){this.emitSyncState();this.plugin.run(()=>this.deletions.save());}
-      this.scheduleNote(file.path);
+      this.scheduleNote(path);
     }));
     const resume=()=>{for(const path of Object.keys(this.data.pendingCommentSync)){bindPending(path);this.scheduleNote(path);}};
     this.plugin.registerEvent(this.app.vault.on('create',file=>{
@@ -90,7 +104,15 @@ module.exports=class PdfAnnotations {
       let changed=false;
       for(const key of Object.keys(this.data.pendingCommentSync)){
         if(key!==path&&(file.extension||!key.startsWith(path+'/')))continue;
-        this.clearPending(key);changed=true;
+        changed=true;
+        if(this.deletions.suppressed.has(key)){this.clearPending(key);continue;}
+        // A sync provider can report delete/create for the same note. Retire
+        // the old file object and in-flight writes, keeping the popup baseline.
+        const prior=(this.data.pendingCommentInputs||={})[key]??={};
+        prior.returnDigest??=savedDigests.get(this.pendingFiles.get(key))??popupDigest(this.data.annotationNoteBodies[key]||'');
+        this.data.pendingCommentSync[key]=++this.noteRevision;
+        this.pendingFiles.delete(key);
+        clearTimeout(this.timers.get(key));this.timers.delete(key);
       }
       if(changed){this.emitSyncState();this.plugin.run(()=>this.deletions.save());}
     }));
@@ -242,21 +264,26 @@ module.exports=class PdfAnnotations {
           checkPending();
           if(force){await this.deletions.flushNote(file);checkPending();}
           const prior=this.data.pendingCommentInputs?.[path];
-          let unchanged=false;
-          if(prior&&!force){
-            const now=this.commentInputs(await this.app.vault.read(file));
+          let raw,unchanged=false;
+          if(prior&&(!force||prior.returnDigest)){
+            raw=await this.app.vault.read(file);
             checkPending();
+            if(prior.returnDigest){
+              if(popupDigest(raw)!==prior.returnDigest)throw new ReplacedComment();
+              delete prior.returnDigest;
+            }
             // Tags and other user fields can change without touching the popup.
+            const now=!force&&this.commentInputs(raw);
             unchanged=!!now&&now.pdf===prior.pdf;
           }
           if(!unchanged){
-            if(await this.syncNote(file,{deferWhileEditing:!force,revision,reviewConflict:force&&!!onlyPath})===false){result.deferred++;continue;}
+            if(await this.syncNote(file,{raw,deferWhileEditing:!force,revision,reviewConflict:force&&!!onlyPath})===false){result.deferred++;continue;}
           }
           if(this.syncProblems.delete(path))this.emitSyncState();
         }catch(error){
           const current=this.app.vault.getAbstractFileByPath(path);
           if(!current){result.deferred++;continue;}
-          if(this.data.pendingCommentSync[path]===revision&&bound!==current){
+          if(this.data.pendingCommentSync[path]===revision&&(bound!==current||error instanceof ReplacedComment)){
             const message='PDF sync stopped because the comment was replaced. Check both copies before syncing again.';
             this.clearPending(path);this.emitSyncState();
             result.blocked++;result.problems.push(message);
@@ -672,7 +699,7 @@ module.exports=class PdfAnnotations {
       modal.open();
     });
   }
-  async syncNote(file,{deferWhileEditing=false,revision,reviewConflict=false}={}){
+  async syncNote(file,{raw,deferWhileEditing=false,revision,reviewConflict=false}={}){
     const path=file.path,lib=discover(this.plugin);
     if(!lib.annotationPath(path))return;
     if(this.plugin.naming?.applying||this.deletions.suppressed?.has(file.path))return false;
@@ -685,7 +712,8 @@ module.exports=class PdfAnnotations {
       if(deferWhileEditing&&this.editingNote(file))throw new DeferredSync();
     };
     checkSource();
-    const raw=await this.app.vault.read(file),m=parseYaml(raw.match(yamlHeader)?.[1]||'')||{};
+    raw??=await this.app.vault.read(file);
+    const m=parseYaml(raw.match(yamlHeader)?.[1]||'')||{};
     checkSource();
     if(!['research-annotation','imported-annotation'].includes(m.type))return;
     if(!m.annotation_id)throw new Error('The note has no linked PDF highlight yet.');

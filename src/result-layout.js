@@ -73,6 +73,16 @@ const draftHeadings=['Proposed statement','Changed assumptions','Proof changes']
 function sourceLinks({sourceLink,reference}){
  return [sourceLink&&'[['+sourceLink+'|Original passage]]',reference&&'[['+reference+'|Paper details]]'].filter(Boolean).join(' · ');
 }
+// A note rename changes only the saved path, never examples in the body.
+function renamedAnnotation(raw,m,next){
+ const header=raw.match(frontPattern)?.[0]||'',old=m.source_annotation;
+ const keys=[...header.matchAll(/^(source_annotation:[ \t]*)(.*)$/gm)];
+ const key=keys[0],value=key?.[2].trimEnd();
+ if(keys.length!==1||![old,JSON.stringify(old),"'"+old.replaceAll("'","''")+"'"].includes(value))
+  throw Error('Cannot safely update the source annotation path.');
+ const start=key.index+key[1].length;
+ return raw.slice(0,start)+JSON.stringify(next)+raw.slice(start+value.length);
+}
 // Change only the generated pair of links. Keep custom prose, fenced
 // examples, the captured image, YAML spelling and every newline intact.
 function restoredPassage(raw,m,next,resolves){
@@ -149,4 +159,4 @@ function normalizeResult(raw,m,usage=m.result_usage||'direct'){
  return header.replace(/\r?\n---[ \t]*(?:\r?\n|$)$/,'\nresult_layout: 2\nresult_usage: "'+usage+'"\n---\n')+next;
 }
 function usageSummary(m){return m.result_usage==='adaptation'?'Your adaptation · Draft':m.result_usage==='direct'?'Use directly':'';}
-module.exports={researchSections,compact,create:createWorkspace,normalizeResult,sections,section,published,proposed,createWorkspace,adapt,usageSummary,restoredPassage};
+module.exports={researchSections,compact,create:createWorkspace,normalizeResult,sections,section,published,proposed,createWorkspace,adapt,usageSummary,renamedAnnotation,restoredPassage};

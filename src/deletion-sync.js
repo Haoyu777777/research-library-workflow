@@ -175,9 +175,16 @@ module.exports=class DeletionSync {
     const previous=this.links[file.path],state=this.states[link.pdf],marker=state?.version===link.version&&this.locate(state,link);
     // A recovered note whose marker is already gone stays recoverable and detached.
     link.status=previous?.status==='active'&&previous.pdf===link.pdf&&previous.version===link.version&&(link.nm?previous.nm===link.nm:previous.id===link.id)?'active':marker?'active':'detached';
-    if(marker){link.id=marker.id;link.page=marker.page;link.nm=marker.nm || link.nm;this.markReturned(link);}
-    const body=await this.app.vault.read(file);
+    let body;
+    try{body=await this.app.vault.read(file);}
+    catch(error){
+      // A title edit can start a metadata read just before Obsidian moves
+      // the note. Ignore only the obsolete name, never a live read failure.
+      if(error.code==='ENOENT'&&file.path!==path)return;
+      throw error;
+    }
     if(!lib.current(file,path))return;
+    if(marker){link.id=marker.id;link.page=marker.page;link.nm=marker.nm || link.nm;this.markReturned(link);}
     const changed=!same(previous,link)||this.owner.data.annotationNoteBodies[file.path]!==body;
     this.owner.data.annotationNoteBodies[file.path]=body;
     if(changed){this.links[file.path]=link;if(!batch)await this.save();}
@@ -534,6 +541,11 @@ module.exports=class DeletionSync {
     if(!records.includes(record)||!records.some(r=>r.status==='missing-note'))retry();
     const at=new Date().toISOString();
     for(const r of records)r.keptDeletedAt=at;
+    const tracked=this.links[link.note];
+    if(this.owner.data.pendingCommentSync?.[link.note]&&tracked&&Recovery.identity(tracked)===Recovery.identity(link)){
+      this.owner.clearPending(link.note);
+      this.owner.emitSyncState();
+    }
     await this.save();
     this.plugin.maintenance?.scheduleHealth();
   }
@@ -684,8 +696,9 @@ module.exports=class DeletionSync {
     if(this.standalone===record)this.standalone=null;
     new Notice('PDF highlight restored.');
   }
-  async refreshResultLinks(note,link,marker){
+  async refreshResultLinks(note,link,marker,previousNote=link.note){
     const lib=discover(this.plugin),{vault}=lib,guard=libraryWrites(this.plugin);
+    const renamed=previousNote!==link.note;
     const prefix=link.pdf+'#page='+link.page+'&annotation=',next=prefix+marker.id;
     const prior=new Set([prefix+link.id]);
     // An earlier interrupted refresh can leave an older object ID. Only
@@ -695,8 +708,8 @@ module.exports=class DeletionSync {
       if(entry.status==='restored'&&old?.note===link.note&&old.pdf===link.pdf&&old.version===link.version&&
          old.page===link.page&&old.nm===link.nm)prior.add(prefix+old.id);
     }
-    prior.delete(next);
-    const candidate=m=>m?.type==='research-result'&&m.source_annotation===link.note&&prior.has(m.source_link)&&
+    if(!renamed)prior.delete(next);
+    const candidate=m=>m?.type==='research-result'&&m.source_annotation===previousNote&&prior.has(m.source_link)&&
       m.source_pdf===link.pdf&&m.source_sha256===link.version&&Number(m.source_page)===link.page&&lib.validSources(m);
     const results=lib.markdown('results').filter(f=>candidate(this.plugin.fields(f)));
     if(!results.length)return 0;
@@ -712,7 +725,7 @@ module.exports=class DeletionSync {
         guard.checkFile(file,path);
         const raw=await vault.read(file),m=fields(raw);
         if(!candidate(m)||!SourceLinks.matches(m,{m:source}))continue;
-        const updated=ResultLayout.restoredPassage(raw,m,next,(name,target)=>{
+        const updated=renamed?ResultLayout.renamedAnnotation(raw,m,link.note):ResultLayout.restoredPassage(raw,m,next,(name,target)=>{
           const resolved=this.app.metadataCache?.getFirstLinkpathDest?.(name,path);
           return !!resolved&&lib.current(resolved,target);
         });
@@ -850,13 +863,16 @@ module.exports=class DeletionSync {
     // Keep path indexes current during staging. The naming transaction owns note and history edits.
     const lib=discover(this.plugin);
     if(!lib.scope.contains(oldPath)||!lib.scope.contains(destination))return;
-    const folder=!file.extension,updates=[];
+    const folder=!file.extension,updates=[],renames=[];
     this.checkRename(oldPath,destination,{folder});
     const move=path=>path===oldPath?destination:folder&&path.startsWith(oldPath+'/')?destination+path.slice(oldPath.length):path;
     // Finish every in-memory move before an editor write can yield or fail.
     for(const [path,link] of Object.entries({...this.links})){
       const next=move(path);
-      if(next!==path){delete this.links[path];link.note=next;this.links[next]=link;}
+      if(next!==path){
+        delete this.links[path];link.note=next;this.links[next]=link;
+        if(!bulk&&link.status==='active'&&lib.annotationPath(path)&&lib.annotationLink(link))renames.push([path,{...link}]);
+      }
       const pdf=move(link.pdf);
       if(pdf!==link.pdf){
         link.pdf=pdf;
@@ -887,6 +903,15 @@ module.exports=class DeletionSync {
         if(this.stopped||file.path!==destination)break;
         if(note&&lib.current(note,path)&&lib.annotationPath(path)&&lib.annotationPDF(fields.source_pdf))
           await this.plugin.update(note,fields);
+      }
+      // The result stores a plain path in YAML. Obsidian's wikilink updater
+      // cannot follow it, and Undo needs the new path to refresh the PDF ID.
+      for(const [from,link] of renames){
+        if(this.stopped||file.path!==destination)break;
+        const note=this.app.vault.getAbstractFileByPath(link.note);
+        if(!lib.current(note,link.note)||!folder&&note!==file)continue;
+        if(await this.refreshResultLinks(note,link,link,from))
+          new Notice('Comment renamed. Some result links could not be updated. Check the source annotation.');
       }
     }finally{await this.save();}
   }
