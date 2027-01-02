@@ -858,12 +858,73 @@ module.exports=class DeletionSync {
         throw Error('The destination already has recovery data. Keep both copies and choose a different name.');
     }
   }
+  async refreshPaperPaths(file,oldPath,destination,folder){
+    const lib=discover(this.plugin),{scope,vault}=lib;
+    const guard=libraryWrites(this.plugin),{rewriteSourceFields}=require('./naming'),checks=[];
+    // Native Obsidian moves can update wikilinks before the plain YAML paths.
+    // Identify the paper by its full path, including partially updated records.
+    const match=(path,base)=>folder?path.startsWith(base+'/'):path===base;
+    for(const area of ['references','annotations','results'])for(const note of lib.markdown(area)){
+      if(this.stopped||file.path!==destination)return;
+      const path=note.path;
+      const read=async()=>parseYaml((await vault.read(note)).match(yamlHeader)?.[1]||'')||{};
+      const cached=this.plugin.fields(note);
+      const m=cached?.source_pdf?cached:await read(),pdf=m?.source_pdf;
+      if(!scope.paperPDF(pdf)||!scope.ownsNote(path,m)||!lib.validSources(m))continue;
+      const from=match(pdf,oldPath)?pdf:match(pdf,destination)?oldPath+pdf.slice(destination.length):null;
+      if(!from||!scope.paperPDF(from))continue;
+      const to=destination+from.slice(oldPath.length),target=vault.getAbstractFileByPath(to);
+      if(!scope.paperPDF(to)||scope.isPrivatePath(from)!==scope.isPrivatePath(to)||
+         !lib.current(target,to)||!folder&&target!==file)continue;
+      const version=this.states[to]?.version;
+      const eligible=fields=>(fields.source_pdf===from||fields.source_pdf===to)&&
+        (!version||!fields.source_sha256||fields.source_sha256===version);
+      if(!eligible(m))continue;
+      const convert=value=>{
+        if(Array.isArray(value))return value.map(convert);
+        if(typeof value!=='string')return value;
+        const prefix=value.match(/^!?\[\[/)?.[0]||'',rest=value.slice(prefix.length);
+        if(!rest.startsWith(from))return value;
+        const suffix=rest.slice(from.length);
+        return !suffix||suffix.startsWith('#')||prefix&&/^[|\]]/.test(suffix)?prefix+to+suffix:value;
+      };
+      const current=()=>!this.stopped&&lib.current(note,path)&&lib.current(target,to);
+      const needsUpdate=fields=>{
+        if(!eligible(fields)||!scope.ownsNote(path,fields)||!lib.validSources(fields))return false;
+        const preview={...fields};rewriteSourceFields(preview,convert);
+        return !same(preview,fields);
+      };
+      const update=async()=>{
+        if(!current())return;
+        await this.flushNote(note);
+        if(!current())return;
+        await guard.processFrontMatter(note,fields=>{
+          if(!current()||!eligible(fields)||!scope.ownsNote(path,fields))
+            throw Error('The paper or its note changed during the move. Check source links.');
+          rewriteSourceFields(fields,convert);
+        });
+      };
+      if(!needsUpdate(m))continue;
+      await update();
+      checks.push(async()=>{
+        if(!current()||!needsUpdate(await read()))return;
+        await update();
+        if(current()&&needsUpdate(await read()))throw Error('Paper moved. Check the source links in '+path+'.');
+      });
+    }
+    // The host can finish writing its wikilink changes after our property edit.
+    // Re-read the saved header and retry only still-stale fields on the same note.
+    if(checks.length){
+      await new Promise(resolve=>setTimeout(resolve,250));
+      for(const verify of checks)await verify();
+    }
+  }
   async renamed(file,oldPath,bulk=this.plugin.naming?.applying,destination=file.path){
     this.invalidateMovedMark(file,oldPath);
     // Keep path indexes current during staging. The naming transaction owns note and history edits.
     const lib=discover(this.plugin);
     if(!lib.scope.contains(oldPath)||!lib.scope.contains(destination))return;
-    const folder=!file.extension,updates=[],renames=[];
+    const folder=!file.extension,renames=[];
     this.checkRename(oldPath,destination,{folder});
     const move=path=>path===oldPath?destination:folder&&path.startsWith(oldPath+'/')?destination+path.slice(oldPath.length):path;
     // Finish every in-memory move before an editor write can yield or fail.
@@ -874,10 +935,7 @@ module.exports=class DeletionSync {
         if(!bulk&&link.status==='active'&&lib.annotationPath(path)&&lib.annotationLink(link))renames.push([path,{...link}]);
       }
       const pdf=move(link.pdf);
-      if(pdf!==link.pdf){
-        link.pdf=pdf;
-        if(!bulk)updates.push([next,{source_pdf:pdf,source_link:`${pdf}#page=${link.page}&annotation=${link.id}`}]);
-      }
+      link.pdf=pdf;
     }
     for(const group of [this.states,this.owner.data.pdfRevisions,this.owner.data.pdfContentVersions])for(const [path,value] of Object.entries({...group})){const next=move(path);if(next!==path){delete group[path];group[next]=value;}}
     for(const [key,link] of Object.entries(this.pending)){
@@ -890,20 +948,13 @@ module.exports=class DeletionSync {
     const folders=this.owner.data.annotationPaperFolders || {};
     for(const [path,entry] of Object.entries({...folders})){
       const next=move(path),pdf=move(entry.pdf);
-      if(entry.pdf!==pdf){
-        entry.pdf=pdf;
-        if(!bulk)updates.push([next+'/_Comments.md',{source_pdf:pdf}]);
-      }
+      entry.pdf=pdf;
       if(path!==next){delete folders[path];folders[next]=entry;}
     }
     for(const [path,body] of Object.entries({...this.owner.data.annotationNoteBodies})){const next=move(path);if(next!==path){delete this.owner.data.annotationNoteBodies[path];this.owner.data.annotationNoteBodies[next]=body;}}
     try{
-      const notes=updates.map(([path,fields])=>[this.app.vault.getAbstractFileByPath(path),path,fields]);
-      for(const [note,path,fields] of notes){
-        if(this.stopped||file.path!==destination)break;
-        if(note&&lib.current(note,path)&&lib.annotationPath(path)&&lib.annotationPDF(fields.source_pdf))
-          await this.plugin.update(note,fields);
-      }
+      if(!bulk&&(folder||lib.scope.paperPDF(oldPath)))
+        await this.refreshPaperPaths(file,oldPath,destination,folder);
       // The result stores a plain path in YAML. Obsidian's wikilink updater
       // cannot follow it, and Undo needs the new path to refresh the PDF ID.
       for(const [from,link] of renames){

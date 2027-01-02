@@ -983,6 +983,27 @@ test('two quick moves cannot redirect recovery records through a mutable file pa
  assert.equal(owner.data.annotationNoteBodies[intermediate],'Fictional passage');
  assert(!sync.links[note.path]);assert(!owner.data.annotationNoteBodies[note.path]);
 });
+test('moving a PDF never syncs metadata over a popup or drops a real queued edit',async()=>{
+ for(const pending of [false,true]){
+  const h=await queuedComment(false),{owner,plugin,paper,files,note,disk,sync,m}=h;
+  plugin.app.vault.read=async f=>f===note?disk.note:'---\n'+JSON.stringify(f.m)+'\n---\n';
+  const before=paper.path,after='Papers/Rings.pdf';
+  sync.links[note.path]={note:note.path,pdf:before,page:1,id:'5R',version:'edition'};
+  if(pending){disk.popup='My thoughts\nBaseline';await h.edit('Real edit');}
+  plugin.app.fileManager={processFrontMatter:async(f,change)=>{
+   change(f.m);if(f===note)await h.edit(pending?'Real edit':'Baseline');
+  }};
+  files.delete(before);paper.path=after;files.set(after,paper);
+  await sync.renamed(paper,before);
+  assert.equal(m.source_pdf,after);
+  files.delete(after);paper.path='Papers/Blue/Rings.pdf';files.set(paper.path,paper);
+  await sync.renamed(paper,after);
+  assert.equal(m.source_pdf,paper.path);
+  assert.equal((await owner.syncPending()).remaining,0);
+  assert.equal(disk.writes,Number(pending));
+  assert.equal(disk.popup,pending?'My thoughts\nReal edit':'Independent PDF edit');
+ }
+});
 test('a failed link refresh cannot split PDF recovery indexes across old and new names',async()=>{
  const {plugin,owner,paper,files,add}=fixture(),sync=owner.deletions;
  const before=paper.path,after='Papers/Rings.pdf',note=add('Annotations/Orbit.md').path;
@@ -990,7 +1011,9 @@ test('a failed link refresh cannot split PDF recovery indexes across old and new
  sync.links[note]={...link};sync.pending[note]={...link};sync.states[before]={version:'blue'};
  owner.data.annotationDeletionHistory=[{link:{...link}}];
  files.delete(before);paper.path=after;files.set(after,paper);
- plugin.update=async()=>{throw Error('editor locked');};
+ files.get(note).m={type:'imported-annotation',source_pdf:before};
+ plugin.app.workspace={getLeavesOfType:()=>[]};
+ plugin.app.fileManager={processFrontMatter:async()=>{throw Error('editor locked');}};
  let saves=0;sync.save=async()=>{saves++;};
  await assert.rejects(sync.renamed(paper,before),/editor locked/);
  assert.equal(saves,1);

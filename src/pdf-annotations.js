@@ -295,7 +295,9 @@ module.exports=class PdfAnnotations {
               delete prior.returnDigest;
             }
             // Tags and other user fields can change without touching the popup.
-            const now=!force&&this.commentInputs(raw);
+            // Several moves can precede one retry. Ignore only the path change
+            // for a tracked mark. The original digest still checks all its text.
+            const now=!force&&this.commentInputs(raw,undefined,this.data.annotationLinks?.[path],prior.sourcePath);
             unchanged=!!now&&now.pdf===prior.pdf;
           }
           if(!unchanged){
@@ -610,15 +612,18 @@ module.exports=class PdfAnnotations {
     new Notice('PDF highlight restored.');
     return marker;
   }
-  commentInputs(raw,popup){
+  commentInputs(raw,popup,tracked,originalPath){
     if(!raw)return null;
     try{
       const m=parseYaml(raw.match(yamlHeader)?.[1]||'');
       if(!['research-annotation','imported-annotation'].includes(m?.type))return null;
       const digest=values=>require('crypto').createHash('sha256').update(JSON.stringify(values)).digest('hex');
       const contents=popup??this.contents(raw,m);
+      const moved=originalPath&&tracked&&tracked.pdf===m.source_pdf&&tracked.version===m.source_sha256&&
+        tracked.id===m.annotation_id&&tracked.page===m.source_page;
       return {
-        pdf:digest([m.type,m.source_pdf,m.source_sha256,m.source_page,m.annotation_id,m.annotation_rect,
+        sourcePath:m.source_pdf,
+        pdf:digest([m.type,moved?originalPath:m.source_pdf,m.source_sha256,m.source_page,m.annotation_id,m.annotation_rect,
           m.pdf_annotation_nm,m.annotation_external_id,m.annotation_title,contents]),
         popup:popupDigest(contents),
         review:digest([m.annotation_kind,m.math_topics,m.math_title_ignored,m.review_pinned,m.proof_dependencies,m.question_status,m.resolved_question_hash])

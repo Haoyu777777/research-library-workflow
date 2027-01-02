@@ -241,6 +241,46 @@ test('paper comment index and saved results share one group below the nested roo
  await assert.rejects(flow.paperFolder(files.get('Papers/Tree.pdf'),version),/outside/);
 });
 
+for(const scope of [dedicated,nested])test('native PDF rename and move refresh saved source paths in '+(scope.root||'dedicated'),async()=>{
+ const {plugin,vault,add}=fixture(scope),Sync=require('../src/deletion-sync');
+ const original=scope.paths.papers+'/Tree.pdf',pdf=add(original,bytes);
+ let lateWrite=true;
+ const body='\nAn example path in prose: '+original;
+ const front=m=>'---\n'+Object.entries(m).map(([k,v])=>k+': '+JSON.stringify(v)).join('\n')+'\n---'+body;
+ plugin.app.fileManager={processFrontMatter(f,change){
+  const fields=plugin.fields(f),previous=f.data;change(fields);
+  f.data=front(fields).slice(0,-body.length)+previous.split('\n---')[1];
+  if(f===result&&lateWrite){
+   lateWrite=false;
+   queueMicrotask(()=>{f.data=previous.replace('An example','Updated example');});
+  }
+ }};
+ const source={source_pdf:original,source_sha256:'v1'};
+ const reference=add(scope.paths.references+'/Tree.md',front({...source,record_kind:'reading',attachment:'[['+original+'|PDF]]'}));
+ const mark='#page=2&annotation=31R',capture='#page=2&selection=1,2,3,4';
+ const annotation=add(scope.paths.annotations+'/Tree.md',front({...source,type:'research-annotation',source_link:original+mark,capture_source_link:original+capture,capture_key:'old'}));
+ const result=add(scope.paths.results+'/Tree.md',front({...source,type:'research-result',source_link:original+capture}));
+ const controls=[add(scope.paths.results+'/Other.md',front({...source,source_pdf:original+'.pdf',type:'research-result'})),
+  add('Unrelated/Tree.md',front({...source,type:'research-result'})),
+  add(scope.paths.results+'/Old.md',front({...source,source_sha256:'different',type:'research-result'}))];
+ const saved=controls.map(f=>f.data);
+ const data={annotationLinks:{},annotationDeletionHistory:[],pendingAnnotationDeletes:{},annotationNoteBodies:{},
+  pdfStates:{[original]:{version:'v1'}},pdfRevisions:{},pdfContentVersions:{}};
+ const sync=new Sync({plugin,app:plugin.app,data});sync.save=async()=>{};
+ for(const path of [scope.paths.papers+'/Tree edited.pdf',scope.paths.papers+'/Reading/Tree edited.pdf']){
+  const from=pdf.path;vault.rename(pdf,path);await sync.renamed(pdf,from);
+  for(const f of [reference,result,annotation]){
+   assert.equal(plugin.fields(f).source_pdf,path);
+   assert(f.data.endsWith(f===result?body.replace('An example','Updated example'):body));
+  }
+  assert.equal(plugin.fields(reference).attachment,'[['+path+'|PDF]]');
+  assert.equal(plugin.fields(result).source_link,path+capture);
+  assert.equal(plugin.fields(annotation).source_link,path+mark);
+  assert.equal(plugin.fields(annotation).capture_source_link,path+capture);
+  assert.equal(plugin.fields(annotation).capture_key,require('crypto').createHash('sha256').update('v1:'+path+capture).digest('hex'));
+  assert.deepEqual(controls.map(f=>f.data),saved);
+ }
+});
 for(const scope of [dedicated,nested])test('annotation rename preserves the result source through Undo in '+(scope.root||'dedicated'),async()=>{
  const {plugin,vault,add}=fixture(scope),Sync=require('../src/deletion-sync'),Layout=require('../src/result-layout');
  const pdf=add(scope.paths.papers+'/Orbit.pdf',bytes),old=scope.paths.annotations+'/Blue/Parity.md';

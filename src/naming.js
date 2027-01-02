@@ -637,6 +637,7 @@ module.exports=class Naming {
  }
 };
 module.exports.Rules=Rules;
+module.exports.rewriteSourceFields=rewriteSourceFields;
 
 function restoreRevisions(history,current){
  const revisions=new Map((current||[]).map(r=>[r.key,r.pathRevision||0]));
